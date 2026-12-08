@@ -32,6 +32,7 @@ from paper1.nvidia_contract import (
     CampaignConfig,
     GenerationMode,
     RunPlan,
+    Split,
     _parse_config,
     canonical_json_bytes,
     expand_runs,
@@ -165,6 +166,9 @@ class AssetBuildConfig:
     tokenizer_label: str
     # Schema 1.2.0 only: directory holding the six Paper A slice files (and mix2-weights.json).
     slice_dir: Path | None = None
+    # Campaign v4 FINAL only (record 1 of 2026-12-07 §9.1): the DEV opening campaign config of every
+    # model, from which the labelled capacity-measurement set inside FINAL's assets is built.
+    capacity_sources: tuple[CampaignConfig, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +230,8 @@ class WorkloadBundle:
     generation_mode: str
     prompts: tuple[PromptSpecRecord, ...]
     warmup_prompts: tuple[PromptSpecRecord, ...] = ()
+    # record 1 of 2026-12-07 §9.2: "CAPACITY_MEASUREMENT" on the bundles of FINAL's capacity set, else None
+    label: str | None = None
 
 
 # ---- v3 slice assets (Paper A slice p1a-v1) ----
@@ -930,6 +936,89 @@ def load_workload_bundles_from_dir(
         )
     return bundles
 
+
+
+def load_capacity_measurement_bundles(root: Path) -> dict[str, WorkloadBundle]:
+    """Record 1 of 2026-12-07 §9.1-9.2: the labelled capacity bundles of a FINAL-only v4 tree, keyed by the
+    DEV source run id ({} when the tree has none).
+
+    The records are built as ``load_workload_bundles_from_dir`` builds a v2-bank bundle; every bundle has
+    ``label`` CAPACITY_MEASUREMENT. A row whose label is not that, or whose prompt is not TRAIN in the
+    tree's prompt bank, is refused. These bundles are never merged into the run bundles of the tree.
+    """
+    root = Path(root)
+    workloads_dir = root / "workloads"
+    if not workloads_dir.is_dir():
+        if (root / "workload" / "workloads").is_dir():
+            workloads_dir = root / "workload" / "workloads"
+        elif (root / "workload").is_dir():
+            workloads_dir = root / "workload"
+        else:
+            workloads_dir = root
+    inventory = workloads_dir / CAPACITY_MEASUREMENT_INVENTORY_NAME
+    if not os.path.lexists(inventory):
+        return {}
+    bank: dict[str, dict[str, object]] = {}
+    with _open_regular(workloads_dir / _PROMPT_BANK_V2_NAME, "r") as handle:
+        for line in handle.read().split("\n"):
+            if line.strip():
+                row = json.loads(line)
+                bank[str(row["prompt_id"])] = row
+    run_meta: dict[str, tuple[str, str]] = {}
+    sources_dir = workloads_dir / CAPACITY_SOURCES_DIRNAME
+    for path in sorted(sources_dir.glob("*.json")) if sources_dir.is_dir() else ():
+        for run in expand_runs(_campaign_from_json(json.loads(_read_regular_bytes(path)))):
+            run_meta[run.run_id] = (run.cell_id, run.generation_mode.value)
+    by_run: dict[str, list[PromptSpecRecord]] = {}
+    models: dict[str, str] = {}
+    with _open_regular(inventory, "r") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            pid = str(row["prompt_id"])
+            prompt = bank.get(pid)
+            if row.get("label") != CAPACITY_MEASUREMENT_LABEL:
+                raise ValueError(f"capacity measurement row without the {CAPACITY_MEASUREMENT_LABEL} label")
+            if prompt is None or prompt.get("split") != "TRAIN" or row.get("split") != "TRAIN":
+                raise ValueError(f"capacity measurement prompt {pid!r} is not a TRAIN prompt of the bank")
+            run_id = str(row["run_id"])
+            if run_id not in run_meta:
+                raise ValueError(f"capacity measurement run {run_id!r} is not a run of a source campaign")
+            models[run_id] = str(row["model_id"])
+            by_run.setdefault(run_id, []).append(
+                PromptSpecRecord(
+                    request_id=str(row["request_id"]),
+                    prompt_id=pid,
+                    prompt_text=str(prompt["prompt_text"]),
+                    input_tokens=int(prompt["input_tokens"]),
+                    output_tokens_max=int(row["output_tokens_max"]),
+                    generation_mode=run_meta[run_id][1],
+                    scheduled_offset_s=None,
+                    integrated_intensity_draw=(
+                        float(row["integrated_intensity_draw"])
+                        if row.get("integrated_intensity_draw") is not None
+                        else None
+                    ),
+                    task_class=None,
+                    split="TRAIN",
+                    l_bin=None if prompt.get("l_bin") is None else int(prompt["l_bin"]),
+                    family=None,
+                    prompt_source=None if prompt.get("prompt_source") is None else str(prompt["prompt_source"]),
+                )
+            )
+    return {
+        run_id: WorkloadBundle(
+            run_id=run_id,
+            model_id=models[run_id],
+            cell_id=run_meta[run_id][0],
+            phase="MEASUREMENT",
+            generation_mode=run_meta[run_id][1],
+            prompts=tuple(records),
+            label=CAPACITY_MEASUREMENT_LABEL,
+        )
+        for run_id, records in sorted(by_run.items())
+    }
 
 
 def build_assets(
@@ -3426,6 +3515,19 @@ _KNOWN_LIMITATIONS_V4 = [
     "Tokenizer-input validation is not model-weight, inference, GPU, or rental qualification.",
 ]
 _V4_OUTPUT_MAX_BY_L = _V3_OUTPUT_MAX_BY_L
+# Record 1 of 2026-12-07 §9.1-9.2: FINAL qualifies on itself with the DEV opening's capacity workload. A v4
+# campaign whose runs are all FINAL carries, beside its own inventories, the MEASUREMENT rows of the named
+# CAP-CAL source runs (OPEN-DEV rho 0.75, seeds 11 and 29, the C2/C3 rule) of each model's DEV opening
+# campaign, labelled CAPACITY_MEASUREMENT. The rows are exactly the DEV tree's rows (same run ids, request
+# ids, prompts and order); every prompt is TRAIN. They are never part of a FINAL run's bundle.
+CAPACITY_MEASUREMENT_LABEL = "CAPACITY_MEASUREMENT"
+CAPACITY_MEASUREMENT_INVENTORY_NAME = "capacity-measurement-inventory.jsonl"
+CAPACITY_SOURCES_DIRNAME = "capacity-sources"
+CAPACITY_MEASUREMENT_MANIFEST_KEY = "capacity_measurement"
+# the DEV opening campaign of each model (= nvidia_capacity_qualification.S6_OPENING_CAMPAIGN)
+CAPACITY_OPENING_CAMPAIGN = MappingProxyType(
+    {"main7b": "nvidia-campaign-v4-dev", "external3b": "nvidia-campaign-v4-dev-3b"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -3800,6 +3902,97 @@ def _context_v4(
     return ctx, full_rows, prompt_rows, dropped_per_cell, replacements
 
 
+def is_final_only_campaign(runs: Sequence[RunPlan]) -> bool:
+    """A campaign whose runs are all FINAL (the v4 FINAL campaign)."""
+    return bool(runs) and all(run.split is Split.FINAL for run in runs)
+
+
+def capacity_sources_from_configs(campaign: CampaignConfig, configs_dir: Path) -> tuple[CampaignConfig, ...]:
+    """The DEV opening configs a FINAL-only campaign v4 build needs (record 1 of 2026-12-07 §9.1), read
+    from ``configs_dir/<campaign id>.toml``; () for any other campaign."""
+    from paper1.nvidia_contract import load_campaign
+
+    if campaign.schema_version != V4_SCHEMA_VERSION or not is_final_only_campaign(expand_runs(campaign)):
+        return ()
+    ids = sorted({CAPACITY_OPENING_CAMPAIGN[r.model_id] for r in expand_runs(campaign)})
+    loaded: list[CampaignConfig] = []
+    for campaign_id in ids:
+        path = Path(configs_dir) / f"{campaign_id}.toml"
+        if path.is_symlink() or not path.is_file():
+            raise FileNotFoundError(f"capacity source config {path} is missing (record 1 of 2026-12-07 §9.1)")
+        loaded.append(load_campaign(path))
+    return tuple(loaded)
+
+
+def capacity_measurement_rows(
+    campaign: CampaignConfig,
+    capacity_sources: Sequence[CampaignConfig],
+    assets: SliceAssetsV4,
+    dropped_prompt_ids: frozenset[str],
+) -> tuple[list[dict[str, object]], dict[str, dict[str, object]]] | None:
+    """Record 1 of 2026-12-07 §9.1: (labelled rows, sources by model) of FINAL's capacity set, or None.
+
+    None for a campaign with a non-FINAL run (its own TRAIN rows serve CAP-CAL). For a FINAL-only campaign
+    every model needs its DEV opening campaign (``CAPACITY_OPENING_CAMPAIGN``) in ``capacity_sources``;
+    the rows of the named CAP-CAL source runs are generated exactly as the DEV tree generates them (the
+    DEV campaign's own run expansion and prompt context over the same slice and dropped ids), then each
+    row gets ``label``, ``model_id`` and ``source_campaign_id``. Refuses a missing source, a source run
+    that is not TRAIN, and any FINAL prompt.
+    """
+    from paper1.nvidia_calibration import cap_cal_source_run_id, cap_cal_source_seeds
+
+    runs = expand_runs(campaign)
+    if not is_final_only_campaign(runs):
+        return None
+    by_id: dict[str, CampaignConfig] = {}
+    for source in capacity_sources:
+        if source.campaign_id in by_id:
+            raise ValueError(f"capacity source {source.campaign_id!r} given twice")
+        by_id[source.campaign_id] = source
+    models = sorted({run.model_id for run in runs})
+    expected = {CAPACITY_OPENING_CAMPAIGN.get(m) for m in models}
+    if None in expected:
+        raise ValueError(f"no DEV opening campaign for a model of {campaign.campaign_id!r}: {models}")
+    if set(by_id) != expected:
+        raise ValueError(
+            f"CAPACITY_SOURCES_MISMATCH: a FINAL-only campaign v4 needs exactly the DEV opening campaigns "
+            f"{sorted(expected)} (record 1 of 2026-12-07 §9.1), got {sorted(by_id)}"
+        )
+    rows: list[dict[str, object]] = []
+    sources: dict[str, dict[str, object]] = {}
+    for model_id in models:
+        dev = by_id[CAPACITY_OPENING_CAMPAIGN[model_id]]
+        if dev.schema_version != campaign.schema_version:
+            raise ValueError(f"capacity source {dev.campaign_id!r} is not a campaign v4 config")
+        dev_runs = expand_runs(dev)
+        dev_ctx = _context_v4(dev, assets, dev_runs, dropped_prompt_ids)[0]
+        by_run = {run.run_id: run for run in dev_runs}
+        run_ids: list[str] = []
+        for seed in cap_cal_source_seeds(dev.campaign_id):
+            run_id = cap_cal_source_run_id(dev.campaign_id, model_id, seed)
+            run = by_run.get(run_id)
+            if run is None:
+                raise ValueError(f"capacity source run {run_id!r} is not a run of {dev.campaign_id!r}")
+            if run.split is not Split.TRAIN or run.model_id != model_id:
+                raise ValueError(f"capacity source run {run_id!r} is not a TRAIN run of {model_id}")
+            open_loop = run.arrival_mode in _OPEN_MODES
+            for row in _iter_attempt_rows_v2((run,), dev_ctx, phase="MEASUREMENT", open_loop=open_loop):
+                if row["split"] != "TRAIN" or dev_ctx.bank[str(row["prompt_id"])]["split"] != "TRAIN":
+                    raise ValueError(f"capacity source run {run_id!r} serves a non-TRAIN prompt")
+                rows.append(
+                    {**row, "label": CAPACITY_MEASUREMENT_LABEL, "model_id": model_id,
+                     "source_campaign_id": dev.campaign_id}
+                )
+            run_ids.append(run_id)
+        sources[model_id] = {
+            "campaign_id": dev.campaign_id,
+            "campaign_sha256": hashlib.sha256(dev.to_json_bytes()).hexdigest(),
+            "source_path": f"workloads/{CAPACITY_SOURCES_DIRNAME}/{dev.campaign_id}.json",
+            "run_ids": run_ids,
+        }
+    return rows, sources
+
+
 def _build_assets_v4(
     config: AssetBuildConfig,
     snapshot_paths: Mapping[str, SnapshotPath],
@@ -3839,6 +4032,11 @@ def _build_assets_v4(
         config.campaign, assets, runs, dropped_prompt_ids
     )
     full_split = {row["prompt_id"]: row["split"] for row in full_rows}
+    capacity = capacity_measurement_rows(
+        config.campaign, config.capacity_sources, assets, dropped_prompt_ids
+    )
+    if capacity is None and config.capacity_sources:
+        raise ValueError("capacity_sources apply to a FINAL-only campaign v4 (record 1 of 2026-12-07 §9.1)")
     for phase in ("MEASUREMENT", "WARMUP"):
         for open_loop in (False, True):
             for _row in _iter_attempt_rows_v2(runs, ctx, phase=phase, open_loop=open_loop):
@@ -3889,6 +4087,25 @@ def _build_assets_v4(
             )
             counts[name] = count
             run_hashes[phase].update(hashes)
+        capacity_block: dict[str, object] | None = None
+        if capacity is not None:
+            capacity_rows, capacity_sources = capacity
+            capacity_path = workloads / CAPACITY_MEASUREMENT_INVENTORY_NAME
+            with capacity_path.open("xb") as handle:
+                for row in capacity_rows:
+                    handle.write(canonical_json_bytes(row))
+            (workloads / CAPACITY_SOURCES_DIRNAME).mkdir()
+            for source in config.capacity_sources:
+                with (workloads / CAPACITY_SOURCES_DIRNAME / f"{source.campaign_id}.json").open("xb") as handle:
+                    handle.write(source.to_json_bytes())
+            capacity_block = {
+                "label": CAPACITY_MEASUREMENT_LABEL,
+                "rule": "record-1-2026-12-07-section-9.1",
+                "inventory_path": capacity_path.relative_to(staging).as_posix(),
+                "inventory_sha256": _sha256_regular(capacity_path),
+                "row_count": len(capacity_rows),
+                "sources": capacity_sources,
+            }
         expected_measurement = sum(run.attempt_budget for run in runs)
         expected_warmup = sum(run.warmup_attempt_ceiling for run in runs)
         if counts["MEASUREMENT_CLOSED"] + counts["MEASUREMENT_OPEN"] != expected_measurement:
@@ -3941,6 +4158,8 @@ def _build_assets_v4(
             "known_limitations": _KNOWN_LIMITATIONS_V4,
             "files": _inventory_hashes(staging),
         }
+        if capacity_block is not None:
+            manifest[CAPACITY_MEASUREMENT_MANIFEST_KEY] = capacity_block
         _write_json(staging / "manifest.json", manifest)
         _publish_staging(staging, destination, parent_fd, staging_identity)
         staging = None
@@ -3955,7 +4174,8 @@ def _build_assets_v4(
 
 def _check_manifest_header_v4(raw: Mapping[str, object], errors: list[str]) -> None:
     missing = sorted(_MANIFEST_FIELDS_V4 - set(raw))
-    unexpected = sorted(set(raw) - _MANIFEST_FIELDS_V4)
+    # record 1 of 2026-12-07 §9.1: a FINAL-only tree carries the capacity_measurement block in addition
+    unexpected = sorted(set(raw) - _MANIFEST_FIELDS_V4 - {CAPACITY_MEASUREMENT_MANIFEST_KEY})
     if missing or unexpected:
         errors.append(f"v4 manifest field set mismatch: missing {missing}, unexpected {unexpected}")
     if raw.get("full_weights_verified") is not False:
@@ -4156,6 +4376,54 @@ def _rebuild_context_v4(
     )
 
 
+def _verify_capacity_measurement_v4(
+    root: Path, raw: Mapping[str, object], runs: Sequence[RunPlan], errors: list[str]
+) -> None:
+    """Record 1 of 2026-12-07 §9.1-9.2: the labelled capacity set of a FINAL-only tree, re-derived.
+
+    A tree of a campaign with a non-FINAL run has no block. A FINAL-only tree has one; its source
+    campaign configs are read from ``workloads/capacity-sources/``, their digests checked, and the rows
+    re-generated from the copied slice and the dropped ids; the inventory must equal them byte for byte.
+    """
+    block = raw.get(CAPACITY_MEASUREMENT_MANIFEST_KEY)
+    if not is_final_only_campaign(runs):
+        if block is not None:
+            errors.append("capacity_measurement is only part of a FINAL-only campaign v4 tree")
+        return
+    if not isinstance(block, Mapping) or not isinstance(block.get("sources"), Mapping):
+        errors.append("a FINAL-only campaign v4 tree must carry the capacity_measurement block (record 1 §9.1)")
+        return
+    if block.get("label") != CAPACITY_MEASUREMENT_LABEL:
+        errors.append(f"capacity_measurement label must be {CAPACITY_MEASUREMENT_LABEL}")
+    sources: list[CampaignConfig] = []
+    for model_id, entry in sorted(block["sources"].items()):
+        if not isinstance(entry, Mapping):
+            errors.append(f"capacity_measurement source of {model_id} is not an object")
+            return
+        path = root / str(_safe_relative(entry.get("source_path"), "capacity source path"))
+        body = _read_regular_bytes(path)
+        if hashlib.sha256(body).hexdigest() != entry.get("campaign_sha256"):
+            errors.append(f"capacity source {path.name} does not match its campaign_sha256")
+        sources.append(_campaign_from_json(json.loads(body)))
+    campaign = _campaign_from_json(_read_json(root / "workloads" / "campaign.json"))
+    dropped = frozenset(raw.get("dropped_prompt_ids") or ()) | frozenset(raw.get("dropped_prompt_ids_final") or ())
+    rebuilt = capacity_measurement_rows(
+        campaign, sources, load_slice_assets_v4(root / "workloads" / "slice"), dropped
+    )
+    if rebuilt is None:
+        errors.append("capacity_measurement could not be re-derived")
+        return
+    rows, rebuilt_sources = rebuilt
+    expected = b"".join(canonical_json_bytes(row) for row in rows)
+    path = root / str(_safe_relative(block.get("inventory_path"), "capacity inventory path"))
+    if _read_regular_bytes(path) != expected:
+        errors.append("capacity measurement inventory differs from the rows re-derived from its sources")
+    if block.get("inventory_sha256") != _sha256_regular(path) or block.get("row_count") != len(rows):
+        errors.append("capacity_measurement inventory_sha256 or row_count does not match the inventory")
+    if dict(block["sources"]) != rebuilt_sources:
+        errors.append("capacity_measurement sources are not re-derived from the source configs")
+
+
 def _verify_assets_v4(
     root: Path,
     raw: Mapping[str, object],
@@ -4206,3 +4474,4 @@ def _verify_assets_v4(
             _v2_step(errors, "inventory scan", _scan_inventories_v2, root, runs, bank, errors)
         if ctx is not None:
             _replay_inventories_v2(root, raw, runs, ctx, errors)
+        _v2_step(errors, "capacity measurement set", _verify_capacity_measurement_v4, root, raw, runs, errors)

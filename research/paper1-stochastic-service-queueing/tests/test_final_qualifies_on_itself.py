@@ -95,3 +95,154 @@ def test_final_scenario_freeze_uses_dev_rates(tmp_path: Path) -> None:
         assert cal.capacity_report_from_dict(opening).lambda_cap_hat == pytest.approx(lam)
     manifest, _freeze = camps.candidate(FINAL)
     assert manifest["scenario_freeze"]["capacities_rps"] == dev_freeze["capacities_rps"]
+
+
+# ---- §9.1-9.2: the labelled capacity-measurement set inside FINAL's assets ------------------------------
+
+MODELS_OPENING = {"main7b": "nvidia-campaign-v4-dev", "external3b": "nvidia-campaign-v4-dev-3b"}
+
+
+@pytest.fixture(scope="module")
+def trees(tmp_path_factory):
+    """DEV, DEV-3B and FINAL trees built from one label-free slice (the same dropped ids: none)."""
+    from tests.test_nvidia_workload_v4 import build_v4, label_free_slice
+
+    base = tmp_path_factory.mktemp("i1-trees")
+    slice_dir = label_free_slice(base / "shared")
+    built = {name: build_v4(base, name, slice_dir=slice_dir)[0] for name in ("dev", "dev-3b", "final")}
+    return built
+
+
+def _rows(path: Path) -> list[dict]:
+    import json
+
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
+
+
+def test_final_capacity_workload_equals_dev_opening(trees) -> None:
+    """§9.1: FINAL's capacity set is exactly the DEV opening's CAP-CAL workload per model: the label-free
+    pool (same prompt ids, same order, same fingerprint) and so the same mark-balanced order for the
+    replicate seeds 1101 and 1102."""
+    from paper1 import nvidia_capacity_qualification as cq
+    from paper1.nvidia_calibration import select_cap_cal_prompt_pool_label_free
+    from paper1.nvidia_commands import _load_bank_split
+    from paper1.nvidia_workload import (
+        CAPACITY_MEASUREMENT_LABEL,
+        load_capacity_measurement_bundles,
+        load_workload_bundles_from_dir,
+    )
+
+    assert MODELS_OPENING == dict(cq.S6_OPENING_CAMPAIGN)
+    final_root = trees["final"].root
+    capacity = load_capacity_measurement_bundles(final_root)
+    assert capacity and {b.label for b in capacity.values()} == {CAPACITY_MEASUREMENT_LABEL}
+    for model_id, dev_id in MODELS_OPENING.items():
+        dev_root = trees["dev" if model_id == "main7b" else "dev-3b"].root
+        dev_bundles = load_workload_bundles_from_dir(dev_root)
+        dev_pool, dev_fp = select_cap_cal_prompt_pool_label_free(
+            dev_bundles, model_id, campaign_id=dev_id, bank_split=_load_bank_split(dev_root))
+        fin_pool, fin_fp = select_cap_cal_prompt_pool_label_free(
+            capacity, model_id, campaign_id=dev_id, bank_split=_load_bank_split(final_root))
+        assert [r["prompt_id"] for r in fin_pool] == [r["prompt_id"] for r in dev_pool]
+        assert fin_fp == dev_fp
+        for run_id, bundle in capacity.items():
+            if bundle.model_id == model_id:
+                assert [p.request_id for p in bundle.prompts] == [p.request_id for p in dev_bundles[run_id].prompts]
+                assert [p.prompt_id for p in bundle.prompts] == [p.prompt_id for p in dev_bundles[run_id].prompts]
+        for seed in cq.QUALIFICATION_SEEDS:
+            dev_order, _ = cq.ordered_prompts(dev_pool, 200, seed)
+            fin_order, _ = cq.ordered_prompts(fin_pool, 200, seed)
+            assert [r["prompt_id"] for r in fin_order] == [r["prompt_id"] for r in dev_order]
+
+
+def test_capacity_prompt_never_enters_a_final_run(trees) -> None:
+    """§9.2, direction 1: no capacity-measurement prompt is in any FINAL run's attempts (measurement and
+    warm-up, open and closed), and the run bundles of the FINAL tree hold no labelled bundle."""
+    from paper1.nvidia_workload import (
+        CAPACITY_MEASUREMENT_INVENTORY_NAME,
+        load_capacity_measurement_bundles,
+        load_workload_bundles_from_dir,
+    )
+
+    root = trees["final"].root
+    capacity_rows = _rows(root / "workloads" / CAPACITY_MEASUREMENT_INVENTORY_NAME)
+    capacity_ids = {r["prompt_id"] for r in capacity_rows}
+    assert capacity_ids and {r["split"] for r in capacity_rows} == {"TRAIN"}
+    final_ids: set[str] = set()
+    for name in ("measurement-closed-inventory.jsonl", "measurement-open-skeleton.jsonl",
+                 "warmup-closed-inventory.jsonl", "warmup-open-skeleton.jsonl"):
+        final_ids |= {r["prompt_id"] for r in _rows(root / "workloads" / name)}
+    assert final_ids and not (final_ids & capacity_ids)
+    bundles = load_workload_bundles_from_dir(root)
+    assert all(b.label is None for b in bundles.values())
+    assert not set(bundles) & set(load_capacity_measurement_bundles(root))
+    assert {p.split for b in bundles.values() for p in b.prompts} == {"FINAL"}
+
+
+def test_final_qualify_never_selects_a_final_prompt(trees, monkeypatch) -> None:
+    """§9.2, direction 2: qualify in FINAL takes only labelled capacity prompts; without the label (the
+    FINAL bundles alone) it refuses as before; a FINAL row inside a labelled bundle is never chosen."""
+    import dataclasses
+
+    from paper1 import nvidia_commands as cmds
+    from paper1.nvidia_commands import _qualify_prompt_bundles, _select_prompt_item
+    from paper1.nvidia_workload import load_capacity_measurement_bundles
+
+    # the asset manifest check of the production loader is covered elsewhere; this test reads a fixture tree
+    monkeypatch.setattr(cmds, "_load_verified_asset_manifest", lambda *_a, **_k: None)
+    root = trees["final"].root
+    rt = {"workload_dir": str(root)}
+    bundles = _qualify_prompt_bundles(rt)
+    capacity_ids = {p.prompt_id for b in load_capacity_measurement_bundles(root).values() for p in b.prompts}
+    for idx in range(40):
+        for model_id in ("main7b", "external3b"):
+            item = _select_prompt_item(bundles, model_id, idx=idx, default_in_tok=256, default_out_max=128)
+            assert item["prompt_id"] in capacity_ids
+    final_only = {k: v for k, v in bundles.items() if not k.startswith("capacity:")}
+    with pytest.raises(ValueError, match="only contain FINAL split prompts"):
+        _select_prompt_item(final_only, "main7b", idx=0)
+    # a bundle stripped of its label next to a labelled one: only the labelled one is used
+    some_final = next(iter(final_only.values()))
+    labelled = next(iter(load_capacity_measurement_bundles(root).values()))
+    poisoned = dataclasses.replace(labelled, prompts=(*some_final.prompts[:3], *labelled.prompts[:2]))
+    unlabelled_train = dataclasses.replace(labelled, run_id="other", label=None)
+    picked = {
+        _select_prompt_item({"a": poisoned, "b": unlabelled_train}, idx=i)["prompt_id"] for i in range(10)
+    }
+    assert picked <= {p.prompt_id for p in labelled.prompts[:2]}
+
+
+def test_dev_tree_has_no_capacity_set_and_final_needs_both_sources(tmp_path: Path, trees) -> None:
+    from paper1.nvidia_workload import load_capacity_measurement_bundles
+    from tests.test_nvidia_workload_v4 import _campaign, build_v4
+
+    assert load_capacity_measurement_bundles(trees["dev"].root) == {}
+    assert "capacity_measurement" not in __import__("json").loads(trees["dev"].manifest_path.read_bytes())
+    with pytest.raises(ValueError, match="CAPACITY_SOURCES_MISMATCH"):
+        build_v4(tmp_path / "a", "final", capacity_sources=(_campaign("dev"),))
+    with pytest.raises(ValueError, match="FINAL-only"):
+        build_v4(tmp_path / "b", "dev", capacity_sources=(_campaign("dev"), _campaign("dev-3b")))
+
+
+def test_verify_detects_a_changed_capacity_row_and_a_missing_block(tmp_path: Path) -> None:
+    import os
+
+    from paper1.nvidia_workload import CAPACITY_MEASUREMENT_INVENTORY_NAME, verify_assets
+    from tests.test_nvidia_workload_v4 import _edit_json, _rewrite_jsonl, build_v4
+
+    manifest, tokenizers, _slice = build_v4(tmp_path, "final")
+    assert verify_assets(manifest, synthetic_tokenizers=tokenizers).ok
+    swapped: list[dict] = []
+
+    def swap_first(index, row):
+        if index == 0:
+            row["attempt_index"] += 1
+            swapped.append(row)
+
+    _rewrite_jsonl(manifest.root / "workloads" / CAPACITY_MEASUREMENT_INVENTORY_NAME, swap_first)
+    errors = verify_assets(manifest, synthetic_tokenizers=tokenizers).errors
+    assert any("capacity measurement inventory differs" in e for e in errors), errors
+    os.chmod(manifest.root / "manifest.json", 0o644)
+    _edit_json(manifest.root / "manifest.json", lambda body: body.pop("capacity_measurement"))
+    errors = verify_assets(manifest, synthetic_tokenizers=tokenizers).errors
+    assert any("must carry the capacity_measurement block" in e for e in errors), errors

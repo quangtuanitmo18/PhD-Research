@@ -1154,6 +1154,7 @@ def init_campaign(
             SnapshotFile,
             SnapshotPath,
             build_assets,
+            capacity_sources_from_configs,
         )
 
         if v3_slice_dir is not None:
@@ -1226,6 +1227,8 @@ def init_campaign(
                     else "qwen2.5-local-tokenizer-v1"
                 ),
                 slice_dir=v3_slice_dir,
+                # record 1 of 2026-12-07 §9.1: FINAL's capacity set from the release's DEV opening configs
+                capacity_sources=capacity_sources_from_configs(loaded_phase_cfg, bundle_root / "configs"),
             ),
             snap_paths,
             workload_dir,

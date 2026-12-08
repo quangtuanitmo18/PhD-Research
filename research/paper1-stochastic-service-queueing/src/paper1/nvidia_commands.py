@@ -2196,6 +2196,33 @@ def _load_mix1_weights(root: Path) -> dict[str, Any] | None:
     return body
 
 
+def _qualify_prompt_bundles(
+    runtime_cfg: Mapping[str, Any], campaign_dir: Path | None = None
+) -> dict[str, Any]:
+    """The bundles qualify draws its prompts from: the run bundles, plus the labelled capacity-measurement
+    bundles of a FINAL-only campaign v4 tree (record 1 of 2026-12-07 §9.1-9.2), keyed ``capacity:<run>``.
+
+    ``_select_prompt_item`` then takes only the labelled bundles; the run bundles are unchanged, so no
+    capacity prompt can enter a run.
+    """
+    from paper1.nvidia_workload import load_capacity_measurement_bundles
+
+    bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
+    splits = {
+        str(getattr(p, "split", "") or "").upper()
+        for b in bundles.values() for p in (getattr(b, "prompts", None) or ())
+    }
+    if splits != {"FINAL"}:
+        return bundles  # only a FINAL-only tree carries the labelled set
+    _bundles, root = _load_workload_bundles_and_dir_from_cfg(runtime_cfg, campaign_dir)
+    if root is None:
+        return bundles
+    capacity = load_capacity_measurement_bundles(root)
+    if not capacity:
+        return bundles
+    return {**bundles, **{f"capacity:{run_id}": bundle for run_id, bundle in capacity.items()}}
+
+
 def _select_prompt_item(
     bundles: Mapping[str, Any],
     *keys: str,
@@ -2276,6 +2303,13 @@ def _select_prompt_item(
 
     fallback_candidates = sorted(bundles.values(), key=_bundle_sort_key)
     all_candidates = [*explicit_candidates, *fallback_candidates]
+    # Record 1 of 2026-12-07 §9.2: when the bundles hold FINAL's labelled capacity-measurement set (a
+    # FINAL-only campaign v4), qualify takes its prompts from that set only; FINAL rows stay refused below.
+    from paper1.nvidia_workload import CAPACITY_MEASUREMENT_LABEL
+
+    labelled = [c for c in all_candidates if _field(c, "label") == CAPACITY_MEASUREMENT_LABEL]
+    if labelled:
+        all_candidates = labelled
 
     target_in = int(default_in_tok)
     target_out = int(default_out_max)
@@ -2484,7 +2518,7 @@ def _build_production_qualify_probes(
         a_manifest, b_manifest, c_manifest = _resolve_source_manifests_from_cfg(
             runtime_cfg, campaign_dir
         )
-        bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
+        bundles = _qualify_prompt_bundles(runtime_cfg, campaign_dir)
         reg_in_tok, reg_out_max, _reg_conc = regime_table.get(
             regime_id, (256, 128, 4)
         )
@@ -2758,7 +2792,7 @@ def _build_production_qualify_probes(
         if not b_url:
             raise ValueError(f"missing base_url for {model_id}")
         _resolve_source_manifests_from_cfg(runtime_cfg, campaign_dir)
-        bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
+        bundles = _qualify_prompt_bundles(runtime_cfg, campaign_dir)
         e0_count = max(2, int(runtime_cfg.get("e0_requests", 4)))
         backend = OpenAIStreamingBackend.from_generation_contract(
             base_url=b_url,
@@ -2818,7 +2852,7 @@ def _build_production_qualify_probes(
         adm_cfg = _build_admission_config_from_cfg(
             runtime_cfg, clock_domain_id, campaign_dir
         )
-        bundles = _load_workload_bundles_from_cfg(runtime_cfg, campaign_dir)
+        bundles = _qualify_prompt_bundles(runtime_cfg, campaign_dir)
         state_count = max(2, int(runtime_cfg.get("state_probe_requests", 2)))
         backend = OpenAIStreamingBackend.from_generation_contract(
             base_url=b_url,
@@ -8545,7 +8579,12 @@ def build_release_assets_v3(
         WORKLOAD_ASSETS_V2_BUILT,
         workload_assets_v2_status,
     )
-    from paper1.nvidia_workload import AssetBuildConfig, _load_manifest, build_assets
+    from paper1.nvidia_workload import (
+        AssetBuildConfig,
+        _load_manifest,
+        build_assets,
+        capacity_sources_from_configs,
+    )
 
     source_root = Path(source_root or Path(__file__).resolve().parents[2]).resolve()
     config_path = Path(config_path).resolve()
@@ -8592,6 +8631,8 @@ def build_release_assets_v3(
                     "synthetic-v2-fixture" if synthetic_tokenizers else "qwen2.5-local-tokenizer-v1"
                 ),
                 slice_dir=slice_dir,
+                # record 1 of 2026-12-07 §9.1: FINAL's capacity set from the sibling DEV opening configs
+                capacity_sources=capacity_sources_from_configs(campaign, config_path.parent),
             ),
             snapshots,
             staging,

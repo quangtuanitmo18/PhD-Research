@@ -136,7 +136,8 @@ def _edit_json(path: Path, mutate) -> None:
 
 
 def build_v4(
-    tmp_path: Path, name: str, *, campaign=None, slice_dir=None, dropped=None, counts=None
+    tmp_path: Path, name: str, *, campaign=None, slice_dir=None, dropped=None, counts=None,
+    capacity_sources=None,
 ):
     """Build (manifest, tokenizers) for a v4 campaign with a slice-count synthetic tokenizer."""
     from tests.test_nvidia_workload import _synthetic_snapshot
@@ -162,6 +163,12 @@ def build_v4(
         source_allowlist=("harness.py",),
         tokenizer_label="synthetic-test-fixture-not-qwen-evidence",
         slice_dir=slice_dir,
+        # record 1 of 2026-12-07 §9.1: a FINAL-only campaign is built with its DEV opening campaigns
+        capacity_sources=(
+            capacity_sources if capacity_sources is not None
+            else (_campaign("dev"), _campaign("dev-3b")) if all(
+                r.split.value == "FINAL" for r in expand_runs(campaign)) else ()
+        ),
     )
     kwargs = {} if dropped is None else {"dropped_prompt_ids": frozenset(dropped)}
     manifest = build_assets(config, snapshots, base / "assets", **kwargs)
