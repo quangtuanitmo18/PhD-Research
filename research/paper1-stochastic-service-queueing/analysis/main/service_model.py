@@ -109,6 +109,12 @@ REQUIRED_ANALYSIS_SOURCE_FILES: tuple[str, ...] = (
     "analysis/preregistered/sample_size_open_loop.py",
     "analysis/preregistered/sealed_final.py",
     "analysis/preregistered/wp5_contract.py",
+    # Plan D Task 8 step 0 (controller ruling on Task 7's open choice, Category A; reviewer ruling
+    # 2026-12-08 Q7/Q26, second ruling Q27): modules whose outputs feed the freeze as inputs.
+    # tests/analysis/test_source_inventory_v4.py::test_every_module_the_v4_chain_imports_is_in_the_source_inventory
+    "analysis/preregistered/wp5_gates.py",
+    "analysis/preregistered/coverage_gates_v4.py",
+    "analysis/preregistered/h1b_scv1.py",
 )
 DEPENDENCY_LOCK_RELPATH = "uv.lock"
 

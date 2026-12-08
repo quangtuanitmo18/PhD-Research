@@ -19,6 +19,11 @@ _V4_CHAIN_ENTRY_POINTS = (
     "analysis/adapter/model_rows.py",
     "analysis/adapter/selection_bundles.py",
     "analysis/adapter/final_bundles.py",
+    # Plan D Task 8 step 0 (controller ruling on Task 7's open choice, Category A): the modules whose
+    # outputs feed the freeze as inputs (WP5 gates, coverage gates, H1b SCV1) and their import closure.
+    "analysis/preregistered/wp5_gates.py",
+    "analysis/preregistered/coverage_gates_v4.py",
+    "analysis/preregistered/h1b_scv1.py",
 )
 
 
