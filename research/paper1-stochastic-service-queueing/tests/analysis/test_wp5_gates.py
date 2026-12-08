@@ -239,44 +239,84 @@ def test_a_missing_expected_cell_or_seed_is_not_evaluated(tmp_path: Path) -> Non
 
 
 # --- Task 11: G1-G7 evaluation entry point and the §4 decision ---------------------------------
+# Expected decisions follow record 2 of 2026-12-07 §1 (signed; batch plan A4): technical & support
+# validity (G1-G4, G6, G7 + an eligible kernel of select_service_family_v4) decides the freeze; G5 is
+# a reported diagnostic that never blocks; UNSUPPORTED_G5_FAIL and NOT_FROZEN_G5_INCONCLUSIVE lapse as
+# decisions (§1 table rows WP5 §4 :125, :126); the Model B record stays on G5 = FAIL (§1.2); the
+# extra-seed collection and the 2 h wait lapse (§1.6). Order per reviewer ruling 2026-12-08 Q7: TSV
+# gates -> freeze FROZEN_WP5 -> G5 on the frozen contract -> G5 status in the receipt.
 
-ALL_PASS = {g: "PASS" for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7")}
+TSV_PASS = {g: "PASS" for g in ("G1", "G2", "G3", "G4", "G6", "G7")}
+ALL_PASS = {**TSV_PASS, "G5": "PASS"}
 
 
-@pytest.mark.parametrize(("outcomes", "decision"), [
-    ({**ALL_PASS, "G4": "NOT_EVALUATED", "G2": "FAIL"}, "INCOMPLETE"),
-    ({**ALL_PASS, "G2": "FAIL", "G5": "FAIL"}, "UNSUPPORTED_SUPPORT_OR_TELEMETRY"),
-    ({**ALL_PASS, "G5": "FAIL", "G6": "FAIL"}, "UNSUPPORTED_G5_FAIL_OPEN_MODEL_B_GATE_RECORD"),
-    # review I-1, WP5 §4 :125 "with G1-G3 passing": a non-PASS G1-G3 never opens the Model B path
-    ({**ALL_PASS, "G3": "INCONCLUSIVE", "G5": "FAIL"}, "NOT_FROZEN_GATE_INCONCLUSIVE"),
-    ({**ALL_PASS, "G1": "INCONCLUSIVE", "G5": "INCONCLUSIVE"}, "NOT_FROZEN_GATE_INCONCLUSIVE"),
-    ({**ALL_PASS, "G5": "INCONCLUSIVE"}, "NOT_FROZEN_G5_INCONCLUSIVE"),
-    ({**ALL_PASS, "G6": "FAIL", "G7": "FAIL"}, "NOT_FROZEN_G6"),
-    ({**ALL_PASS, "G7": "FAIL"}, "NOT_FROZEN_G4_OR_G7"),
-    (ALL_PASS, "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"),
+@pytest.mark.parametrize(("outcomes", "kernel", "decision"), [
+    ({**TSV_PASS, "G4": "NOT_EVALUATED", "G2": "FAIL"}, True, "INCOMPLETE"),
+    (TSV_PASS, None, "INCOMPLETE"),  # the eligible-kernel step was not evaluated
+    ({**TSV_PASS, "G2": "FAIL", "G5": "FAIL"}, True, "UNSUPPORTED_SUPPORT_OR_TELEMETRY"),
+    ({**TSV_PASS, "G2": "FAIL"}, False, "UNSUPPORTED_SUPPORT_OR_TELEMETRY"),
+    (TSV_PASS, False, "UNSUPPORTED_NO_ELIGIBLE_KERNEL"),  # record 2 §1.1: step 3 = no M3
+    # record 2 §1.1-§1.2: a G5 FAIL or INCONCLUSIVE no longer decides anything
+    ({**TSV_PASS, "G5": "FAIL"}, True, "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"),
+    ({**TSV_PASS, "G5": "INCONCLUSIVE"}, True, "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"),
+    ({**TSV_PASS, "G5": "FAIL", "G6": "FAIL"}, True, "NOT_FROZEN_G6"),
+    ({**TSV_PASS, "G3": "INCONCLUSIVE", "G5": "FAIL"}, True, "NOT_FROZEN_GATE_INCONCLUSIVE"),
+    ({**TSV_PASS, "G1": "INCONCLUSIVE", "G5": "INCONCLUSIVE"}, True, "NOT_FROZEN_GATE_INCONCLUSIVE"),
+    ({**TSV_PASS, "G6": "FAIL", "G7": "FAIL"}, True, "NOT_FROZEN_G6"),
+    ({**TSV_PASS, "G7": "FAIL"}, True, "NOT_FROZEN_G4_OR_G7"),
+    # Q7: G5 is computed only after the freeze, so the decision never waits for it
+    (TSV_PASS, True, "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"),
+    (ALL_PASS, True, "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"),
 ])
-def test_decision_table(outcomes, decision):
-    out = w.wp5_decision(outcomes)
+def test_decision_table(outcomes, kernel, decision):
+    out = w.wp5_decision(outcomes, eligible_kernel=kernel)
     assert out["decision"] == decision
-    assert out["decision"] != "FROZEN_WP5"
+    assert out["decision"] != "FROZEN_WP5" and out["status_set"] is None
+    assert "G5" not in out["missing_gates"] and "G5" not in out["not_passing_gates"]
+
+
+def test_lapsed_g5_decisions_and_actions_are_gone():
+    assert not hasattr(w, "UNSUPPORTED_G5_FAIL") and not hasattr(w, "NOT_FROZEN_G5_INCONCLUSIVE")
+    assert w.TSV_GATES == ("G1", "G2", "G3", "G4", "G6", "G7")
+    texts = " ".join(w._ACTIONS.values())
+    for lapsed in ("6D.2 c", "6D.12 item 4", "same pod", "174.6 h", "waits at most 2 h", "additional OPEN-DEV"):
+        assert lapsed not in texts  # record 2 §1.6
+
+
+def test_g5_is_a_diagnostic_field():
+    fail = w.wp5_decision({**TSV_PASS, "G5": "FAIL"}, eligible_kernel=True)
+    g5 = fail["g5_diagnostic"]
+    assert g5["outcome"] == "FAIL" and g5["role"] == "DIAGNOSTIC" and g5["blocks"] is False
+    # record 2 §1.2: the Model B gate record of WP5 §4 :125 still opens on a G5 FAIL with G1-G3 passing
+    assert g5["model_b_gate_record"] is True
+    assert "repeated seeds or adjacent regimes" in g5["action"] and "Model B" in g5["action"]
+    assert w.wp5_decision({**TSV_PASS, "G3": "INCONCLUSIVE", "G5": "FAIL"},
+                          eligible_kernel=True)["g5_diagnostic"]["model_b_gate_record"] is False
+    inc = w.wp5_decision({**TSV_PASS, "G5": "INCONCLUSIVE"}, eligible_kernel=True)["g5_diagnostic"]
+    assert inc["model_b_gate_record"] is False and inc["action"] is None
+    absent = w.wp5_decision(TSV_PASS, eligible_kernel=True)["g5_diagnostic"]
+    assert absent["outcome"] == "NOT_EVALUATED" and "frozen" in absent["note"]
+    assert fail["eligible_kernel"] is True
 
 
 def test_decision_details():
-    inc = w.wp5_decision({**ALL_PASS, "G4": "NOT_EVALUATED", "G7": "NOT_EVALUATED"})
+    inc = w.wp5_decision({**TSV_PASS, "G4": "NOT_EVALUATED", "G7": "NOT_EVALUATED"}, eligible_kernel=True)
     assert inc["missing_gates"] == ["G4", "G7"]
-    assert w.wp5_decision({"G1": "PASS"})["missing_gates"] == ["G2", "G3", "G4", "G5", "G6", "G7"]
-    action = w.wp5_decision({**ALL_PASS, "G5": "INCONCLUSIVE"})["action"]
-    for part in ("6D.2 c", "6D.12 item 4", "same pod", "after FINAL and S6", "174.6 h", "H2"):
-        assert part in action
-    assert "re-sign" in w.wp5_decision(ALL_PASS)["action"]
-    assert "repeated seeds or adjacent regimes" in w.wp5_decision({**ALL_PASS, "G5": "FAIL"})["action"]
+    assert w.wp5_decision({"G1": "PASS"})["missing_gates"] == ["G2", "G3", "G4", "G6", "G7", "ELIGIBLE_KERNEL"]
+    eligible = w.wp5_decision(TSV_PASS, eligible_kernel=True)["action"]
+    assert "re-sign" in eligible and "G5" in eligible and "receipt" in eligible
+    assert "Model B" not in w.wp5_decision(TSV_PASS, eligible_kernel=False)["action"]
     with pytest.raises(ValueError, match="outcome"):
-        w.wp5_decision({**ALL_PASS, "G3": "MAYBE"})
+        w.wp5_decision({**TSV_PASS, "G3": "MAYBE"}, eligible_kernel=True)
+    with pytest.raises(ValueError, match="outcome"):
+        w.wp5_decision({**TSV_PASS, "G5": "MAYBE"}, eligible_kernel=True)
+    with pytest.raises(ValueError, match="eligible_kernel"):
+        w.wp5_decision(TSV_PASS, eligible_kernel="yes")
 
 
 def test_another_inconclusive_gate_is_never_eligible():
-    out = w.wp5_decision({**ALL_PASS, "G6": "INCONCLUSIVE"})
-    assert out["decision"] != "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"
+    out = w.wp5_decision({**TSV_PASS, "G6": "INCONCLUSIVE"}, eligible_kernel=True)
+    assert out["decision"] == "NOT_FROZEN_GATE_INCONCLUSIVE" and out["inconclusive_gates"] == ["G6"]
 
 
 def _report(path: Path, decision: str, abstraction: str = "Q1-state") -> str:
@@ -346,18 +386,65 @@ def test_cli_without_inputs_is_incomplete(tmp_path: Path, capsys) -> None:
     assert "refusing to overwrite" in capsys.readouterr().err
 
 
+def _dev_fit_file(path: Path, winning_family: str | None) -> str:
+    sel = None if winning_family is None else {"winning_family": winning_family}
+    path.write_text(json.dumps({"schema_version": "paper1-dev-fit-v4", "selection_report": sel}))
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def test_cli_with_every_input_is_eligible(tmp_path: Path) -> None:
+    # record 2 §1.1: TSV gates + an eligible kernel (read from the DevFit, bound by its SHA-256)
     campaign, assets = _dev_tree(tmp_path)
-    sel = tmp_path / "sel.json"
-    sha = _report(sel, "ADEQUATE_IN_DECLARED_REGION")
+    fit = tmp_path / "dev-fit.json"
     argv = ["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(tmp_path / "wp5.json"),
-            "--selection-adequacy-report", str(sel), "--expected-selection-adequacy-sha256", sha]
+            "--dev-fit", str(fit), "--expected-dev-fit-sha256", _dev_fit_file(fit, "lognormal")]
     for flag, gate in (("--g1", "G1"), ("--g3-dry-run", "G3"), ("--g4", "G4"), ("--g6", "G6"), ("--g7", "G7")):
         argv += [flag, str(_attest(tmp_path / f"{gate}.json", gate))]
     assert w.main(argv) == 0
     body = json.loads((tmp_path / "wp5.json").read_text("utf-8"))
     assert body["decision"]["decision"] == "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"
     assert body["gates"]["G2"]["k_origin"] == "ESTIMATED"  # the re-sign carries K_est (WP5 §3 G2)
+    assert body["eligible_kernel"] == {"eligible": True, "winning_family": "lognormal",
+                                       "dev_fit_path": str(fit), "dev_fit_sha256": body["eligible_kernel"]["dev_fit_sha256"]}
+    assert body["outcomes"]["G5"] == "NOT_EVALUATED"  # Q7: G5 comes after the freeze
+    assert body["decision"]["g5_diagnostic"]["outcome"] == "NOT_EVALUATED"
+
+
+def test_cli_g5_fail_is_carried_not_deciding(tmp_path: Path) -> None:
+    campaign, assets = _dev_tree(tmp_path)
+    fit = tmp_path / "dev-fit.json"
+    sel = tmp_path / "sel.json"
+    argv = ["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(tmp_path / "wp5.json"),
+            "--dev-fit", str(fit), "--expected-dev-fit-sha256", _dev_fit_file(fit, "gamma"),
+            "--selection-adequacy-report", str(sel),
+            "--expected-selection-adequacy-sha256", _report(sel, "NOT_ADEQUATE")]
+    for flag, gate in (("--g1", "G1"), ("--g3-dry-run", "G3"), ("--g4", "G4"), ("--g6", "G6"), ("--g7", "G7")):
+        argv += [flag, str(_attest(tmp_path / f"{gate}.json", gate))]
+    assert w.main(argv) == 0
+    body = json.loads((tmp_path / "wp5.json").read_text("utf-8"))
+    assert body["decision"]["decision"] == "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"
+    assert body["decision"]["g5_diagnostic"]["model_b_gate_record"] is True
+
+
+def test_cli_no_eligible_kernel_and_bad_dev_fit(tmp_path: Path) -> None:
+    campaign, assets = _dev_tree(tmp_path)
+    fit = tmp_path / "dev-fit.json"
+    sha = _dev_fit_file(fit, None)
+    base = ["--campaign-dir", str(campaign), "--asset-root", str(assets)]
+    attested = []
+    for flag, gate in (("--g1", "G1"), ("--g3-dry-run", "G3"), ("--g4", "G4"), ("--g6", "G6"), ("--g7", "G7")):
+        attested += [flag, str(_attest(tmp_path / f"{gate}.json", gate))]
+    assert w.main([*base, "--out", str(tmp_path / "a.json"), "--dev-fit", str(fit),
+                   "--expected-dev-fit-sha256", sha, *attested]) == 1
+    assert json.loads((tmp_path / "a.json").read_text())["decision"]["decision"] == "UNSUPPORTED_NO_ELIGIBLE_KERNEL"
+    out = tmp_path / "b.json"
+    assert w.main([*base, "--out", str(out), "--dev-fit", str(fit), "--expected-dev-fit-sha256", "0" * 64]) == 2
+    assert not out.exists()
+    assert w.main([*base, "--out", str(out), "--dev-fit", str(fit)]) == 2 and not out.exists()
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps({"schema_version": "x", "selection_report": None}))
+    assert w.main([*base, "--out", str(out), "--dev-fit", str(other), "--expected-dev-fit-sha256",
+                   hashlib.sha256(other.read_bytes()).hexdigest()]) == 2 and not out.exists()
 
 
 def test_cli_refuses_a_report_without_its_sha(tmp_path: Path) -> None:

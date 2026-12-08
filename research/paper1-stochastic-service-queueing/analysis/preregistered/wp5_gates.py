@@ -14,8 +14,11 @@
 
 - **G1-G7 entry point** (``main``): G2 and G3 support from DEV data as above; G5 from the SELECTION
   adequacy report (``g5_from_selection_report``); G1, the G3 dry run, G4, G6 and G7 from attested gate
-  files (``attested_gate``). ``wp5_decision`` applies WP5 §4 and never sets ``FROZEN_WP5``: an eligible
-  contract is frozen only after the record is re-signed with values.
+  files (``attested_gate``); the eligible-kernel step from the DEV fit (``eligible_kernel_from_dev_fit``).
+  ``wp5_decision`` applies WP5 §4 as amended by record 2 of 2026-12-07 §1 (technical & support validity
+  decides; G5 is a reported diagnostic that never blocks) and never sets ``FROZEN_WP5``: an eligible
+  contract is frozen only after the record is re-signed with values. G5 is then computed on the frozen
+  contract and its status written into the model-freeze receipt (reviewer ruling 2026-12-08 Q7).
 
 Thresholds are the signed values (WP5 record §3, chosen 2026-11-11); nothing here changes them. Rows are
 read through ``campaign_rows.load_rows`` with TRAIN and SELECTION only; ``sealed-final/`` is never opened
@@ -446,41 +449,50 @@ G5_NOTE: Final = (
 )
 INCOMPLETE: Final = "INCOMPLETE"
 UNSUPPORTED_SUPPORT_OR_TELEMETRY: Final = "UNSUPPORTED_SUPPORT_OR_TELEMETRY"
-UNSUPPORTED_G5_FAIL: Final = "UNSUPPORTED_G5_FAIL_OPEN_MODEL_B_GATE_RECORD"
-NOT_FROZEN_G5_INCONCLUSIVE: Final = "NOT_FROZEN_G5_INCONCLUSIVE"
+UNSUPPORTED_NO_ELIGIBLE_KERNEL: Final = "UNSUPPORTED_NO_ELIGIBLE_KERNEL"
 NOT_FROZEN_G6: Final = "NOT_FROZEN_G6"
 NOT_FROZEN_G4_OR_G7: Final = "NOT_FROZEN_G4_OR_G7"
 NOT_FROZEN_GATE_INCONCLUSIVE: Final = "NOT_FROZEN_GATE_INCONCLUSIVE"
 ELIGIBLE: Final = "ELIGIBLE_FOR_FROZEN_WP5_AFTER_RESIGN"
+# Record 2 of 2026-12-07 §1 (signed; batch plan A4): technical & support validity (TSV) decides the
+# freeze: G1-G4, G6, G7 of WP5 §3 plus an eligible kernel of select_service_family_v4 (step 1 or the
+# Duan step 2; step 3 = no eligible kernel = no M3). G5 is computed as signed and reported as a
+# diagnostic; UNSUPPORTED_G5_FAIL and NOT_FROZEN_G5_INCONCLUSIVE lapse as decisions (§1 table, WP5 §4
+# :125, :126), as do the extra-seed collection and the 2 h wait (§1.6). Order (reviewer ruling
+# 2026-12-08 Q7): TSV gates -> freeze FROZEN_WP5 -> G5 on the frozen contract -> G5 status in the receipt.
+TSV_GATES: Final = ("G1", "G2", "G3", "G4", "G6", "G7")
+ELIGIBLE_KERNEL_STEP: Final = "ELIGIBLE_KERNEL"
+RECORD_2: Final = "docs/decisions/2026-12-07-paper1-pre-dev-analysis-amendment.md"
+G5_ROLE: Final = "DIAGNOSTIC"
+G5_DIAGNOSTIC_NOTE: Final = (
+    "G5 is computed as signed (pre-DEV note §1 reading) and reported as a diagnostic (record 2 of 2026-12-07 "
+    "§1.2); it never decides the freeze. It is computed only on the frozen FROZEN_WP5 contract, after the "
+    "freeze, and its status is written into the model-freeze receipt (reviewer ruling 2026-12-08 Q7)"
+)
+G5_MODEL_B_ACTION: Final = (
+    "G5 = FAIL with G1-G3 passing: open a separate Model B gate record (design §16) with the pre-declared "
+    "primary improvement metric, on a G5 FAIL on repeated seeds or adjacent regimes (WP5 record §4 :125, kept "
+    "by record 2 of 2026-12-07 §1.2); the FINAL M3 numbers carry the G5 label (§1.3, §1.4)"
+)
 _ACTIONS: Final = {
-    INCOMPLETE: "evaluate the missing gates; no decision before every gate has an outcome",
+    INCOMPLETE: "evaluate the missing TSV gates and the eligible-kernel step; no decision before each has an outcome",
     UNSUPPORTED_SUPPORT_OR_TELEMETRY: (
         "status stays UNSUPPORTED; Q1-serial remains the baseline; the failing gate is reported as a limitation of "
         "measurement or support, not as evidence against request-level modelling; the Model B gate is not "
         "evaluated on this basis (WP5 record §4)"
     ),
-    UNSUPPORTED_G5_FAIL: (
-        "status stays UNSUPPORTED for FINAL; with G1-G3 passing, open a separate Model B gate record (design §16) "
-        "with the pre-declared primary improvement metric, on a G5 FAIL on repeated seeds or adjacent regimes "
-        "(WP5 record §4)"
-    ),
-    NOT_FROZEN_G5_INCONCLUSIVE: (
-        "not frozen. Sample-size record 2026-12-04 6D.2 c and 6D.12 item 4: one additional OPEN-DEV collection "
-        "(new seeds, same cells; seeds and amendment written before DEV) only on the same pod, after FINAL and S6, "
-        "before the pod is released, with FINAL still sealed; never on another host; it must fit inside the "
-        "whole-rental cap of 174.6 h (rental hours so far + 8.2 h + the export reserve); the pod waits at most 2 h "
-        "after S6 for a G5 outcome in progress; otherwise M3 stays descriptive and H2 is reported as not tested. "
-        "FINAL is never used to resolve G5"
+    UNSUPPORTED_NO_ELIGIBLE_KERNEL: (
+        "status stays UNSUPPORTED: select_service_family_v4 found no eligible kernel (step 3), so there is no M3; "
+        "M3 is not scored on FINAL and H2 is reported as not tested (record 2 of 2026-12-07 §1.1)"
     ),
     NOT_FROZEN_G6: "not frozen; investigate finite-window and drift semantics; report (WP5 record §4)",
     NOT_FROZEN_G4_OR_G7: "not frozen; G4 (reduction) or G7 (blocking records) must pass before the freeze",
-    NOT_FROZEN_GATE_INCONCLUSIVE: (
-        "not frozen; a gate other than G5 is INCONCLUSIVE; a G5 FAIL or INCONCLUSIVE is read only with G1-G3 "
-        "passing (WP5 record §4); report it"
-    ),
+    NOT_FROZEN_GATE_INCONCLUSIVE: "not frozen; a TSV gate is INCONCLUSIVE (record 2 of 2026-12-07 §1.1); report it",
     ELIGIBLE: (
         "eligible only: fill F2-F5, F11, F15, F16, compute F17, and re-sign the WP5 record with the values and the "
-        "code commit; status becomes FROZEN_WP5 only through that re-sign, never here"
+        "code commit; status becomes FROZEN_WP5 only through that re-sign, never here. Then compute G5 on the "
+        "frozen contract (pipeline_v4.g5_selection_report_v4) and write its status into the model-freeze receipt "
+        "(record 2 of 2026-12-07 §1.2; reviewer ruling 2026-12-08 Q7)"
     ),
 }
 
@@ -537,36 +549,71 @@ def g3_outcome(support: Mapping[str, Any], dry_run_outcome: str | None) -> str:
     return dry_run_outcome
 
 
-def wp5_decision(outcomes: Mapping[str, str]) -> dict[str, Any]:
-    """WP5 record §4, in order; a gate without an outcome is NOT_EVALUATED. Never ``FROZEN_WP5``."""
+def _g5_diagnostic(full: Mapping[str, str]) -> dict[str, Any]:
+    g5 = full["G5"]
+    model_b = g5 == FAIL and all(full[g] == PASS for g in ("G1", "G2", "G3"))
+    return {"gate": "G5", "outcome": g5, "role": G5_ROLE, "blocks": False, "model_b_gate_record": model_b,
+            "action": G5_MODEL_B_ACTION if model_b else None, "note": G5_DIAGNOSTIC_NOTE, "record": RECORD_2}
+
+
+def wp5_decision(outcomes: Mapping[str, str], *, eligible_kernel: bool | None = None) -> dict[str, Any]:
+    """WP5 record §4 as amended by record 2 of 2026-12-07 §1: TSV gates G1-G4, G6, G7 and the
+    eligible-kernel step (``eligible_kernel``: ``True`` when ``select_service_family_v4`` returned a
+    kernel, ``False`` when it did not, ``None`` when not evaluated). G5 is carried in ``g5_diagnostic``
+    and never decides. A gate without an outcome is NOT_EVALUATED. Never ``FROZEN_WP5``."""
     full = {g: outcomes.get(g, NOT_EVALUATED) for g in GATES}
     bad = {g: o for g, o in full.items() if o not in OUTCOMES}
     if bad:
         raise ValueError(f"unknown gate outcome {bad}; allowed {list(OUTCOMES)}")
-    missing = [g for g in GATES if full[g] == NOT_EVALUATED]
-    inconclusive = [g for g in GATES if full[g] == INCONCLUSIVE and g != "G5"]
-    support_ok = all(full[g] == PASS for g in ("G1", "G2", "G3"))
+    if eligible_kernel is not None and not isinstance(eligible_kernel, bool):
+        raise ValueError(f"eligible_kernel must be True, False or None, got {eligible_kernel!r}")
+    missing = [g for g in TSV_GATES if full[g] == NOT_EVALUATED]
+    if eligible_kernel is None:
+        missing.append(ELIGIBLE_KERNEL_STEP)
+    inconclusive = [g for g in TSV_GATES if full[g] == INCONCLUSIVE]
     if missing:
         decision = INCOMPLETE
     elif FAIL in (full["G1"], full["G2"], full["G3"]):
         decision = UNSUPPORTED_SUPPORT_OR_TELEMETRY
-    # WP5 §4 :125 "with G1-G3 passing" (review I-1): the G5 rows are read only when G1-G3 all PASS
-    elif support_ok and full["G5"] == FAIL:
-        decision = UNSUPPORTED_G5_FAIL
-    elif support_ok and full["G5"] == INCONCLUSIVE:
-        decision = NOT_FROZEN_G5_INCONCLUSIVE
+    elif not eligible_kernel:
+        decision = UNSUPPORTED_NO_ELIGIBLE_KERNEL
     elif full["G6"] == FAIL:
         decision = NOT_FROZEN_G6
     elif FAIL in (full["G4"], full["G7"]):
         decision = NOT_FROZEN_G4_OR_G7
-    elif all(o == PASS for o in full.values()):
+    elif all(full[g] == PASS for g in TSV_GATES):
         decision = ELIGIBLE
     else:
         decision = NOT_FROZEN_GATE_INCONCLUSIVE
-    return {"decision": decision, "outcomes": full, "missing_gates": missing,
+    return {"decision": decision, "outcomes": full, "eligible_kernel": eligible_kernel, "missing_gates": missing,
             "inconclusive_gates": inconclusive if decision == NOT_FROZEN_GATE_INCONCLUSIVE else [],
-            "not_passing_gates": [g for g in GATES if full[g] != PASS],
-            "action": _ACTIONS[decision], "record": WP5_RECORD, "status_set": None}
+            "not_passing_gates": [g for g in TSV_GATES if full[g] != PASS],
+            "g5_diagnostic": _g5_diagnostic(full),
+            "action": _ACTIONS[decision], "record": WP5_RECORD, "amended_by": RECORD_2, "status_set": None}
+
+
+DEV_FIT_SCHEMA: Final = "paper1-dev-fit-v4"  # = analysis.main.pipeline_v4.DEV_FIT_SCHEMA
+
+
+def eligible_kernel_from_dev_fit(path: Path, expected_sha256: str) -> dict[str, Any]:
+    """The eligible-kernel step from a ``dev-fit.json`` bound by its SHA-256: eligible iff the DEV fit
+    holds a selection report (``select_service_family_v4`` returned a kernel; record 2 §1.1). Only the
+    two fields are read here; the full verification is ``pipeline_v4.load_dev_fit``."""
+    path = Path(path)
+    data = path.read_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    if sha != expected_sha256:
+        raise ValueError(f"{path}: SHA-256 {sha} does not match the expected {expected_sha256}")
+    body = json.loads(data)
+    if not isinstance(body, Mapping) or body.get("schema_version") != DEV_FIT_SCHEMA:
+        raise ValueError(f"{path}: not a {DEV_FIT_SCHEMA} file")
+    if "selection_report" not in body:
+        raise ValueError(f"{path}: no selection_report key")
+    sel = body["selection_report"]
+    if sel is not None and not (isinstance(sel, Mapping) and isinstance(sel.get("winning_family"), str)):
+        raise ValueError(f"{path}: selection_report is neither null nor a report with a winning_family")
+    return {"eligible": sel is not None, "winning_family": None if sel is None else sel["winning_family"],
+            "dev_fit_path": str(path), "dev_fit_sha256": sha}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -578,6 +625,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     # WP5 F3: count G3 support on the rows that fit this SELECTION-winning kernel (default: provisional)
     parser.add_argument("--winning-family", default=None)
     parser.add_argument("--expected-selection-adequacy-sha256", default=None)
+    # record 2 of 2026-12-07 §1.1: the eligible-kernel step, read from the DEV fit
+    parser.add_argument("--dev-fit", type=Path, default=None)
+    parser.add_argument("--expected-dev-fit-sha256", default=None)
     for flag in ("--g1", "--g3-dry-run", "--g4", "--g6", "--g7"):
         parser.add_argument(flag, type=Path, default=None)
     parser.add_argument(
@@ -601,6 +651,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         check_asset_root(args.campaign_dir, args.asset_root)
         if (args.selection_adequacy_report is None) != (args.expected_selection_adequacy_sha256 is None):
             raise ValueError("--selection-adequacy-report and --expected-selection-adequacy-sha256 go together")
+        if (args.dev_fit is None) != (args.expected_dev_fit_sha256 is None):
+            raise ValueError("--dev-fit and --expected-dev-fit-sha256 go together")
+        kernel = (None if args.dev_fit is None
+                  else eligible_kernel_from_dev_fit(args.dev_fit, args.expected_dev_fit_sha256))
         if args.selection_adequacy_report is not None:
             gates["G5"] = g5_from_selection_report(args.selection_adequacy_report,
                                                    args.expected_selection_adequacy_sha256)
@@ -629,7 +683,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for gate in GATES:
         gates.setdefault(gate, {"gate": gate, "outcome": NOT_EVALUATED, "reason": "no input given"})
     outcomes = {g: str(gates[g]["outcome"]) for g in GATES}
-    decision = wp5_decision(outcomes)
+    decision = wp5_decision(outcomes, eligible_kernel=None if kernel is None else kernel["eligible"])
     report = {
         "schema_version": "paper1-wp5-gates-v1",
         "record": WP5_RECORD,
@@ -637,6 +691,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "asset_manifest_sha256": dev["asset_manifest_sha256"],
         "gates": {g: gates[g] for g in GATES},
         "outcomes": outcomes,
+        "eligible_kernel": kernel,
         "decision": decision,
     }
     if args.rehearsal:
