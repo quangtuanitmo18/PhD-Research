@@ -457,17 +457,46 @@ def test_l1_needs_every_mu_hat(world):
     assert r["comparisons"]["H4"]["status"] == "NOT_EVALUATED"
 
 
-def test_f3_l1_and_l1_const_in_full_without_m3(rep, rep_unsupported):
-    """Q25 / F3 at the evaluate_final_v4 level: with the UNSUPPORTED contract (no M3; S0 and the kernel
-    are not read by the L1 path), L1 and L1-const conclusions are computed in full and are the same
-    as with the FROZEN_WP5 freeze. Q30 is open: a no-eligible-kernel fit is refused by freeze_v4, so
-    the UNSUPPORTED freeze is the deepest path that exists."""
+def test_f6_no_eligible_kernel_end_to_end_l1_and_l1_const_in_full(rep, world):
+    """Reviewer ruling 2026-12-08 (third) Q30 (F6; record 2 of 2026-12-07 §1.1, step 3 = no eligible
+    kernel = no M3), replacing the F3 test that stood on the UNSUPPORTED-contract path: a DEV fit with
+    no eligible kernel goes through ``freeze_v4`` (no M3 frozen, the freeze not refused), the v2
+    receipt and ``evaluate_final_v4``. L1 and L1-const are frozen and scored in full and equal the
+    kernel-qualified freeze's; M3 is UNSUPPORTED_NO_ELIGIBLE_KERNEL; H2, RQ3, e_spec/e_cond, G5 and H3
+    are NOT_EVALUATED with a reason."""
+    tree, plans = world["tree"], world["plans"]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sm, "mean_preservation_check", lambda m, s: {"eligible": False, "ratio": 0.5})
+        nk = _with_mu(pv4.fit_dev_v4(tree.campaign, tree.assets, tree.config))
+    assert nk.selection_report is None and nk.s0_status == pv4.S0_NOT_FITTED_NO_KERNEL
+    h1b = {"status": "RECORDED", "direction": OVER, "ci95": [0.4, 0.8]}
+    man = pv4.freeze_v4(nk, q1_state_contract={"status": "UNSUPPORTED", "reason": "UNSUPPORTED_NO_ELIGIBLE_KERNEL"},
+                        final_schedule_hashes=_hashes(plans, "main7b", world["bundles"]), final_plans=plans, h1b=h1b)
+    assert man.service_model is None and man.selection_report is None and man.winning_family is None
+    receipt = _receipt(man, world["root"] / "mf-nk", pv4.g5_not_evaluated_status(pv4.M3_NO_ELIGIBLE_KERNEL))
+    r = pv4.evaluate_final_v4(man, world["bundles"], expected_manifest_sha256=man.manifest_sha256,
+                              freeze_receipt=receipt, emp_pmf=world["emp"])
+    assert set(r["rq2_cells"]) == set(rep["rq2_cells"])
     for cell in rep["rq2_cells"]:
         for m in ("L1", "L1-const"):
-            assert rep_unsupported["rq2_cells"][cell][m] == rep["rq2_cells"][cell][m]
+            assert r["rq2_cells"][cell][m] == rep["rq2_cells"][cell][m]
+        for m in ("M3-online", "M3-oracle"):
+            assert r["rq2_cells"][cell][m]["status"] == pv4.M3_NO_ELIGIBLE_KERNEL
+            assert r["rq2_cells"][cell][m]["metrics"] is None
     for name in ("H1", "H4", "H1b"):
-        assert rep_unsupported["comparisons"][name] == rep["comparisons"][name]
-    assert rep_unsupported["lambda_max"] == rep["lambda_max"]
+        assert r["comparisons"][name] == rep["comparisons"][name]
+        assert r["comparisons"][name]["status"] != "NOT_EVALUATED"
+    assert r["lambda_max"] == rep["lambda_max"] and r["stationary_curves"] == rep["stationary_curves"]
+    for name in ("H2", "RQ3"):
+        assert r["comparisons"][name]["status"] == "NOT_EVALUATED"
+        assert pv4.M3_NO_ELIGIBLE_KERNEL in r["comparisons"][name]["reason"]
+    assert r["h2_decomposition"]["status"] == "NOT_EVALUATED" and r["h2_decomposition"]["reason"]
+    assert r["g5"]["outcome"] == "NOT_EVALUATED"
+    m3 = r["m3_status"]
+    assert m3["status"] == pv4.M3_NO_ELIGIBLE_KERNEL
+    assert set(m3["not_evaluated"]) == {"H2", "RQ3", "e_spec_e_cond", "G5", "H3"}
+    assert all(isinstance(v, str) and v for v in m3["not_evaluated"].values())
+    assert r["crps"]["status"] == "NOT_EVALUATED"
 
 
 # --------------------------------------------------------------------------- refusals

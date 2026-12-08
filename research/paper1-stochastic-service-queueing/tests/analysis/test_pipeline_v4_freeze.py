@@ -219,10 +219,12 @@ def test_v4_freeze_refusals(world):
         _freeze(world, train_rho_rows=None)
     with pytest.raises(ValueError, match="train_rho"):
         _freeze(world, train_rho_rows=list(dev.train_rho)[1:])
-    # no eligible kernel: not frozen by Task 5 (the best-CRPS NOT_QUALIFIED manifest is open)
+    # a fit whose selection report was removed but which still carries S0 is not a no-eligible-kernel
+    # fit (reviewer ruling 2026-12-08 Q30 / F6: the true no-kernel freeze is tested in
+    # test_pipeline_v4_no_kernel.py; it is no longer refused)
     with pytest.raises(ValueError, match="no eligible kernel"):
         _freeze(world, fit=dataclasses.replace(fit, selection_report=None),
-                q1_state_contract={"status": "UNSUPPORTED", "reason": "no eligible kernel"})
+                q1_state_contract={"status": "UNSUPPORTED", "reason": "no eligible kernel"}, train_rho_rows=None)
 
 
 def test_v4_freeze_unsupported_contract(world):

@@ -964,12 +964,23 @@ _V4_BLOCK_KEYS: Final = frozenset({
     "mu_hat_used", "mu_hat_status", "lambda_cap_rps", "d0_s", "d0_definition", "mean_preservation",
     "family_set", "rho_fit_rows", "wp5_status", "h1b", "b4_fallback_rows_by_family", "dev_fit_sha256",
 })
-NO_ELIGIBLE_KERNEL_OPEN: Final = (
-    "no eligible kernel (select_service_family_v4 step 3): the DEV fit has no SelectionReport; the "
-    "descriptive best-CRPS NOT_QUALIFIED manifest of Plan D Task 5 needs the non-eligible candidates "
-    "scored again (rows the DEV fit does not carry, and an estimator choice the records leave open); "
-    "not frozen by Plan D Task 5"
+# Reviewer ruling 2026-12-08 (third) Q30 (F6; record 2 of 2026-12-07 §1.1: step 3 = no eligible kernel
+# = no M3). There is no "best-CRPS" candidate: freeze_v4 freezes no M3 model and does not refuse the
+# freeze; every M3-dependent item is NOT_EVALUATED with a reason; L1 and L1-const are frozen and scored.
+M3_NO_ELIGIBLE_KERNEL: Final = "UNSUPPORTED_NO_ELIGIBLE_KERNEL"
+M3_STATUS_KEY: Final = "m3_status"
+NO_KERNEL_REASON: Final = (
+    "no eligible kernel (select_service_family_v4 step 3; record 2 of 2026-12-07 §1.1): no M3 is frozen "
+    "(reviewer ruling 2026-12-08 Q30)"
 )
+NO_KERNEL_NOT_EVALUATED: Final = {
+    "H2": f"{M3_NO_ELIGIBLE_KERNEL}: H2 compares M3-online with M3-oracle; {NO_KERNEL_REASON}",
+    "RQ3": f"{M3_NO_ELIGIBLE_KERNEL}: RQ3 decomposes M3 errors; {NO_KERNEL_REASON}",
+    "e_spec_e_cond": f"{M3_NO_ELIGIBLE_KERNEL}: the record 2 §4 decomposition needs the M3 variants; {NO_KERNEL_REASON}",
+    "G5": f"{M3_NO_ELIGIBLE_KERNEL}: G5 is computed on the frozen kernel and FROZEN_WP5 contract; {NO_KERNEL_REASON}",
+    "H3": f"{M3_NO_ELIGIBLE_KERNEL}: H3 is evaluated with the qualified kernel (DevFit.h3 NO_QUALIFIED_KERNEL); "
+          f"{NO_KERNEL_REASON}",
+}
 
 
 def _dev_fit_sha256(fit: DevFit) -> str:
@@ -1045,16 +1056,44 @@ def freeze_v4(
     ``q1_state_contract`` (a FROZEN_WP5 contract calibrated on this fit, or UNSUPPORTED with a
     reason), plus the ``v4`` block (``v4_block``). No clock and no G5 input: G5 is computed on the
     frozen contract afterwards and its status goes into the receipt (``write_v4_freeze_bundle``).
-    A DEV fit without an eligible kernel is refused (``NO_ELIGIBLE_KERNEL_OPEN``).
+    A DEV fit without an eligible kernel (reviewer ruling 2026-12-08 Q30, F6) freezes no M3 model: the
+    length model, B0 and the L1 / L1-const inputs under an UNSUPPORTED queue contract, with the v4
+    block's ``m3_status`` = UNSUPPORTED_NO_ELIGIBLE_KERNEL and the NOT_EVALUATED reasons of H2, RQ3,
+    e_spec/e_cond, G5 and H3. Such a fit takes no ``train_rho_rows`` and no FROZEN_WP5 contract.
     """
     if fit.model_id != H3_MODEL_ID:
         raise ValueError(f"freeze_v4 freezes {H3_MODEL_ID}; {fit.model_id!r} is frozen by freeze_3b_v4 (Plan D Task 6)")
     if fit.selection_report is None:
-        raise ValueError(NO_ELIGIBLE_KERNEL_OPEN)
+        _check_no_kernel_fit(fit)
+        status = q1_state_contract.get("status") if isinstance(q1_state_contract, Mapping) else None
+        if status != "UNSUPPORTED":
+            raise ValueError(f"{NO_KERNEL_REASON}: the queue contract is UNSUPPORTED with a reason, not {status!r} "
+                             "(no FROZEN_WP5 contract without a kernel)")
+        if train_rho_rows is not None:
+            raise ValueError("train_rho_rows are given only for a *_rho winner; this fit has no eligible kernel")
+        contract, wp5_status = _unsupported_q1(q1_state_contract)
+        m3 = {"status": M3_NO_ELIGIBLE_KERNEL, "reason": NO_KERNEL_REASON,
+              "kernel_status": fit.mean_preservation.get("kernel_status"),
+              "not_evaluated": dict(NO_KERNEL_NOT_EVALUATED)}
+        return _freeze_fit(fit, contract=contract, wp5_status=wp5_status, final_schedule_hashes=final_schedule_hashes,
+                           final_plans=final_plans, h1b=h1b, train_rho_rows=None, rho_fit_rows=V4_RHO_FIT_ROWS,
+                           extra_block={M3_STATUS_KEY: m3})
     contract, wp5_status = _wp5_status_of(q1_state_contract, fit)
     return _freeze_fit(fit, contract=contract, wp5_status=wp5_status, final_schedule_hashes=final_schedule_hashes,
                        final_plans=final_plans, h1b=h1b, train_rho_rows=train_rho_rows,
                        rho_fit_rows=V4_RHO_FIT_ROWS, extra_block={})
+
+
+def _check_no_kernel_fit(fit: DevFit) -> None:
+    """A DEV fit with no eligible kernel is the one ``fit_dev_v4`` returns at step 3: no S0, no fitted-model
+    digest, mean preservation NOT_QUALIFIED (a fit with its report merely dropped is refused)."""
+    from analysis.main import service_model as sm
+
+    if (fit.s0_identity is not None or fit.s0_status != S0_NOT_FITTED_NO_KERNEL
+            or fit.provenance.get("fitted_model_sha256") is not None
+            or fit.mean_preservation.get("status") != sm.MEAN_NOT_QUALIFIED):
+        raise ValueError(f"{NO_KERNEL_REASON}: but this DEV fit carries S0, a fitted-model digest or a mean-"
+                         "preservation status other than NOT_QUALIFIED; it is not a fit_dev_v4 step-3 fit")
 
 
 def _freeze_fit(
@@ -1067,8 +1106,9 @@ def _freeze_fit(
     from analysis.main import service_model as sm
 
     hashes = _check_final_schedule_hashes(final_schedule_hashes, final_plans, fit.model_id)
-    rho_rows = _check_train_rho_rows(fit, train_rho_rows)
-    if fit.s0_identity is None:
+    no_kernel = fit.selection_report is None  # F6: checked by freeze_v4 (_check_no_kernel_fit)
+    rho_rows = None if no_kernel else _check_train_rho_rows(fit, train_rho_rows)
+    if fit.s0_identity is None and not no_kernel:
         raise ValueError(f"freeze: the DEV fit has no S0 identity ({fit.s0_status})")
     if h1b is not None and (not isinstance(h1b, Mapping) or not h1b):
         raise ValueError("h1b must be the pre-FINAL gate's H1b mapping or None")
@@ -1096,6 +1136,19 @@ def _freeze_fit(
     policy[V4_BLOCK_KEY] = block
     report = fit.selection_report
     src_digests, lock_sha = sm.compute_analysis_source_digests()
+    if no_kernel:
+        ctx = sm.FreezeContext(
+            feature_policy=sm.build_default_feature_policy(fit.baseline.contract, fit.length_model.contract),
+            selection_provenance=dict(fit.provenance),
+            source_file_digests=src_digests,
+            dependency_lock_sha256=lock_sha,
+            evaluation_policy=policy,
+            s0_identity={"status": sm.NO_KERNEL_S0_STATUS, "reason": fit.s0_status},
+            crps_policy=sm.CrpsPolicy(),  # select_service_family_v4's default; no report carries one
+        )
+        manifest = sm.freeze_models_no_kernel(fit.length_model, fit.baseline, freeze_context=ctx)
+        v4_block(manifest)
+        return manifest
     ctx = sm.FreezeContext(
         feature_policy=sm.build_default_feature_policy(report.winning_model.contract, fit.length_model.contract),
         selection_provenance=dict(fit.provenance),
@@ -1122,7 +1175,10 @@ def v4_block(manifest: Any) -> dict[str, Any]:
     b = policy[V4_BLOCK_KEY]
     report = getattr(manifest, "selection_report", None)
     carried = getattr(report, "scoring_mode", None) == sm.CARRIED_SCORING_MODE  # the 3B freeze (Plan D Task 6)
+    no_kernel = getattr(manifest, "service_model", None) is None  # F6: no eligible kernel, no M3
     keys = _V4_BLOCK_KEYS | {REFIT_3B_BLOCK_KEY} if carried else _V4_BLOCK_KEYS
+    if no_kernel:
+        keys = keys | {M3_STATUS_KEY}
     if not isinstance(b, Mapping) or set(b) != keys:
         got = sorted(b) if isinstance(b, Mapping) else type(b).__name__
         raise ValueError(f"v4 block keys must be {sorted(keys)}, got {got}")
@@ -1138,6 +1194,14 @@ def v4_block(manifest: Any) -> dict[str, Any]:
             raise ValueError(f"v4 block: {exc}") from exc
         if refit["family"] != manifest.winning_family:
             raise ValueError(f"v4 block refit_3b family {refit['family']!r} is not the frozen family")
+    if no_kernel:
+        m3 = b[M3_STATUS_KEY]
+        if (not isinstance(m3, Mapping) or m3.get("status") != M3_NO_ELIGIBLE_KERNEL
+                or _jsonable(m3.get("not_evaluated")) != _jsonable(NO_KERNEL_NOT_EVALUATED)):
+            raise ValueError(f"v4 block {M3_STATUS_KEY} of a freeze with no kernel must be {M3_NO_ELIGIBLE_KERNEL} "
+                             "with the NOT_EVALUATED reasons of H2, RQ3, e_spec/e_cond, G5 and H3")
+        if b["wp5_status"].get("status") != "UNSUPPORTED":
+            raise ValueError("v4 block of a freeze with no kernel: wp5_status must be UNSUPPORTED")
     used = b["mu_hat_used"]
     if not isinstance(used, list) or len(used) != MU_HAT_K or not all(
             u is None or (isinstance(u, (int, float)) and not isinstance(u, bool) and u > 0) for u in used):
@@ -1312,6 +1376,9 @@ def _verified_7b_parent(parent: Any) -> dict[str, Any]:
     if not isinstance(parent, sm.ModelManifest):
         raise TypeError("the 3B fit and freeze need the parent 7B v4 ModelManifest")
     sm.verify_model_manifest(parent, parent.manifest_sha256)
+    if parent.service_model is None:
+        raise ValueError(f"the parent 7B freeze has no eligible kernel ({M3_NO_ELIGIBLE_KERNEL}): no 7B family to "
+                         "carry to 3B (DR-2 R4.6)")
     if parent.selection_report.scoring_mode == sm.CARRIED_SCORING_MODE or (
             parent.freeze_context.selection_provenance.get("evidence_kind") != DEV_FIT_EVIDENCE_KIND):
         raise ValueError("the parent must be the 7B v4 freeze (a DEV fit with SELECTION), not a carried manifest")
@@ -2425,6 +2492,9 @@ def _predictions_of_run(
 ) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for model in models:
+        if model not in L1_MODELS and manifest.service_model is None:  # F6: no eligible kernel, no M3
+            out[model] = {"status": M3_NO_ELIGIBLE_KERNEL, "reason": NO_KERNEL_REASON}
+            continue
         if model in L1_MODELS and mu is None:
             out[model] = {"status": NOT_EVALUATED_NO_MU_HAT,
                           "reason": "mu_hat(c) is not estimated for every c (v4 block mu_hat_used has nulls)"}
@@ -2535,6 +2605,8 @@ def evaluate_final_v4(
     model_id = str(pol["deadline_source"]["model_id"])
     mu = _mu_of_block(block)
     wp5 = str(block["wp5_status"]["status"])
+    no_kernel = manifest.service_model is None  # F6 (reviewer ruling 2026-12-08 Q30): no M3 frozen
+    nk_reasons = block.get(M3_STATUS_KEY, {}).get("not_evaluated", {})
 
     bundle_by_run: dict[str, Mapping[str, Any]] = {}
     cell_of: dict[str, str] = {}
@@ -2593,15 +2665,20 @@ def evaluate_final_v4(
     comparisons = {
         "H1": h1_v4(cells),
         "H1b": h1b_check_v4(cells, block["h1b"]),
-        "H2": h2_v4(h2_diffs, wp5_status=wp5, g5=g5, policy=upol),
+        "H2": ({"rule": H2_RULE, "status": NOT_EVALUATED, "reason": nk_reasons["H2"], "verdict_text": None,
+                "g5_label": g5.get("table3_g5_status"), "g5_outcome": g5.get("outcome")} if no_kernel
+               else h2_v4(h2_diffs, wp5_status=wp5, g5=g5, policy=upol)),
         "H4": h4,
-        "RQ3": rq3_v4(cells, wp5_status=wp5, policy=upol),
+        "RQ3": ({"status": NOT_EVALUATED, "reason": nk_reasons["RQ3"]} if no_kernel
+                else rq3_v4(cells, wp5_status=wp5, policy=upol)),
     }
 
     # record 2 §4: the decomposition per FINAL run at 0.85 / 0.92 and the secondary comparison
     decomposition: dict[str, Any] = {"role": "record 2 of 2026-12-07 §4: diagnostic; M3-empPMF has no verdict "
                                              "and no Table 3 column", "by_load": {}, "secondary_e_cond": {}}
-    if wp5 != "FROZEN_WP5" or emp_pmf is None:
+    if no_kernel:
+        decomposition.update(status=NOT_EVALUATED, reason=nk_reasons["e_spec_e_cond"])
+    elif wp5 != "FROZEN_WP5" or emp_pmf is None:
         decomposition.update(status=NOT_EVALUATED, reason="WP5 not frozen on TSV" if wp5 != "FROZEN_WP5"
                              else "no emp_pmf given (fit_emp_pmf_from_dev)")
     else:
@@ -2641,12 +2718,16 @@ def evaluate_final_v4(
                                       and cells[c]["M3-online"]["adequate"] is True],
               "label": None if g5_pass else g5.get("table3_g5_status")}
 
-    crps = crps_block_v4(manifest, [bundle_by_run[r] for r in sorted(bundle_by_run)], cell_of)
+    if no_kernel:  # Fig. 5a compares the winner (online, oracle) with B0; there is no winner
+        crps = {"status": NOT_EVALUATED, "descriptive": True, "final_fallback_rows": {},
+                "reason": f"{M3_NO_ELIGIBLE_KERNEL}: Fig. 5a scores the winning kernel against B0; {NO_KERNEL_REASON}"}
+    else:
+        crps = crps_block_v4(manifest, [bundle_by_run[r] for r in sorted(bundle_by_run)], cell_of)
     rate_by_cell = {c: math.fsum(float(bundle_by_run[r]["planned_rate_rps"]) for r in rs) / len(rs)
                     for c, rs in runs_by_cell.items()}
     quantiles = pol["deadline_source"]["deadline_quantiles_ms"]
     model_train_loads = TRAIN_LOADS_BY_MODEL.get(model_id, ())
-    clamp = manifest.service_model.rho_nom_clamp
+    clamp = None if no_kernel else manifest.service_model.rho_nom_clamp
     load_notes = {c: {"coincides_with_train_load": any(abs(float(c.split(":")[1]) - x) <= 1e-9 for x in model_train_loads),
                       "rho_nom_clamp": None if clamp is None else list(clamp),
                       "note": "record 1 of 2026-12-07 §5b, §5e: inside the model's TRAIN load range; the manuscript "
@@ -2718,6 +2799,8 @@ def evaluate_final_v4(
         "load_notes": load_notes,
         "s7": s7_block,
         "m8_final": m8_block,
+        "m3_status": (dict(block[M3_STATUS_KEY]) if no_kernel
+                      else {"status": "FROZEN", "winning_family": manifest.winning_family}),
     })
     return _jsonable(rep)
 
@@ -2823,9 +2906,9 @@ __all__ = [
     "G5_NOT_EVALUATED_3B",
     "H3_MODEL_ID",
     "L_BIN_RANGES_V4",
+    "M3_NO_ELIGIBLE_KERNEL",
     "M8_FINAL_SCHEMA",
     "MODELS_V4",
-    "NO_ELIGIBLE_KERNEL_OPEN",
     "OPEN_DEV_SELECTION_LOADS",
     "OPEN_DEV_SELECTION_SEEDS",
     "V4_BLOCK_KEY",

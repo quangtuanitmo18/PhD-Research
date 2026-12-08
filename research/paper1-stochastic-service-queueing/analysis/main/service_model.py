@@ -3655,20 +3655,28 @@ def _validate_carried_provenance(prov: Mapping[str, object], selection_report: S
 def _validate_freeze_context(
     ctx: FreezeContext,
     *,
-    service_model: ServiceModel,
+    service_model: ServiceModel | None,
     length_model: LengthModel,
-    selection_report: SelectionReport,
+    selection_report: SelectionReport | None,
+    service_contract: AnalysisContract | None = None,
 ) -> dict[str, object]:
+    """``service_model`` / ``selection_report`` are None only for the v4 freeze with no eligible kernel
+    (reviewer ruling 2026-12-08 Q30, F6); ``service_contract`` (B0's) then stands for the kernel's."""
     if not isinstance(ctx, FreezeContext):
         raise ManifestIntegrityError("freeze_context must be a FreezeContext instance")
     if not isinstance(ctx.crps_policy, CrpsPolicy):
         raise ManifestIntegrityError("freeze_context.crps_policy must be a CrpsPolicy")
-    if ctx.crps_policy != selection_report.crps_policy:
+    no_kernel = service_model is None
+    if no_kernel and (selection_report is not None or service_contract is None):
+        raise ManifestIntegrityError("a freeze context without a kernel has no selection report and needs B0's contract")
+    if not no_kernel and ctx.crps_policy != selection_report.crps_policy:
         raise ManifestIntegrityError(
             "freeze_context.crps_policy does not match selection_report.crps_policy"
         )
 
-    expected_fp = build_default_feature_policy(service_model.contract, length_model.contract)
+    expected_fp = build_default_feature_policy(
+        service_contract if no_kernel else service_model.contract, length_model.contract
+    )
     if not isinstance(ctx.feature_policy, Mapping):
         raise ManifestIntegrityError("freeze_context.feature_policy must be a mapping")
     norm_fp = _deep_normalize_json_value(ctx.feature_policy, "freeze_context.feature_policy")
@@ -3720,19 +3728,25 @@ def _validate_freeze_context(
         raise ManifestIntegrityError(
             "selection_provenance.selection_run_ids must be a non-empty list of strings"
         )
-    expected_sel_runs = set(
-        next(iter(selection_report.per_run_crps_by_family.values())).keys()
-    )
-    if {str(r) for r in sel_runs} != expected_sel_runs:
-        raise ManifestIntegrityError(
-            f"selection_provenance.selection_run_ids {sorted(sel_runs)} != scored runs {sorted(expected_sel_runs)}"
+    if not no_kernel:
+        expected_sel_runs = set(
+            next(iter(selection_report.per_run_crps_by_family.values())).keys()
         )
+        if {str(r) for r in sel_runs} != expected_sel_runs:
+            raise ManifestIntegrityError(
+                f"selection_provenance.selection_run_ids {sorted(sel_runs)} != scored runs {sorted(expected_sel_runs)}"
+            )
     ev_kind = ctx.selection_provenance["evidence_kind"]
     if not isinstance(ev_kind, str) or not ev_kind or "FINAL" in ev_kind.upper():
         raise ManifestIntegrityError(
             f"invalid selection_provenance.evidence_kind: {ev_kind!r}"
         )
-    _validate_carried_provenance(ctx.selection_provenance, selection_report)
+    if no_kernel:
+        present = [k for k in PARENT_SELECTION_PROVENANCE_KEYS if k in ctx.selection_provenance]
+        if ev_kind == CARRIED_EVIDENCE_KIND or present:
+            raise ManifestIntegrityError("a freeze with no eligible kernel carries no parent selection report")
+    else:
+        _validate_carried_provenance(ctx.selection_provenance, selection_report)
 
     if not isinstance(ctx.source_file_digests, Mapping):
         raise ManifestIntegrityError("freeze_context.source_file_digests must be a mapping")
@@ -3821,7 +3835,9 @@ def _validate_freeze_context(
         raise ManifestIntegrityError("freeze_context.s0_identity must be a mapping")
     s0_status = ctx.s0_identity.get("status")
 
-    if q_val_status == "QUEUE_POLICY_FROZEN_T9":
+    if no_kernel:
+        _validate_no_kernel_queue_and_s0(ctx, q_val_status)
+    elif q_val_status == "QUEUE_POLICY_FROZEN_T9":
         if "queue_policy" not in ctx.evaluation_policy:
             raise ManifestIntegrityError(
                 "evaluation_policy with queue_validation_status='QUEUE_POLICY_FROZEN_T9' requires queue_policy"
@@ -3910,6 +3926,33 @@ def _validate_freeze_context(
     }
 
 
+# Reviewer ruling 2026-12-08 (third) Q30 (F6; record 2 of 2026-12-07 §1.1: step 3 of
+# select_service_family_v4 = no eligible kernel = no M3): the v4 freeze then holds no service kernel,
+# no selection report and no S0; its S0 identity is this marker and its queue contract UNSUPPORTED.
+NO_KERNEL_S0_STATUS = "NOT_FITTED_NO_KERNEL"
+
+
+def _validate_no_kernel_queue_and_s0(ctx: FreezeContext, q_val_status: object) -> None:
+    if set(ctx.s0_identity) != {"status", "reason"} or ctx.s0_identity.get("status") != NO_KERNEL_S0_STATUS:
+        raise ManifestIntegrityError(
+            f"a freeze with no eligible kernel has s0_identity {{'status': {NO_KERNEL_S0_STATUS!r}, 'reason': ...}}, "
+            f"got {dict(ctx.s0_identity)!r}"
+        )
+    reason = ctx.s0_identity.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise ManifestIntegrityError("s0_identity.reason of a freeze with no eligible kernel must be non-empty")
+    if q_val_status != "QUEUE_POLICY_FROZEN_T9" or "queue_policy" not in ctx.evaluation_policy:
+        raise ManifestIntegrityError("a freeze with no eligible kernel is a T10 freeze with a frozen queue_policy")
+    try:
+        q_pol = QueuePolicy.from_payload(ctx.evaluation_policy["queue_policy"])  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise ManifestIntegrityError(f"invalid evaluation_policy.queue_policy: {exc}") from exc
+    if q_pol.q1_state_contract.get("status") != "UNSUPPORTED":
+        raise ManifestIntegrityError(
+            "a freeze with no eligible kernel has no M3, so its q1_state_contract is UNSUPPORTED (no FROZEN_WP5)"
+        )
+
+
 def _freeze_context_from_payload(payload: Mapping[str, object]) -> FreezeContext:
     if not isinstance(payload, Mapping):
         raise ManifestIntegrityError("freeze_context must be a mapping")
@@ -3952,6 +3995,8 @@ def model_manifest_payload(manifest: ModelManifest) -> dict[str, object]:
         )
     if manifest.frozen is not True:
         raise ManifestIntegrityError("manifest.frozen must be True")
+    if manifest.service_model is None:
+        return _no_kernel_manifest_payload(manifest)
     if manifest.selection_report is None or not isinstance(
         manifest.selection_report, SelectionReport
     ):
@@ -4004,6 +4049,95 @@ def model_manifest_payload(manifest: ModelManifest) -> dict[str, object]:
             length_model=manifest.length_model,
         )
     return payload
+
+
+def _no_kernel_manifest_payload(manifest: ModelManifest) -> dict[str, object]:
+    """The canonical payload of a v4 freeze with no eligible kernel (reviewer ruling 2026-12-08 Q30, F6):
+    no service kernel, no selection report, no winning family, no CRPS table; the length model and B0
+    are frozen with the T10 policy (the L1 / L1-const inputs). Every other manifest is unaffected."""
+    if manifest.selection_report is not None or manifest.winning_family is not None:
+        raise ManifestIntegrityError(
+            "a manifest without a service kernel (no eligible kernel) has no selection_report and no winning_family"
+        )
+    if not isinstance(manifest.mean_crps_by_family, Mapping) or dict(manifest.mean_crps_by_family):
+        raise ManifestIntegrityError("a manifest with no eligible kernel has an empty mean_crps_by_family")
+    if manifest.freeze_context is None:
+        raise ManifestIntegrityError("v2 ModelManifest requires a non-null freeze_context")
+    if not isinstance(manifest.length_model, LengthModel):
+        raise ManifestIntegrityError("length_model must be a LengthModel")
+    baseline = manifest.baseline_service_model
+    if not isinstance(baseline, ServiceModel) or baseline.family != _BASELINE_B0_FAMILY:
+        raise ManifestIntegrityError(
+            f"a manifest with no eligible kernel freezes B0 ({_BASELINE_B0_FAMILY!r}) beside the length model"
+        )
+    _validate_contracts_compatible(baseline.contract, manifest.length_model.contract)
+    freeze_ctx_payload = _validate_freeze_context(
+        manifest.freeze_context,
+        service_model=None,
+        length_model=manifest.length_model,
+        selection_report=None,
+        service_contract=baseline.contract,
+    )
+    return {
+        "schema_version": manifest.schema_version,
+        "frozen": True,
+        "winning_family": None,
+        "service_model": None,
+        "length_model": _length_model_to_payload(manifest.length_model, "length_model"),
+        "mean_crps_by_family": {},
+        "selection_report": None,
+        "freeze_context": freeze_ctx_payload,
+        "baseline_service_model": _service_model_to_payload(baseline, "baseline_service_model"),
+    }
+
+
+def freeze_models_no_kernel(
+    length_model: LengthModel,
+    baseline: ServiceModel,
+    *,
+    freeze_context: FreezeContext,
+) -> ModelManifest:
+    """Freeze a v2 ModelManifest with no service kernel (reviewer ruling 2026-12-08 Q30, F6; record 2
+    of 2026-12-07 §1.1): no eligible kernel, so no M3 is frozen; the length model and B0 are."""
+    if not isinstance(freeze_context, FreezeContext):
+        raise ManifestIntegrityError("freeze_models_no_kernel requires an explicit FreezeContext")
+    if not isinstance(length_model, LengthModel) or not isinstance(baseline, ServiceModel):
+        raise ManifestIntegrityError("freeze_models_no_kernel takes a LengthModel and the B0 ServiceModel")
+    if length_model.converged is not True:
+        raise ManifestIntegrityError(
+            f"length model did not converge ({length_model.iterations} iterations); refusing to freeze"
+        )
+    provisional = ModelManifest(
+        schema_version=FROZEN_MANIFEST_SCHEMA_V2,
+        frozen=True,
+        winning_family=None,  # type: ignore[arg-type]
+        service_model=None,  # type: ignore[arg-type]
+        length_model=length_model,
+        mean_crps_by_family={},
+        manifest_sha256="0" * 64,
+        selection_report=None,
+        freeze_context=freeze_context,
+        baseline_service_model=baseline,
+    )
+    payload = model_manifest_payload(provisional)
+    frozen_ctx = _freeze_context_from_payload(payload["freeze_context"])  # type: ignore[arg-type]
+    _verify_live_source_inventory(frozen_ctx)
+    final_manifest = ModelManifest(
+        schema_version=FROZEN_MANIFEST_SCHEMA_V2,
+        frozen=True,
+        winning_family=None,  # type: ignore[arg-type]
+        service_model=None,  # type: ignore[arg-type]
+        length_model=_length_model_from_payload(payload["length_model"], "length_model"),  # type: ignore[arg-type]
+        mean_crps_by_family={},
+        manifest_sha256=_canonical_payload_sha256(payload),
+        selection_report=None,
+        freeze_context=frozen_ctx,
+        baseline_service_model=_service_model_from_payload(
+            payload["baseline_service_model"], "baseline_service_model"  # type: ignore[arg-type]
+        ),
+    )
+    verify_model_manifest(final_manifest, final_manifest.manifest_sha256)
+    return final_manifest
 
 
 def _baseline_service_model_to_payload(
@@ -4326,7 +4460,8 @@ def write_frozen_model_bundle(
         output_dir = Path(output_dir)
     verify_model_manifest(manifest, manifest.manifest_sha256)
     assert manifest.freeze_context is not None
-    assert manifest.selection_report is not None
+    # a manifest with no eligible kernel (F6) has no selection report: its receipt records null
+    crps_impl = None if manifest.selection_report is None else manifest.selection_report.crps_implementation_version
 
     if output_dir.is_symlink() or output_dir.exists():
         raise ManifestIntegrityError(
@@ -4362,7 +4497,7 @@ def write_frozen_model_bundle(
         "selection_provenance_sha256": sel_prov_sha,
         "source_inventory_sha256": src_inv_sha,
         "crps_policy_schema_version": manifest.freeze_context.crps_policy.schema_version,
-        "crps_implementation_version": manifest.selection_report.crps_implementation_version,
+        "crps_implementation_version": crps_impl,
         "units": str(manifest.freeze_context.evaluation_policy["units"]),
         "winning_family": manifest.winning_family,
     }
@@ -4547,18 +4682,29 @@ def load_frozen_model_bundle(
     if not isinstance(mean_crps_raw, Mapping):
         raise ManifestIntegrityError("manifest.json mean_crps_by_family must be an object")
 
+    # F6 (reviewer ruling 2026-12-08 Q30): a manifest with no eligible kernel has null service_model,
+    # selection_report and winning_family; model_manifest_payload checks they are null together.
+    no_kernel = manifest_obj["service_model"] is None
     manifest = ModelManifest(
         schema_version=str(manifest_obj["schema_version"]),
         frozen=True,
-        winning_family=str(manifest_obj["winning_family"]),
-        service_model=_service_model_from_payload(manifest_obj["service_model"], "service_model"),  # type: ignore[arg-type]
+        winning_family=(
+            None if no_kernel and manifest_obj["winning_family"] is None else str(manifest_obj["winning_family"])
+        ),  # type: ignore[arg-type]
+        service_model=(
+            None if no_kernel else _service_model_from_payload(manifest_obj["service_model"], "service_model")  # type: ignore[arg-type]
+        ),
         length_model=_length_model_from_payload(manifest_obj["length_model"], "length_model"),  # type: ignore[arg-type]
         mean_crps_by_family={
             str(k): _require_strict_float(v, f"manifest.mean_crps_by_family[{k}]")
             for k, v in mean_crps_raw.items()
         },
         manifest_sha256=_require_hex64(manifest_obj["manifest_sha256"], "manifest.manifest_sha256"),
-        selection_report=_selection_report_from_payload(manifest_obj["selection_report"]),  # type: ignore[arg-type]
+        selection_report=(
+            None
+            if no_kernel and manifest_obj["selection_report"] is None
+            else _selection_report_from_payload(manifest_obj["selection_report"])  # type: ignore[arg-type]
+        ),
         freeze_context=_freeze_context_from_payload(manifest_obj["freeze_context"]),  # type: ignore[arg-type]
         baseline_service_model=(
             _service_model_from_payload(
@@ -4653,6 +4799,7 @@ __all__ = [
     "fit_s0",
     "fit_service",
     "freeze_models",
+    "freeze_models_no_kernel",
     "is_s0_mark_supported",
     "load_frozen_model_bundle",
     "mixture_moments",
