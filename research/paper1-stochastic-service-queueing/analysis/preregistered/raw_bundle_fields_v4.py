@@ -66,6 +66,9 @@ class RunRawFields:
     send_to_queued_unjoined: int = 0
     # WP5 record §3 G2 (c): rows with preemption_count > 0; None when a row has no such field
     preempted_rows: int | None = None
+    # H3 amendment 2026-12-07 §2.3 (Plan D Task 1): attempt index -> engine_request_id of the bundle's
+    # request rows, the join key between a measurement request and its admission-trace events
+    engine_request_id_by_attempt: tuple[tuple[int, str], ...] = ()
 
     @property
     def send_to_queued_ms(self) -> tuple[float, ...]:
@@ -175,6 +178,20 @@ def _send_to_queued(
     return tuple(gaps), unjoined
 
 
+def _engine_ids_by_attempt(rows: Sequence[Mapping[str, Any]]) -> tuple[tuple[int, str], ...]:
+    """(attempt index, engine_request_id) of every request row that has both, in row order; the
+    attempt index is the numeric suffix of the request id, as in ``_send_to_queued``. Nothing is
+    deduplicated here: the consumer (``model_rows_v4``) refuses a repeated attempt index."""
+    out: list[tuple[int, str]] = []
+    for row in rows:
+        engine = row.get("engine_request_id")
+        suffix = str(row.get("request_id")).rsplit("-", 1)[-1]
+        if engine is None or not suffix.isdigit():
+            continue
+        out.append((int(suffix), str(engine)))
+    return tuple(out)
+
+
 def read_run(campaign_dir: Path, run_id: str, *, expected_bundle_sha256: str) -> RunRawFields:
     """Raw fields of one run under ``raw/`` whose bundle hash is the ledger's."""
     run_dir = Path(campaign_dir) / RAW_DIR / run_id
@@ -232,6 +249,7 @@ def read_run(campaign_dir: Path, run_id: str, *, expected_bundle_sha256: str) ->
         send_to_queued_by_attempt=gaps,
         send_to_queued_unjoined=unjoined,
         preempted_rows=None if missing or not rows else sum(1 for c in counts if c is not None and c > 0),
+        engine_request_id_by_attempt=_engine_ids_by_attempt(rows),
     )
 
 
