@@ -1,6 +1,6 @@
 # Paper 1 note of 2026-12-08: clarifications after the signatures of records 1 and 2
 
-- **Status:** DRAFT, accepted by the reviewer with seven lines (2026-12-08); awaits the researcher's signature. Category B. Until it is signed, plan task I3 (replacement seeds) and the H3 parts that use replacement runs wait. No other task waits for it.
+- **Status:** SIGNED by the researcher on 2026-12-08 (version `24265df`, seven lines); accepted by the reviewer with seven lines (2026-12-08). Category B. Before the signature, plan task I3 (replacement seeds) and the H3 parts that use replacement runs waited for it; they may now proceed.
 - **Ruling implemented:** reviewer ruling of 2026-12-08 on the post-signature batch plan (`docs/plans/2026-12-07-paper1-post-signature-batch-plan.md`, code branch `e119866`), part B; lines 6 and 7 from the reviewer's second ruling of 2026-12-08 (answers Q18 and Q22 (d), part B) and the reviewer's ruling on Q28 (line 6 figures). Both rulings were relayed by the researcher in chat.
 - **Clarifies:**
   - record 1 `2026-12-07-paper1-pre-release-campaign-amendment.md` (signed `25a7186`), §6 and §6.1 (a);
@@ -51,4 +51,4 @@
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (relayed by the researcher in chat) | 2026-12-08 | "The 2026-12-08 clarification note is accepted with seven lines." (translated from Vietnamese) |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-08 | "Nhà nghiên cứu ký ghi chú làm rõ 2026-12-08 (bảy dòng, bản 24265df). Chữ ký xác nhận bỏ PB2." (relayed in chat) |
