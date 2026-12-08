@@ -882,6 +882,68 @@ def build_final_start_check_report(
     }
 
 
+# Reviewer ruling 2026-12-08 (second) Q17/Q19 and Q22 d: FINAL v4 and the DEV top-up qualify on themselves per
+# model (``qualify --model``), immediately before that model's block. The replicate evidence goes under
+# ``qualification/start-check/capacity-cl/<model>/rep<r>/``; the report is the file named here.
+START_CHECK_DIRNAME = "start-check"
+START_CHECK_ROLES = ("FINAL", "TOPUP")
+_START_CHECK_REPORT_NAMES = {"FINAL": "final-start-capacity-{model}.json", "TOPUP": "topup-start-capacity-{model}.json"}
+# Q22 d: above 5 % the top-up of that model is not collected and its gates stay failed (reported).
+TOPUP_START_REPORT_SCHEMA = "paper1-nvidia-topup-start-capacity-v1"
+TOPUP_START_NOT_COLLECTED = "TOPUP_NOT_COLLECTED"
+TOPUP_GATE_STAYS_FAILED = "GATE_STAYS_FAILED"
+TOPUP_MAY_COLLECT = "TOPUP_MAY_COLLECT"
+
+
+def start_check_report_name(role: str, model_id: str) -> str:
+    """``final-start-capacity-<model>.json`` (FINAL) or ``topup-start-capacity-<model>.json`` (TOPUP)."""
+    if role not in _START_CHECK_REPORT_NAMES:
+        raise ValueError(f"no per-model start check for role {role!r} (FINAL v4 and the top-up only)")
+    return _START_CHECK_REPORT_NAMES[role].format(model=model_id)
+
+
+def build_topup_start_check_report(
+    *,
+    model_id: str,
+    opening: Mapping[str, Any],
+    opening_sha256: str,
+    entries: Sequence[Mapping[str, Any]],
+    aggregate: Mapping[str, Any],
+    qualification_completions: int,
+    gates: Sequence[Mapping[str, str]],
+) -> dict[str, Any]:
+    """Reviewer ruling 2026-12-08 (second) Q22 d: the top-up's own start check of one model. Pure.
+
+    The ratio and the 5 % rule are those of :func:`build_final_start_check_report` (the same pure decision,
+    record 1 §9.4); only the reading differs: ``topup_collect_may_start`` replaces ``final_block_may_start``,
+    and when it is false the top-up of this model is not collected (``decision`` ``TOPUP_NOT_COLLECTED``) and
+    every gate it was to top up stays failed (``gate_status`` and each ``gates[i].status``
+    ``GATE_STAYS_FAILED``). ``gates`` are the selection entries of this model (``gate``, ``stage``,
+    ``cell_id``). The opening is the DEV opening report (the verbatim copy the top-up binds); no DEV report
+    is copied into the top-up.
+    """
+    report = build_final_start_check_report(
+        model_id=model_id, opening=opening, opening_sha256=opening_sha256, entries=entries,
+        aggregate=aggregate, qualification_completions=qualification_completions,
+    )
+    may_start = bool(report.pop("final_block_may_start"))
+    status = TOPUP_MAY_COLLECT if may_start else TOPUP_GATE_STAYS_FAILED
+    report["protocol"] = {**report["protocol"],
+                          "pool": "the DEV opening CAP-CAL workload of this model (reviewer ruling 2026-12-08 Q22 d)"}
+    report.update({
+        "schema": TOPUP_START_REPORT_SCHEMA,
+        "campaign_role": "TOPUP",
+        "topup_collect_may_start": may_start,
+        "decision": FINAL_START_CONTINUE if may_start else TOPUP_START_NOT_COLLECTED,
+        "gate_status": status,
+        "gates": [{"gate": str(g["gate"]), "stage": str(g["stage"]), "cell_id": str(g["cell_id"]), "status": status}
+                  for g in gates],
+    })
+    if not may_start and report["reason"] is not None:
+        report["reason"] = report["reason"].replace("FINAL_START_", "TOPUP_START_")
+    return report
+
+
 # ---- the real closed-loop run --------------------------------------------------------------------
 
 

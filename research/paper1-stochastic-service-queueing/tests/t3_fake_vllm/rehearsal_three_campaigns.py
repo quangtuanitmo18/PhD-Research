@@ -9,7 +9,11 @@ directories, tiny run counts, the T3 fake engine:
     DEV export (both)                 -> [pre-FINAL gate: Mac side, needs plan D's model receipt]
     FINAL (nvidia-campaign-v4-final): init -> preflight -> qualify -> calibration copied verbatim from
                                        DEV-3B -> source-preflights -> DEV scenario freezes copied and named
-                                       -> freeze -> sealed collect -> S6 closing-check -> export
+                                       -> freeze -> per model block (record 1 §9.5, ruling 2026-12-08 Q19):
+                                       7B: qualify --model main7b -> sealed collect --model main7b (E3, E6);
+                                       3B: qualify --model external3b -> sealed collect --model external3b (E5)
+                                       -> S6 closing-check -> export
+                                       (each command starts its own vLLM server: that start is the restart)
 
 Sheet: ``docs/plans/2026-12-07-paper1-three-campaign-rehearsal-sheet-plan.md``.
 
@@ -34,7 +38,7 @@ Usage (inside the container, from the code root; see the sheet):
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns run <scratch> <out> [--from STEP] [--only STEP,...]
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns preflight-seam <root> <release> <campaign>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns collect-tiny <root> <manifest> <release> <campaign>
-        <run_id,...> <budget> <target> <spool_dir>
+        <run_id,...> <budget> <target> <spool_dir> [<model>]
 """
 
 from __future__ import annotations
@@ -93,7 +97,7 @@ def collect_tiny_main(argv: list[str]) -> int:
     """Production ``collect`` with the target-override test hook only (as ``reduced_collect``)."""
     from paper1 import nvidia_commands as cmds
 
-    root, manifest, release, campaign, run_ids, budget, target, spool = argv
+    root, manifest, release, campaign, run_ids, budget, target, spool, *model = argv
     hooks = {
         "test_allow_target_overrides": True,
         "runtime_config": {
@@ -102,9 +106,10 @@ def collect_tiny_main(argv: list[str]) -> int:
             "completion_target_override": int(target),
         },
     }
+    block = ["--model", model[0]] if model else []  # FINAL v4: one model's block per collect (ruling Q19)
     return cmds.campaign_main(
         ["collect", "--campaign", campaign, "--root", root, "--manifest", manifest, "--release", release,
-         "--spool-dir", spool],
+         "--spool-dir", spool, *block],
         runtime_hooks=hooks,
     )
 
@@ -224,6 +229,16 @@ class Rehearsal:
         return self.run(f"{cid}.qualify", cid, [self.ctl, "qualify", "--campaign", cid, "--root", str(self.root),
                                                 "--authorization", str(auth)], timeout=5400)
 
+    def qualify_model(self, cid: str, model_id: str) -> bool:
+        """Record 1 §9.5, ruling 2026-12-08 (second) Q17/Q19: ``qualify --model`` right before that model's
+        block, with the qualify stage authorization of the campaign (its two DEV-opening replicates)."""
+        auth = self.camp(cid) / "manifest" / "qualify-authorization.json"
+        c = self.chain
+        return self.run(f"{cid}.qualify-{model_id}", cid,
+                        [self.ctl, "qualify", "--campaign", cid, "--root", str(self.root), "--authorization",
+                         str(auth), "--model", model_id, "--release", str(c.RELEASE)],
+                        extra_env=c.SERVICE_TIME_ESTIMATE_ENV, timeout=5400)
+
     def estimate(self, cid: str) -> bool:
         auth = self.stage_auth(cid, "estimate")
         if auth is None:
@@ -277,7 +292,8 @@ class Rehearsal:
                 chosen.append(str(cands[0].run_id))
         return chosen
 
-    def collect(self, cid: str, run_ids: list[str], *, step: str | None = None, sealed: bool = False) -> bool:
+    def collect(self, cid: str, run_ids: list[str], *, step: str | None = None, sealed: bool = False,
+                model_id: str | None = None) -> bool:
         c = self.chain
         camp = self.camp(cid)
         spool = self.scratch / "spool" / cid
@@ -286,7 +302,7 @@ class Rehearsal:
                "PYTHONPATH": os.pathsep.join([str(c.TESTS_ROOT), *[p for p in [self.env.get("PYTHONPATH")] if p]])}
         argv = [self.py, "-m", "tests.t3_fake_vllm.rehearsal_three_campaigns", "collect-tiny", str(self.root),
                 str(camp / "manifest" / "main-authorization.json"), str(c.RELEASE), cid, ",".join(run_ids),
-                str(TINY_BUDGET), str(TINY_TARGET), str(spool)]
+                str(TINY_BUDGET), str(TINY_TARGET), str(spool), *([model_id] if model_id else [])]
         return self.run(step or f"{cid}.collect", cid, argv, extra_env=env, timeout=7200, sealed=sealed)
 
     def stop_verify(self, cid: str, *, verify: bool = True) -> None:
@@ -401,10 +417,17 @@ class Rehearsal:
                 and self.copy_sizes_record() and self.freeze(FINAL)):
             return False
         runs = self.tiny_run_ids(FINAL, [("E3", None), ("E6", None), ("E5", None)])
-        ok = self.collect(FINAL, runs, step=f"{FINAL}.collect-sealed", sealed=True)
-        if not ok:
-            without_e5 = [r for r in runs if "-E5-" not in r]
-            ok = self.collect(FINAL, without_e5, step=f"{FINAL}.collect-sealed-no-e5", sealed=True)
+        # Record 1 §9.5 (ruling 2026-12-08 Q19): 7B restart -> qualify -> E3, E6; 3B restart -> qualify -> E5.
+        # Every tiny run is named in both collects (the ledger registers them all); --model runs one block.
+        ok = True
+        for model_id in ("main7b", "external3b"):
+            if not self.qualify_model(FINAL, model_id):
+                self.not_run(f"{FINAL}.collect-sealed-{model_id}", FINAL,
+                             f"qualify --model {model_id} did not pass: the block is not collected (record 1 §9.4)")
+                ok = False
+                continue
+            ok = self.collect(FINAL, runs, step=f"{FINAL}.collect-sealed-{model_id}", sealed=True,
+                              model_id=model_id) and ok
         self.stop_verify(FINAL, verify=False)
         return ok
 

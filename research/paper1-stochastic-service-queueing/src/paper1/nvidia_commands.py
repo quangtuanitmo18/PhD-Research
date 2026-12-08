@@ -162,6 +162,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_qual.add_argument("--campaign", type=str, required=True)
     p_qual.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
     p_qual.add_argument("--authorization", type=Path, default=None)
+    # Record 1 of 2026-12-07 §9.5; reviewer ruling 2026-12-08 (second) Q17/Q19/Q22 d: FINAL v4 and the top-up
+    # qualify one model right before its block (two k = 16 replicates of the DEV opening, the 5 % stop).
+    p_qual.add_argument("--model", type=str, default=None)
+    p_qual.add_argument("--release", type=Path, default=None)  # as closing-check; required with --model (X1)
 
     p_est = sub.add_parser("estimate")
     p_est.add_argument("--campaign", type=str, required=True)
@@ -189,6 +193,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_col.add_argument("--manifest", type=Path, required=True)
     p_col.add_argument("--release", type=Path, default=None)
     p_col.add_argument("--root", type=Path, default=Path("/workspace/campaigns"))
+    # FINAL v4 / top-up: one model's block per collect, after that model's `qualify --model` (ruling Q19)
+    p_col.add_argument("--model", type=str, default=None)
     # Sample-size record 6D.7: safety-copy spool (one tar unit per terminal run), outside the campaign root.
     p_col.add_argument(
         "--spool-dir", type=Path, default=None,
@@ -5448,6 +5454,259 @@ def _run_closing_check_cmd(
     return 0
 
 
+def _start_check_pool(
+    role: str,
+    model_id: str,
+    campaign_dir: Path,
+    root: Path,
+    rt_cfg: Mapping[str, Any],
+    runtime_hooks: Mapping[str, Any],
+) -> tuple[tuple[dict[str, Any], ...], dict[str, Any]]:
+    """(pool, workload fingerprint) of the per-model start check: the DEV opening's CAP-CAL workload.
+
+    FINAL (record 1 §9.1-9.2): the labelled CAPACITY_MEASUREMENT set of FINAL's own assets, selected label-free
+    under the DEV opening campaign id (the selection that gave the DEV opening value). TOPUP (ruling Q22 d): the
+    DEV opening campaign's own workload, read as the S6 closing check reads it. The ``capacity_runners`` hook
+    replaces the pool source in tests. Raises on any problem (the caller refuses)."""
+    from paper1 import nvidia_capacity_qualification as cq
+
+    opening_id = cq.S6_OPENING_CAMPAIGN[model_id]
+    capacity_runners = runtime_hooks.get("capacity_runners")
+    if isinstance(capacity_runners, Mapping) and model_id in capacity_runners:
+        probe = capacity_runners[model_id]
+        return tuple(probe.prompt_pool()), dict(probe.workload_fingerprint)
+    if role == "FINAL":
+        from paper1.nvidia_calibration import select_cap_cal_prompt_pool_label_free
+        from paper1.nvidia_workload import load_capacity_measurement_bundles
+
+        _bundles, tree = _load_workload_bundles_and_dir_from_cfg(rt_cfg, campaign_dir)
+        if tree is None:
+            raise ValueError("no workload asset tree: the labelled capacity-measurement set is read from it")
+        capacity = load_capacity_measurement_bundles(tree)
+        if not capacity:
+            raise ValueError(f"no labelled CAPACITY_MEASUREMENT set in {tree} (record 1 §9.1; rebuild the assets)")
+        pool, fingerprint = select_cap_cal_prompt_pool_label_free(
+            capacity, model_id, campaign_id=opening_id, bank_split=_load_bank_split(tree))
+        return tuple(pool), dict(fingerprint)
+    opening_dir = resolve_campaign_dir(root, opening_id)
+    opening_rt_path = opening_dir / "manifest" / "runtime-config.json"
+    if opening_rt_path.is_symlink() or not opening_rt_path.is_file():
+        raise ValueError(f"no runtime config {opening_rt_path} of the DEV opening campaign")
+    opening_rt = json.loads(opening_rt_path.read_text(encoding="utf-8"))
+    if not isinstance(opening_rt, dict):
+        raise ValueError(f"{opening_rt_path} is not a JSON object")  # noqa: TRY004
+    probe = _LiveCapProbe(model_id, "", runtime_cfg=opening_rt, campaign_dir=opening_dir,
+                          label_free_campaign_id=opening_id)
+    return tuple(probe.prompt_pool()), dict(probe.workload_fingerprint or {})
+
+
+def _run_qualify_model_cmd(
+    args: argparse.Namespace,
+    runtime_hooks: Mapping[str, Any],
+) -> int:
+    """``paper1ctl qualify --model <id>``: the per-model start check of FINAL v4 and of the top-up.
+
+    Record 1 of 2026-12-07 §9 (FINAL qualifies on itself), reviewer ruling 2026-12-08 (second) Q17, Q19 and
+    Q22 d. Right before one model's block (after the server restart): the two closed-loop k = 16 replicates
+    of the DEV opening (seeds 1101, 1102) on the DEV opening's workload, the ratio against the DEV opening
+    capacity (the verbatim copy ``qualification/capacity-<model>.json``, only read) with the 5 % rule, and
+    ``qualification/final-start-capacity-<model>.json`` (FINAL) or ``topup-start-capacity-<model>.json``
+    (top-up). No rate is re-derived and no DEV report is copied. The replicate evidence goes under
+    ``qualification/start-check/``. Exit 0 when the block may start; 2 when it may not (reported) or on any
+    refusal. In the top-up only a model with topped-up cells in ``manifest/topup-selection.json`` qualifies.
+
+    The A/B/C overhead blocks are not run here: the campaign's two-model A/B/C report is written by the plain
+    ``qualify`` before candidate-main (see the I1b report: the placement of FINAL's A/B/C awaits a ruling).
+    """
+    import time
+
+    from paper1 import nvidia_capacity_qualification as cq
+    from paper1.nvidia_contract import expand_runs
+    from paper1.nvidia_evidence import canonical_sha256
+    from paper1.nvidia_qualification import preflight_report_from_dict
+    from paper1.nvidia_runtime import BudgetExceededError, BudgetWatchdog
+
+    model_id = str(args.model)
+    campaign_dir = resolve_campaign_dir(args.root, args.campaign)
+    rt_loaded = _load_production_runtime_config(campaign_dir)
+    rt_cfg: dict[str, Any] = dict(rt_loaded) if isinstance(rt_loaded, Mapping) else {}
+    cfg, _ = _resolve_campaign_toml_and_config(campaign_dir, args.campaign, hooks=runtime_hooks, rt_cfg=rt_cfg)
+    role = per_model_start_role(args.campaign, cfg)
+    if role is None or not is_v4_campaign(args.campaign, cfg):
+        return _refuse("qualify", "QUALIFY_MODEL_NOT_APPLICABLE",
+                       f"{args.campaign}: --model qualifies one model of the FINAL v4 or top-up campaign; other "
+                       "campaigns run `qualify` without it")
+    if model_id not in PER_MODEL_MODELS:
+        return _refuse("qualify", "QUALIFY_MODEL_UNKNOWN", f"{model_id!r} is not one of {list(PER_MODEL_MODELS)}")
+    if cfg is None:
+        return _refuse("qualify", "QUALIFY_MODEL_CONFIG_UNRESOLVED", f"the config of {args.campaign} is not resolved")
+    model_runs = [r for r in expand_runs(cfg) if str(r.model_id) == model_id]
+    gates: list[dict[str, str]] = []
+    if role == "TOPUP":
+        topup_refusal, selected = v4_topup_selection(campaign_dir, list(expand_runs(cfg)), None)
+        if topup_refusal is not None:
+            return _refuse("qualify", "TOPUP_SELECTION_REFUSED", topup_refusal)
+        cells = {(str(r.stage), str(r.cell_id)) for r in selected if str(r.model_id) == model_id}
+        if not cells:
+            return _refuse("qualify", "TOPUP_MODEL_HAS_NO_CELLS",
+                           f"{model_id} has no topped-up cell in {TOPUP_SELECTION_NAME}; only a model with topped-up "
+                           "cells qualifies (reviewer ruling 2026-12-08 Q22 d)")
+        body = json.loads((campaign_dir / TOPUP_SELECTION_NAME).read_text(encoding="utf-8"))
+        gates = [dict(e) for e in body["cells"] if (e["stage"], e["cell_id"]) in cells]
+    elif not model_runs:
+        return _refuse("qualify", "QUALIFY_MODEL_HAS_NO_BLOCK", f"{args.campaign} has no run of {model_id}")
+    auth = _require_valid_manifest_authorization(
+        args.authorization, expected_scope=args.campaign, campaign_dir=campaign_dir, stage_scope="qualify"
+    )
+    if auth is None:
+        return _refuse("qualify", "AUTH_IS_NONE", "no valid stage authorization with stage_scope 'qualify'")
+    qual_dir = campaign_dir / "qualification"
+    pre_path = qual_dir / "preflight-report.json"
+    try:
+        if pre_path.is_symlink() or not pre_path.is_file():
+            raise ValueError(f"no {pre_path}")
+        if not preflight_report_from_dict(json.loads(pre_path.read_text(encoding="utf-8"))).preflight_ok:
+            raise ValueError(f"{pre_path} is not passing")
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        return _refuse("qualify", "START_CHECK_PREFLIGHT_NOT_OK", f"the campaign's own preflight: {exc}")
+    try:
+        replicates, completions = cq.capacity_qualification_from_runtime_config(rt_cfg)
+    except cq.CapacityQualificationConfigError as exc:
+        return _refuse("qualify", "START_CHECK_REPLICATES_NOT_2", str(exc))
+    if replicates != len(cq.CLOSING_PAIRED_SEEDS):
+        return _refuse("qualify", "START_CHECK_REPLICATES_NOT_2",
+                       f"capacity_qualification_replicates is {replicates}; the start check pairs seeds "
+                       f"{list(cq.CLOSING_PAIRED_SEEDS)} with the DEV opening (record 1 §2)")
+    opened = _closing_opening(qual_dir, model_id, completions)
+    if isinstance(opened, str):
+        return _refuse("qualify", "START_CHECK_OPENING_INVALID", f"{model_id}: {opened}")
+    opening, opening_sha = opened
+    try:
+        pool, fingerprint = _start_check_pool(role, model_id, campaign_dir, args.root, rt_cfg, runtime_hooks)
+        opening_workload = json.loads(
+            (qual_dir / f"capacity-workload-{model_id}.json").read_text(encoding="utf-8"))["workload"]
+        matches = canonical_sha256(dict(fingerprint)) == canonical_sha256(opening_workload)
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        return _refuse("qualify", "START_CHECK_POOL_MISMATCH", f"{model_id}: {type(exc).__name__}: {str(exc)[:300]}")
+    if not matches:
+        return _refuse("qualify", "START_CHECK_POOL_MISMATCH",
+                       f"{model_id}: the pool's workload fingerprint differs from the DEV opening's "
+                       f"qualification/capacity-workload-{model_id}.json")
+    if not pool or any(str(row.get("split")) != "TRAIN" for row in pool):
+        return _refuse("qualify", "START_CHECK_POOL_MISMATCH", f"{model_id}: an empty pool or a row that is not TRAIN")
+    try:
+        release = resolve_stage_release("qualify --model", campaign_dir, args.campaign, runtime_hooks,
+                                        getattr(args, "release", None))
+    except StageReleaseRefused as refused:
+        return _refuse("qualify", refused.code, refused.detail)
+
+    name = cq.start_check_report_name(role, model_id)
+    start_dir = qual_dir / cq.START_CHECK_DIRNAME
+    owned_servers: list[Any] = []
+    watchdog: Any = None
+    try:
+        validate_v4_runtime_config(rt_cfg, campaign_dir)
+        watchdog = BudgetWatchdog(
+            campaign_id=args.campaign,
+            campaign_dir=campaign_dir,
+            authorization_sha256=str(auth["authorization_sha256"]),
+            max_seconds=float(auth["max_seconds"]),
+            max_usd=float(auth["max_usd"]),
+            hourly_rate_usd=authorized_hourly_rate(auth, args.campaign),
+            clock=runtime_hooks.get("watchdog_clock") or time.monotonic,
+        )
+        watchdog.check_and_advance("stage_boundary")
+        if isinstance(runtime_hooks.get("runtime_config"), Mapping):
+            rt_cfg.update(runtime_hooks["runtime_config"])
+        for sw_key in ("server_switcher", "lifecycle_manager", "condition_switch_hook"):
+            if sw_key in runtime_hooks and sw_key not in rt_cfg:
+                rt_cfg[sw_key] = runtime_hooks[sw_key]
+        q_runner = runtime_hooks.get("capacity_qualification_runner")
+        if not callable(q_runner) and rt_cfg:
+            _ensure_cli_lifecycle_manager(rt_cfg, campaign_dir, watchdog=watchdog, owned_out=owned_servers)
+        limits = {
+            "request_timeout_s": int(cfg.limits.request_timeout_s),
+            "drain_timeout_s": int(cfg.limits.drain_timeout_s),
+            "outstanding_cap": int(cfg.limits.outstanding_cap),
+        }
+        switcher = (
+            rt_cfg.get("server_switcher") or rt_cfg.get("lifecycle_manager") or rt_cfg.get("condition_switch_hook")
+        )
+        # the restart this check follows: recorded before the server starts (ruling Q19)
+        append_server_session(campaign_dir, command="qualify --model", model_ids=[model_id])
+        if switcher is not None and hasattr(switcher, "switch_model"):
+            b_url = switcher.switch_model(model_id)
+        elif callable(switcher):
+            b_url = switcher(model_id, "C")
+        else:
+            b_url = _resolve_model_base_url(rt_cfg, model_id)
+        if b_url and not _check_http_health(b_url):
+            raise RuntimeError(f"SERVER_NOT_HEALTHY: {model_id}: {b_url}")
+        if not callable(q_runner):
+            q_runner = _make_qualification_runner(
+                campaign_id=args.campaign, campaign_dir=campaign_dir, release=release.release,
+                authorization=Path(args.authorization), rt_cfg=rt_cfg, runtime_hooks=runtime_hooks,
+                watchdog=watchdog, model_id=model_id, base_url=b_url or None, limits=limits,
+                stage_scope="qualify",
+            )
+        model_dir = start_dir / cq.QUALIFICATION_DIRNAME / model_id
+        if os.path.lexists(model_dir):
+            # an earlier attempt: its evidence is kept, never overwritten
+            model_dir.replace(_superseded_name(model_dir))
+
+        def _build(entries: Sequence[Mapping[str, Any]], aggregate: Mapping[str, Any]) -> dict[str, Any]:
+            common = {"model_id": model_id, "opening": opening, "opening_sha256": opening_sha, "entries": entries,
+                      "aggregate": aggregate, "qualification_completions": completions}
+            if role == "TOPUP":
+                return cq.build_topup_start_check_report(**common, gates=gates)
+            return cq.build_final_start_check_report(**common)
+
+        def _write(report: Mapping[str, Any]) -> str:
+            text = json.dumps(_json_safe(dict(report)), indent=2, sort_keys=True, allow_nan=False) + "\n"
+            (qual_dir / name).write_text(text, encoding="utf-8")
+            return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+        try:
+            entries, aggregate = cq.run_qualification(
+                campaign_id=args.campaign, model_id=model_id, pool=pool, replicates=replicates,
+                qualification_completions=completions, qual_dir=start_dir, runner=q_runner,
+            )
+        except cq.QualificationStopped as stopped:
+            # evidence first (no START_CHECK_REPORT event: the block gate refuses), then the stop signal
+            _write(_build(stopped.entries, stopped.aggregate))
+            print(f"START_CHECK_STOPPED ({model_id}): qualification/{name} written, the block may not start",
+                  file=sys.stderr)
+            raise stopped.signal from None
+        report = _build(entries, aggregate)
+        sha = _write(report)
+        append_server_session(campaign_dir, command="qualify --model", model_ids=[model_id],
+                              event=START_CHECK_REPORT_EVENT, report=name, report_sha256=sha)
+        if switcher is not None and hasattr(switcher, "drain_and_stop"):
+            switcher.drain_and_stop()
+        budget_overrun = _stage_end_budget_check(watchdog, "qualify")
+        if budget_overrun is not None:
+            _report_budget_overrun_kept("qualify", budget_overrun)
+        label = "FINAL_START_CHECK_WRITTEN" if role == "FINAL" else "TOPUP_START_CHECK_WRITTEN"
+        print(f"{label} qualification/{name} ratio {report['ratio']!r} decision {report['decision']}")
+        may_start = report["final_block_may_start"] if role == "FINAL" else report["topup_collect_may_start"]
+        if not may_start:
+            code = "FINAL_START_STOP" if role == "FINAL" else "TOPUP_START_NOT_COLLECTED"
+            tail = f"; gate status {report['gate_status']}" if role == "TOPUP" else ""
+            print(f"qualify refused: {code}: {model_id}: {report['decision']} ({report['reason']}); the block "
+                  f"is not collected and the stop is reported (record 1 §9.4){tail}", file=sys.stderr)
+            return 2
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError, BudgetExceededError) as exc:
+        print(f"qualify --model failed: {type(exc).__name__}: {str(exc)[:2000]}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:  # SignalTerminated included (L8.4)
+        _bill_interrupted_stage(watchdog)
+        raise
+    finally:
+        _stop_owned_cli_servers(owned_servers)
+        _close_watchdogs(watchdog)
+    return 0
+
+
 ESTIMATE_FAILURE_NAME = "estimate-failure.json"
 
 
@@ -5999,6 +6258,200 @@ def v4_topup_ledger_run_ids(campaign_dir: Path) -> set[str] | None:
     ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
     runs = ledger.get("runs") if isinstance(ledger, dict) else None
     return {str(k) for k in runs} if isinstance(runs, dict) else set()
+
+
+# ---- per-model start check (record 1 of 2026-12-07 §9; reviewer ruling 2026-12-08 (second) Q17, Q19, Q22 d) -------
+#
+# FINAL v4 and the DEV top-up qualify each model on themselves immediately before its block: ``qualify --model``
+# runs the two closed-loop k = 16 replicates of the DEV opening and writes the start-check report; ``collect``
+# runs one model's block only after that model's qualify, with no server restart in between.
+#
+# Restart record (no record existed: every server-using command starts and stops its own vLLM servers; the
+# runtime's ``server_restarts`` list lives in memory only). ``manifest/server-sessions.jsonl`` is
+# append-only, one JSON line per event, in FINAL v4 and top-up campaigns only:
+#   SERVER_SESSION     - a command that (re)starts a server began: preflight, qualify (both forms),
+#                        closing-check, collect (written just before its runner starts);
+#   START_CHECK_REPORT - ``qualify --model`` wrote its report (with the report's SHA-256).
+# Each line carries ``seq`` (1, 2, ...), ``command``, ``model_ids``, the kernel ``boot_id`` and ``utc``. The
+# "latest server restart" before a block is the latest SERVER_SESSION line, or a reboot (boot id change).
+
+SERVER_SESSIONS_NAME = "server-sessions.jsonl"
+SERVER_SESSIONS_SCHEMA = "paper1-nvidia-server-sessions-v1"
+SERVER_SESSION_EVENT = "SERVER_SESSION"
+START_CHECK_REPORT_EVENT = "START_CHECK_REPORT"
+PER_MODEL_MODELS: tuple[str, ...] = ("main7b", "external3b")
+
+
+def per_model_start_role(campaign_id: object, cfg: Any | None = None) -> str | None:
+    """``"FINAL"`` for the FINAL v4 campaign, ``"TOPUP"`` for the top-up, else None (other campaigns unchanged)."""
+    if is_v4_topup_campaign(campaign_id, cfg):
+        return "TOPUP"
+    if str(campaign_id) == V4_FINAL_CAMPAIGN_ID or getattr(cfg, "campaign_id", None) == V4_FINAL_CAMPAIGN_ID:
+        return "FINAL"
+    return None
+
+
+def _current_boot_id() -> str | None:
+    from paper1.nvidia_runtime import read_boot_id
+
+    return read_boot_id()
+
+
+def _server_sessions_path(campaign_dir: Path) -> Path:
+    # manifest/, not qualification/: the S6 closing check never writes under qualification/
+    return Path(campaign_dir) / "manifest" / SERVER_SESSIONS_NAME
+
+
+def read_server_sessions(campaign_dir: Path) -> list[dict[str, Any]]:
+    """The lines of ``manifest/server-sessions.jsonl`` ([] when absent). Raises ValueError on a symlink,
+    a line that is not a JSON object of this schema, or a broken ``seq`` sequence."""
+    path = _server_sessions_path(campaign_dir)
+    if path.is_symlink():
+        raise ValueError(f"{path} is a symlink")
+    if not path.exists():
+        return []
+    rows: list[dict[str, Any]] = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not isinstance(row, dict) or row.get("schema") != SERVER_SESSIONS_SCHEMA or row.get("seq") != len(rows) + 1:
+            raise ValueError(f"{path} line {number} is not entry {len(rows) + 1} of {SERVER_SESSIONS_SCHEMA}")
+        rows.append(row)
+    return rows
+
+
+def append_server_session(
+    campaign_dir: Path,
+    *,
+    command: str,
+    model_ids: Sequence[str],
+    event: str = SERVER_SESSION_EVENT,
+    report: str | None = None,
+    report_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Append one line to ``manifest/server-sessions.jsonl`` and return it."""
+    import time
+
+    rows = read_server_sessions(campaign_dir)
+    row: dict[str, Any] = {
+        "schema": SERVER_SESSIONS_SCHEMA, "seq": len(rows) + 1, "event": event, "command": str(command),
+        "model_ids": [str(m) for m in model_ids], "boot_id": _current_boot_id(),
+        "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    if report is not None:
+        row["report"] = str(report)
+        row["report_sha256"] = str(report_sha256)
+    path = _server_sessions_path(campaign_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, sort_keys=True) + "\n")
+    return row
+
+
+def record_server_session_if_per_model(campaign_dir: Path, campaign_id: str, command: str) -> None:
+    """A SERVER_SESSION line (both models) for a server-using command of a FINAL v4 or top-up campaign; a
+    no-op elsewhere. Written before the command's servers start, so a refused command also counts as a
+    restart (conservative: the next block then needs a new ``qualify --model``)."""
+    if per_model_start_role(campaign_id) is None or not Path(campaign_dir).is_dir():
+        return
+    append_server_session(campaign_dir, command=command, model_ids=PER_MODEL_MODELS)
+
+
+def per_model_block_selection(
+    role: str | None, runs: Sequence[Any], model_id: str | None
+) -> tuple[str | None, list[Any]]:
+    """(refusal, runs of one model's block) for ``collect``.
+
+    FINAL v4 / top-up: ``--model`` keeps that model's runs; without it the runs must belong to one model
+    (record 1 §9.5: each model's block follows its own qualify). Other campaigns: unchanged, ``--model``
+    refused.
+    """
+    if role is None:
+        if model_id is not None:
+            return ("collect refused: COLLECT_MODEL_NOT_APPLICABLE: --model selects a per-model block of the FINAL "
+                    "v4 or top-up campaign only"), []
+        return None, list(runs)
+    picked = [r for r in runs if model_id is None or str(r.model_id) == model_id]
+    if not picked:
+        return (f"collect refused: PER_MODEL_BLOCK_EMPTY: no run of {model_id} in this collect "
+                "(record 1 §9.5: one model's block per collect)"), []
+    models = sorted({str(r.model_id) for r in picked})
+    if len(models) > 1:
+        return (f"collect refused: PER_MODEL_BLOCK_REQUIRED: the runs span {models}; pass --model <id> and run "
+                "one model's block after that model's `qualify --model` (record 1 §9.5; reviewer ruling "
+                "2026-12-08 Q19)"), []
+    return None, picked
+
+
+def per_model_block_refusal(campaign_dir: Path, role: str, model_id: str) -> str | None:
+    """None when ``model_id``'s block may start: its start-check report says so, and that model's
+    ``qualify --model`` is the latest event of the server-session record, in this boot, with the report
+    unchanged since. Otherwise the refusal line (record 1 §9.4-9.5; ruling 2026-12-08 Q17, Q19, Q22 d)."""
+    from paper1 import nvidia_capacity_qualification as cq
+
+    name = cq.start_check_report_name(role, model_id)
+    path = Path(campaign_dir) / "qualification" / name
+    if path.is_symlink() or not path.is_file():
+        return (f"collect refused: START_CHECK_REPORT_MISSING: no qualification/{name}; run `qualify --model "
+                f"{model_id}` right before this model's block (record 1 §9.5)")
+    raw = path.read_bytes()
+    try:
+        report = json.loads(raw)
+    except ValueError as exc:
+        return f"collect refused: START_CHECK_REPORT_INVALID: qualification/{name}: {exc}"
+    if role == "FINAL":
+        schema, key, stop = cq.FINAL_START_REPORT_SCHEMA, "final_block_may_start", "FINAL_START_STOP"
+    else:
+        schema, key, stop = cq.TOPUP_START_REPORT_SCHEMA, "topup_collect_may_start", "TOPUP_START_NOT_COLLECTED"
+    if not isinstance(report, dict) or report.get("schema") != schema or report.get("model_id") != model_id:
+        return f"collect refused: START_CHECK_REPORT_INVALID: qualification/{name} is not the {schema} of {model_id}"
+    if report.get(key) is not True:
+        tail = f"; gate status {cq.TOPUP_GATE_STAYS_FAILED}" if role == "TOPUP" else ""
+        return (f"collect refused: {stop}: qualification/{name} has {key} = {report.get(key)!r} "
+                f"(ratio {report.get('ratio')!r}, threshold 5 %, record 1 §9.4){tail}")
+    try:
+        sessions = read_server_sessions(campaign_dir)
+    except (OSError, ValueError) as exc:
+        return f"collect refused: SERVER_SESSIONS_INVALID: {exc}"
+    last = sessions[-1] if sessions else None
+    sha = hashlib.sha256(raw).hexdigest()
+    if (
+        last is None
+        or last.get("event") != START_CHECK_REPORT_EVENT
+        or last.get("model_ids") != [model_id]
+        or last.get("report") != name
+    ):
+        seen = None if last is None else f"{last.get('event')} {last.get('command')} {last.get('model_ids')}"
+        return (f"collect refused: QUALIFY_NOT_AFTER_LATEST_RESTART: the latest server-session event is {seen}, "
+                f"not the `qualify --model {model_id}` report; run it again right before this block "
+                "(reviewer ruling 2026-12-08 Q19)")
+    if last.get("report_sha256") != sha:
+        return (f"collect refused: START_CHECK_REPORT_CHANGED: qualification/{name} differs from the report "
+                "its qualify recorded")
+    boot = _current_boot_id()
+    if last.get("boot_id") != boot:
+        return (f"collect refused: QUALIFY_NOT_AFTER_LATEST_RESTART: boot id {last.get('boot_id')!r} at qualify, "
+                f"{boot!r} now (a reboot restarts the server); run `qualify --model {model_id}` again")
+    return None
+
+
+def per_model_block_open_runs(campaign_dir: Path, model_id: str) -> list[str]:
+    """Run ids of ``model_id`` that are not COMPLETE in the campaign ledger, plus the ids of other models' runs
+    that left PLANNED_NOT_STARTED (a block runs one model only). [] when the block is complete."""
+    ledger_path = Path(campaign_dir) / "manifest" / "campaign-ledger.json"
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    runs = ledger.get("runs") if isinstance(ledger, dict) else None
+    if not isinstance(runs, Mapping) or not runs:
+        return ["<no ledger runs>"]
+    open_ids: list[str] = []
+    for run_id, entry in runs.items():
+        status = entry.get("status") if isinstance(entry, Mapping) else None
+        mine = isinstance(entry, Mapping) and entry.get("model_id") == model_id
+        if (mine and status != "COMPLETE") or (not mine and status != "PLANNED_NOT_STARTED"
+                                                and status != "COMPLETE"):
+            open_ids.append(f"{run_id}={status}")
+    return open_ids
 
 
 def v4_final_session_paths(campaign_dir: Path) -> dict[str, str]:
@@ -8085,6 +8538,7 @@ def _run_collect_cmd(
     owned_servers: list[Any] = []
     runner: Any = None
     backend: Any = None
+    block_model_id: str | None = None  # FINAL v4 / top-up: the model whose block this collect runs
     # Run-limits record L4: the probes of the post-failure checks; an in-process test hook only.
     quiescence_probes: dict[str, Any] = dict(runtime_hooks.get("quiescence_probes") or {})
     try:
@@ -8363,6 +8817,19 @@ def _run_collect_cmd(
                 runs = all_ordered
         if not runs:
             return _refuse('collect', 'NOT_RUNS', 'condition: not runs')
+        # Record 1 of 2026-12-07 §9.4-9.5; reviewer ruling 2026-12-08 (second) Q17, Q19, Q22 d: FINAL v4 and the
+        # top-up collect one model's block, only after that model's `qualify --model` (5 % rule, no restart since).
+        per_model_role = per_model_start_role(args.campaign, cfg) if is_v4_campaign(args.campaign, cfg) else None
+        block_refusal, block_runs = per_model_block_selection(per_model_role, runs, getattr(args, "model", None))
+        if block_refusal is not None:
+            print(block_refusal, file=sys.stderr)
+            return 2
+        if per_model_role is not None:
+            block_model_id = str(block_runs[0].model_id)
+            gate_refusal = per_model_block_refusal(campaign_dir, per_model_role, block_model_id)
+            if gate_refusal is not None:
+                print(gate_refusal, file=sys.stderr)
+                return 2
         mix2_refusal = mix2_blocked_collect_refusal(campaign_dir, runs, runtime_hooks, rt_cfg)
         if mix2_refusal is not None:
             print(mix2_refusal, file=sys.stderr)
@@ -8578,6 +9045,10 @@ def _run_collect_cmd(
                 spool_dir, campaign_dir, args.campaign,
                 sealed=any(getattr(r.split, "value", r.split) == "FINAL" for r in runs),
             )
+        if block_model_id is not None:
+            # every selected run is registered in the ledger; only this model's runs execute (ruling Q19)
+            runner.block_model_id = block_model_id
+            append_server_session(campaign_dir, command="collect", model_ids=[block_model_id])
         final_state = runner.resume_collection()
         if cli_lifecycle is not None and hasattr(cli_lifecycle, "drain_and_stop"):
             cli_lifecycle.drain_and_stop()
@@ -8594,6 +9065,14 @@ def _run_collect_cmd(
             getattr(runner, "watchdog", None),
             getattr(backend, "watchdog", None),
         )
+    if final_state is not CampaignState.CAPTURE_COMPLETE and block_model_id is not None:
+        block_open = per_model_block_open_runs(campaign_dir, block_model_id)
+        if block_open:
+            return _refuse("collect", "BLOCK_NOT_COMPLETE",
+                           f"{block_model_id}: runs not COMPLETE: {', '.join(block_open[:10])}")
+        print(f"BLOCK_COMPLETE {block_model_id}: the other model's block is still planned (campaign "
+              f"{getattr(final_state, 'value', final_state)})")
+        return 0
     if final_state is not CampaignState.CAPTURE_COMPLETE:
         return _refuse("collect", "CAMPAIGN_NOT_COMPLETE", f"final campaign state {getattr(final_state, 'value', final_state)}")
     return 0
@@ -9733,8 +10212,18 @@ def campaign_main(
         sys.stdout.write(json.dumps(prep_res.to_dict(), indent=2, sort_keys=True) + "\n")
         return 0 if prep_res.verified else _refuse("prepare-assets", "ASSETS_NOT_VERIFIED", getattr(prep_res, "errors", ""))
 
+    if cmd in ("preflight", "qualify", "closing-check") and getattr(args, "model", None) is None:
+        # FINAL v4 / top-up: these commands (re)start servers; the per-model block gate reads the record
+        try:
+            record_server_session_if_per_model(resolve_campaign_dir(args.root, args.campaign), args.campaign, cmd)
+        except (OSError, ValueError) as exc:
+            return _refuse(cmd, "SERVER_SESSIONS_INVALID", f"{type(exc).__name__}: {exc}")
+
     if cmd == "preflight":
         return _run_preflight_cmd(args, hooks)
+
+    if cmd == "qualify" and getattr(args, "model", None) is not None:
+        return _with_terminating_signals("qualify", lambda: _run_qualify_model_cmd(args, hooks))
 
     if cmd == "qualify":
         return _with_terminating_signals("qualify", lambda: _run_qualify_cmd(args, hooks))

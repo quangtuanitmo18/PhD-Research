@@ -630,6 +630,10 @@ class CampaignRunner:
         # Final review I1: the collect command's rehearsal selection ({"l7_applied", "run_ids"}), written to
         # the rehearsal ledger on entering COLLECTING. None for a real campaign.
         self.rehearsal_selection: dict[str, Any] | None = None
+        # Record 1 of 2026-12-07 §9.5, reviewer ruling 2026-12-08 (second) Q19: in FINAL v4 and the top-up one
+        # collect runs one model's block. Every run is still registered in the ledger (so the campaign stays
+        # PARTIAL and resumable for the other model's block), but only this model's runs are executed.
+        self.block_model_id: str | None = None
         self.runs = tuple(runs)
         self.backend = backend
         self.hardware_fingerprint = dict(hardware_fingerprint)
@@ -1246,8 +1250,13 @@ class CampaignRunner:
         """The planned runs in order, then (run-limits L5) the rerun pass. The rerun pass is reached only
         when the loop over the planned runs ends without a stop: a ``break`` or ``return`` in the loop
         ends this generator too. Each rerun is recorded (``_begin_rerun``) just before it is yielded."""
-        yield from self.runs
+        def in_block(run: RunPlan) -> bool:
+            return self.block_model_id is None or str(run.model_id) == self.block_model_id
+
+        yield from (run for run in self.runs if in_block(run))
         for run in self._rerun_candidates():
+            if not in_block(run):
+                continue  # the other model's rerun belongs to its own block
             self._begin_rerun(run)
             yield run
 
