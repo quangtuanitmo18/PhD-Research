@@ -47,6 +47,7 @@ from analysis.main.service_model import (
     _require_hex64,
     _require_strict_float,
     distribution_quantile,
+    family_parts,
     is_s0_mark_supported,
     load_frozen_model_bundle,
     online_cdf,
@@ -1113,6 +1114,47 @@ def _evaluate_deadline_metric(
         "sensitivity_intervals": sens_intervals,
     }
     return out
+
+
+def q1_state_kernel(
+    service_model: ServiceModel,
+    length_model: LengthModel,
+    *,
+    rho_target: float | None,
+) -> Callable[[PlannedAttempt, int, int, random.Random], float]:
+    """The Q1-state (M3-online) service kernel of a FINAL scenario: S drawn from the frozen
+    kernel and length model at the simulated admission state (c_adm, q_adm).
+
+    A *_rho kernel gets the scenario's planned ``rho_target``; ln rho_nom is then clamped with the
+    interval stored on the frozen ServiceModel (reviewer ruling 2026-12-08 Q13 option A, Q14;
+    DR-2 R4.4). Any other family gets exactly the x it had before (same draws, same values).
+    """
+    uses_rho = family_parts(service_model.family)[1]
+
+    def _state_kernel(
+        att: PlannedAttempt,
+        c_adm_sim: int,
+        q_adm_sim: int,
+        rng_inst: random.Random,
+    ) -> float:
+        x_a: dict[str, Any] = {
+            "input_tokens": att.input_tokens,
+            "task_class": att.task_class,
+            "generation_mode": att.generation_mode,
+        }
+        if uses_rho:
+            x_a["rho_target"] = rho_target
+        _n_draw, s_draw = sample_online_service(
+            service_model,
+            length_model,
+            x_a,
+            {"c_adm": int(c_adm_sim), "q_adm": int(q_adm_sim)},
+            att.output_max_tokens,
+            rng_inst,
+        )
+        return float(s_draw)
+
+    return _state_kernel
 
 
 def _q1_serial_oracle_kernel_prediction(
@@ -2299,29 +2341,6 @@ def evaluate_final(
                     ):
                         q1_ser_dict[f"equal_run_mean_{qf}"] = q1_ser_dict.get(qf)
 
-            def _state_kernel(
-                att: PlannedAttempt,
-                c_adm_sim: int,
-                q_adm_sim: int,
-                rng_inst: random.Random,
-                _svc=frozen_manifest.service_model,
-                _len=frozen_manifest.length_model,
-            ) -> float:
-                x_a = {
-                    "input_tokens": att.input_tokens,
-                    "task_class": att.task_class,
-                    "generation_mode": att.generation_mode,
-                }
-                _n_draw, s_draw = sample_online_service(
-                    _svc,
-                    _len,
-                    x_a,
-                    {"c_adm": int(c_adm_sim), "q_adm": int(q_adm_sim)},
-                    att.output_max_tokens,
-                    rng_inst,
-                )
-                return float(s_draw)
-
             q1_st_runs: list[dict[str, Any]] = []
             for sc in scenarios:
                 if ic_blocks:
@@ -2336,7 +2355,11 @@ def evaluate_final(
                         dict(
                             simulate_scenario_state(
                                 sc,
-                                _state_kernel,
+                                q1_state_kernel(
+                                    frozen_manifest.service_model,
+                                    frozen_manifest.length_model,
+                                    rho_target=sc.rho_target,
+                                ),
                                 policy=queue_policy,
                                 deadlines_s=effective_deadlines,
                                 kernel_uses_q_adm=bool(frozen_manifest.service_model.uses_q_adm),
