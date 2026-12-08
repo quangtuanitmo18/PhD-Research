@@ -50,6 +50,7 @@ from analysis.main.service_model import (
     family_parts,
     is_s0_mark_supported,
     load_frozen_model_bundle,
+    log_rho_nom,
     online_cdf,
     online_mixture_components,
     online_service_moments,
@@ -1116,6 +1117,133 @@ def _evaluate_deadline_metric(
     return out
 
 
+# Plan D Task 3 (Category A, defect against signed DR-2 R4.4): every evaluation that predicts with a
+# fitted kernel passes the run's planned rho_target to a *_rho kernel, clamped with the interval
+# stored on the ServiceModel (record 1 §5b; reviewer ruling 2026-12-08 Q13 option A), and appends
+# the clamped ln rho_nom to every cache key. A *_rho kernel without rho_target is refused (no
+# default). Any other family gets exactly the x and the cache keys it had before.
+
+
+def _x_with_rho(model: ServiceModel, x: Mapping[str, Any], rho_target: float | None) -> dict[str, Any]:
+    """``x`` plus ``rho_target`` iff ``model`` is a *_rho kernel (refused without a valid one)."""
+    out = dict(x)
+    if family_parts(model.family)[1]:
+        log_rho_nom(rho_target, model.rho_nom_clamp)
+        out["rho_target"] = rho_target
+    return out
+
+
+def _rho_key(model: ServiceModel, rho_target: float | None) -> tuple[float, ...]:
+    """Cache-key suffix: ``(clamped ln rho_nom,)`` for a *_rho kernel, ``()`` otherwise."""
+    if family_parts(model.family)[1]:
+        return (log_rho_nom(rho_target, model.rho_nom_clamp),)
+    return ()
+
+
+class CachedServiceSampler:
+    """Draws S from a frozen kernel at a simulated admission state, with cached length PMFs and
+    service specs. ``online`` draws N from the length model first (as ``sample_online_service``,
+    same values for the same rng); ``oracle`` draws S at a given realised N (as ``sample_service``).
+    A *_rho kernel uses ``rho_target`` (refused when missing); ``pmf_cache`` may be shared between
+    samplers of one length model, since the length model never reads rho."""
+
+    def __init__(
+        self,
+        service: ServiceModel,
+        length: LengthModel,
+        *,
+        rho_target: float | None,
+        pmf_cache: dict[tuple[Any, ...], Any] | None = None,
+    ) -> None:
+        self.service = service
+        self.length = length
+        self._rho_extra: dict[str, Any] = (
+            {"rho_target": rho_target} if _rho_key(service, rho_target) else {}
+        )
+        self._pmf_cache: dict[tuple[Any, ...], Any] = {} if pmf_cache is None else pmf_cache
+        self._spec_cache: dict[tuple[Any, ...], Any] = {}
+
+    def _spec(self, lin: int, tc: str, gm: str, c_adm: int, q_adm: int, n_tok: int) -> Any:
+        sp_key = (lin, tc, gm, c_adm, q_adm, n_tok)
+        spec = self._spec_cache.get(sp_key)
+        if spec is None:
+            spec = service_distribution_spec(
+                self.service,
+                {"input_tokens": lin, "task_class": tc, "generation_mode": gm, **self._rho_extra},
+                {"c_adm": c_adm, "q_adm": q_adm},
+                n_tok,
+            )
+            self._spec_cache[sp_key] = spec
+        return spec
+
+    def online(self, att: PlannedAttempt, c_adm: int, q_adm: int, rng: random.Random) -> float:
+        lin = int(att.input_tokens)
+        tc = str(att.task_class)
+        gm = str(att.generation_mode)
+        m_cap = validate_output_token_count(att.output_max_tokens, cap=True)
+        if gm == "FIXED_LENGTH":
+            n_draw = m_cap
+        else:
+            p_key = (lin, tc, gm, c_adm, q_adm, m_cap)
+            dist = self._pmf_cache.get(p_key)
+            if dist is None:
+                dist = pmf(
+                    self.length,
+                    {"input_tokens": lin, "task_class": tc, "generation_mode": gm},
+                    {"c_adm": c_adm, "q_adm": q_adm},
+                    m_cap,
+                )
+                self._pmf_cache[p_key] = dist
+            u = rng.random()
+            cum = 0.0
+            n_draw = m_cap
+            for n_tok, prob in enumerate(dist):
+                if prob > 0.0:
+                    cum += float(prob)
+                    if u <= cum:
+                        n_draw = n_tok
+                        break
+        return float(sample_distribution(self._spec(lin, tc, gm, c_adm, q_adm, n_draw), rng))
+
+    def oracle(
+        self, att: PlannedAttempt, c_adm: int, q_adm: int, rng: random.Random, n_real: int
+    ) -> float:
+        n_tok = validate_output_token_count(n_real)
+        spec = self._spec(int(att.input_tokens), str(att.task_class), str(att.generation_mode),
+                          c_adm, q_adm, n_tok)
+        return float(sample_distribution(spec, rng))
+
+
+def _online_coverage_quantiles(
+    model: ServiceModel,
+    length_model: LengthModel,
+    cache: dict[tuple[Any, ...], tuple[float, float, float, float, float]],
+    x: Mapping[str, Any],
+    z: Mapping[str, Any],
+    m_cap: int,
+    rho_target: float | None,
+) -> tuple[float, float, float, float, float]:
+    """(online mean, q05, q10, q90, q95) of the online mixture at (x, z, M), cached by the x/z/M key
+    plus ``_rho_key`` (SELECTION coverage in the report and in its verifier)."""
+    key = (
+        int(x["input_tokens"]), str(x["task_class"]), str(x["generation_mode"]),
+        int(z["c_adm"]), int(z["q_adm"]), int(m_cap), *_rho_key(model, rho_target),
+    )
+    cached = cache.get(key)
+    if cached is None:
+        x_d = _x_with_rho(model, x, rho_target)
+        om_val, _ = online_service_moments(model, length_model, x_d, z, m_cap)
+        cached = (
+            float(om_val),
+            _online_mixture_quantile(model, length_model, x_d, z, m_cap, 0.05),
+            _online_mixture_quantile(model, length_model, x_d, z, m_cap, 0.10),
+            _online_mixture_quantile(model, length_model, x_d, z, m_cap, 0.90),
+            _online_mixture_quantile(model, length_model, x_d, z, m_cap, 0.95),
+        )
+        cache[key] = cached
+    return cached
+
+
 def q1_state_kernel(
     service_model: ServiceModel,
     length_model: LengthModel,
@@ -1199,6 +1327,8 @@ def _q1_serial_oracle_kernel_prediction(
             _len: LengthModel = length_model,
             _n_by_req: Mapping[str, int] = realised_n,
         ) -> float:
+            # Plan D Task 3: left without rho_target; S0 is fitted on the base family (fit_s0) and
+            # never reads rho_nom.
             x_a = {
                 "input_tokens": att.input_tokens,
                 "task_class": att.task_class,
@@ -1275,10 +1405,20 @@ def _prefill_online_crps(
     seen: set[tuple[Any, ...]] = set()
     tasks: list[tuple[Any, Any, float]] = []
     mix_cache: dict[tuple[Any, ...], tuple[Any, Any]] = {}
+    uses_rho = family_parts(model.family)[1]
     for bundle in final_bundles:
         if not isinstance(bundle, Mapping):
             continue
         keep = _online_crps_keep(bundle)
+        # Plan D Task 3: the run's planned load, read as build_queue_scenario reads it (the FINAL
+        # loops use scenario.rho_target); only a *_rho kernel reads it.
+        rho_target: float | None = None
+        if uses_rho:
+            rho_raw = bundle.get("rho_target", bundle.get("rho_nominal"))
+            rho_target = (
+                _require_strict_float(rho_raw, "bundle.rho_target") if rho_raw is not None else None
+            )
+        rk = _rho_key(model, rho_target)
         for rec in bundle.get("records", ()) or ():
             if not isinstance(rec, Mapping) or not rec.get("completed", True):
                 continue
@@ -1296,14 +1436,15 @@ def _prefill_online_crps(
                 continue
             tc = str(rec.get("task_class", "SYNTHETIC_RETRIEVAL"))
             gmode = str(rec.get("generation_mode", "NATURAL_EOS"))
-            key = (lin, normalize_task_class(tc), gmode, cadm, qadm, cap_m, s_obs)
+            key = (lin, normalize_task_class(tc), gmode, cadm, qadm, cap_m, s_obs, *rk)
             if key in cache or key in seen:
                 continue
-            mk = (lin, normalize_task_class(tc), gmode, cadm, qadm, cap_m)
+            mk = (lin, normalize_task_class(tc), gmode, cadm, qadm, cap_m, *rk)
             if mk not in mix_cache:
                 mix_cache[mk] = online_mixture_components(
                     model, length_model,
-                    {"input_tokens": lin, "task_class": tc, "generation_mode": gmode},
+                    _x_with_rho(model, {"input_tokens": lin, "task_class": tc, "generation_mode": gmode},
+                                rho_target),
                     {"c_adm": cadm, "q_adm": qadm}, cap_m,
                 )
             specs, probs = mix_cache[mk]
@@ -1543,6 +1684,8 @@ def evaluate_final(
         )
 
         b_totals: list[float] = []
+        # Plan D Task 3: the winner's x and cache keys carry the run's planned load (*_rho only).
+        rk_win = _rho_key(frozen_manifest.service_model, scenario.rho_target)
         g_keep = _online_crps_keep(bundle)
         g_any_subsampled = g_any_subsampled or g_keep is not None
         g_onl_run = g_onl_by_run.setdefault(scenario.run_id, [])
@@ -1569,17 +1712,21 @@ def evaluate_final(
             cap_m = validate_output_token_count(rec["output_max_tokens"], cap=True)
             norm_tc = normalize_task_class(tc)
 
-            row_for_scoring = {
-                "input_tokens": lin,
-                "task_class": tc,
-                "generation_mode": gmode,
-                "c_adm": cadm,
-                "q_adm": qadm,
-                "output_tokens": n_tok,
-                "output_max_tokens": cap_m,
-                "service_s": s_obs,
-            }
-            ora_c_key = (lin, norm_tc, gmode, cadm, qadm, n_tok, s_obs)
+            row_for_scoring = _x_with_rho(
+                frozen_manifest.service_model,
+                {
+                    "input_tokens": lin,
+                    "task_class": tc,
+                    "generation_mode": gmode,
+                    "c_adm": cadm,
+                    "q_adm": qadm,
+                    "output_tokens": n_tok,
+                    "output_max_tokens": cap_m,
+                    "service_s": s_obs,
+                },
+                scenario.rho_target,
+            )
+            ora_c_key = (lin, norm_tc, gmode, cadm, qadm, n_tok, s_obs, *rk_win)
             if ora_c_key not in ora_crps_cache:
                 ora_crps_cache[ora_c_key] = score_service_observation(
                     frozen_manifest.service_model,
@@ -1590,7 +1737,7 @@ def evaluate_final(
             oracle_crps_vals.append(ora_crps_cache[ora_c_key])
 
             if g_keep is None or rec.get("request_id") in g_keep:
-                onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_obs)
+                onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_obs, *rk_win)
                 if onl_c_key not in onl_crps_cache:
                     res_onl = score_service_observation(
                         frozen_manifest.service_model,
@@ -1670,6 +1817,9 @@ def evaluate_final(
                 s_limitations.append("GENERATOR_LIMITED_ARRIVALS")
 
             r_id = _scen.run_id
+            # Plan D Task 3: winner and B0 x / cache keys carry the run's planned load (*_rho only).
+            rk_win = _rho_key(frozen_manifest.service_model, _scen.rho_target)
+            rk_b0 = _rho_key(b0_model, _scen.rho_target) if b0_model is not None else ()
             s_keep = _online_crps_keep(bundle)
             s_any_subsampled = s_any_subsampled or s_keep is not None
             s_onl_run = s_onl_by_run.setdefault(r_id, [])
@@ -1757,9 +1907,13 @@ def evaluate_final(
                 cap_m = validate_output_token_count(rec["output_max_tokens"], cap=True)
                 norm_tc = normalize_task_class(tc)
 
-                x = {"input_tokens": lin, "task_class": tc, "generation_mode": gmode}
+                x = _x_with_rho(
+                    frozen_manifest.service_model,
+                    {"input_tokens": lin, "task_class": tc, "generation_mode": gmode},
+                    _scen.rho_target,
+                )
                 z = {"c_adm": cadm, "q_adm": qadm}
-                row_for_scoring = {
+                row_base = {
                     "input_tokens": lin,
                     "task_class": tc,
                     "generation_mode": gmode,
@@ -1769,7 +1923,8 @@ def evaluate_final(
                     "output_max_tokens": cap_m,
                     "service_s": s_val,
                 }
-                ora_c_key = (lin, norm_tc, gmode, cadm, qadm, n_tok, s_val)
+                row_for_scoring = _x_with_rho(frozen_manifest.service_model, row_base, _scen.rho_target)
+                ora_c_key = (lin, norm_tc, gmode, cadm, qadm, n_tok, s_val, *rk_win)
                 if ora_c_key not in ora_crps_cache:
                     ora_crps_cache[ora_c_key] = score_service_observation(
                         frozen_manifest.service_model,
@@ -1779,7 +1934,7 @@ def evaluate_final(
                     ).value_s
                 ora_crps_list.append(ora_crps_cache[ora_c_key])
 
-                onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_val)
+                onl_c_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_val, *rk_win)
                 if s_onl_scored:
                     if onl_c_key not in onl_crps_cache:
                         res_onl = score_service_observation(
@@ -1796,30 +1951,33 @@ def evaluate_final(
                     s_onl_run.append(onl_crps_cache[onl_c_key])
 
                 if b0_model is not None:
-                    if ora_c_key not in b0_ora_crps_cache:
-                        b0_ora_crps_cache[ora_c_key] = score_service_observation(
+                    b0_row = _x_with_rho(b0_model, row_base, _scen.rho_target)
+                    b0_ora_key = (lin, norm_tc, gmode, cadm, qadm, n_tok, s_val, *rk_b0)
+                    b0_onl_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, s_val, *rk_b0)
+                    if b0_ora_key not in b0_ora_crps_cache:
+                        b0_ora_crps_cache[b0_ora_key] = score_service_observation(
                             b0_model,
-                            row_for_scoring,
+                            b0_row,
                             length_model=None,
                             policy=crps_policy,
                         ).value_s
-                    b0_ora_crps_list.append(b0_ora_crps_cache[ora_c_key])
+                    b0_ora_crps_list.append(b0_ora_crps_cache[b0_ora_key])
                     if s_onl_scored:
-                        if onl_c_key not in b0_onl_crps_cache:
+                        if b0_onl_key not in b0_onl_crps_cache:
                             res_b0_onl = score_service_observation(
                                 b0_model,
-                                row_for_scoring,
+                                b0_row,
                                 length_model=frozen_manifest.length_model,
                                 policy=crps_policy,
                                 crps_implementation=crps_impl,
                             )
-                            b0_onl_crps_cache[onl_c_key] = res_b0_onl.value_s
-                            b0_onl_crps_routine[onl_c_key] = res_b0_onl.routine_id
-                        b0_onl_crps_list.append(b0_onl_crps_cache[onl_c_key])
-                        s_routines_b0[b0_onl_crps_routine[onl_c_key]] += 1
-                        s_b0_onl_run.append(b0_onl_crps_cache[onl_c_key])
+                            b0_onl_crps_cache[b0_onl_key] = res_b0_onl.value_s
+                            b0_onl_crps_routine[b0_onl_key] = res_b0_onl.routine_id
+                        b0_onl_crps_list.append(b0_onl_crps_cache[b0_onl_key])
+                        s_routines_b0[b0_onl_crps_routine[b0_onl_key]] += 1
+                        s_b0_onl_run.append(b0_onl_crps_cache[b0_onl_key])
 
-                ora_key = (lin, norm_tc, gmode, cadm, qadm, n_tok)
+                ora_key = (lin, norm_tc, gmode, cadm, qadm, n_tok, *rk_win)
                 if ora_key not in oracle_mom_cache:
                     oracle_mom_cache[ora_key] = service_moments(
                         frozen_manifest.service_model, x, z, n_tok
@@ -1832,7 +1990,7 @@ def evaluate_final(
                 ora_es2_list.append(ora_es2)
                 ora_med_list.append(oracle_med_cache[ora_key])
 
-                onl_key = (lin, norm_tc, gmode, cadm, qadm, cap_m)
+                onl_key = (lin, norm_tc, gmode, cadm, qadm, cap_m, *rk_win)
                 if onl_key not in online_mom_cache:
                     online_mom_cache[onl_key] = online_service_moments(
                         frozen_manifest.service_model,
@@ -2214,6 +2372,8 @@ def evaluate_final(
                 s0_es_vals: list[float] = []
                 s0_es2_vals: list[float] = []
                 z_s0 = {"c_adm": 1, "q_adm": 0}
+                # Plan D Task 3: S0 is fitted on the base family (fit_s0) and never reads rho_nom,
+                # so its x and cache key carry no rho_target.
                 for sc in scenarios:
                     sc_es_vals: list[float] = []
                     sc_es2_vals: list[float] = []
@@ -2290,6 +2450,7 @@ def evaluate_final(
                     _s0=s0_model,
                     _len=frozen_manifest.length_model,
                 ) -> float:
+                    # Plan D Task 3: no rho_target; S0 is a base-family kernel (fit_s0).
                     x_a = {
                         "input_tokens": att.input_tokens,
                         "task_class": att.task_class,
@@ -4529,57 +4690,25 @@ def evaluate_selection_adequacy(
             if isinstance(b, Mapping) and b.get("run_id") is not None:
                 bundles_by_run[str(b["run_id"])] = b
 
-    svc_quant_cache: dict[
-        tuple[int, str, str, int, int, int],
-        tuple[float, float, float, float, float],
-    ] = {}
-    pmf_cache: dict[tuple[int, str, str, int, int, int], tuple[float, ...]] = {}
-    spec_cache: dict[tuple[int, int, str, str, int, int, int], Any] = {}
+    svc_quant_cache: dict[tuple[Any, ...], tuple[float, float, float, float, float]] = {}
+    # Plan D Task 3: one cached sampler per (kernel, planned load); the winner's carries the cell's
+    # rho_target (a *_rho winner without one is refused). S0 is a base-family kernel (fit_s0) and
+    # never reads rho_nom. The length PMF cache is shared (the length model never reads rho).
+    pmf_cache: dict[tuple[Any, ...], Any] = {}
+    win_samplers: dict[tuple[float, ...], CachedServiceSampler] = {}
+    s0_sampler: CachedServiceSampler | None = (
+        CachedServiceSampler(s0_model, length_model, rho_target=None, pmf_cache=pmf_cache)
+        if s0_model is not None
+        else None
+    )
 
-    def _draw_cached_service(
-        svc_mod_inst: ServiceModel,
-        att: PlannedAttempt,
-        c_adm_val: int,
-        q_adm_val: int,
-        rng_inst: random.Random,
-    ) -> float:
-        lin = int(att.input_tokens)
-        tc = str(att.task_class)
-        gm = str(att.generation_mode)
-        m_cap = validate_output_token_count(att.output_max_tokens, cap=True)
-        if gm == "FIXED_LENGTH":
-            n_draw = m_cap
-        else:
-            p_key = (lin, tc, gm, c_adm_val, q_adm_val, m_cap)
-            dist = pmf_cache.get(p_key)
-            if dist is None:
-                dist = pmf(
-                    length_model,
-                    {"input_tokens": lin, "task_class": tc, "generation_mode": gm},
-                    {"c_adm": c_adm_val, "q_adm": q_adm_val},
-                    m_cap,
-                )
-                pmf_cache[p_key] = dist
-            u = rng_inst.random()
-            cum = 0.0
-            n_draw = m_cap
-            for n_tok, prob in enumerate(dist):
-                if prob > 0.0:
-                    cum += float(prob)
-                    if u <= cum:
-                        n_draw = n_tok
-                        break
-        sp_key = (id(svc_mod_inst), lin, tc, gm, c_adm_val, q_adm_val, n_draw)
-        spec = spec_cache.get(sp_key)
-        if spec is None:
-            spec = service_distribution_spec(
-                svc_mod_inst,
-                {"input_tokens": lin, "task_class": tc, "generation_mode": gm},
-                {"c_adm": c_adm_val, "q_adm": q_adm_val},
-                n_draw,
-            )
-            spec_cache[sp_key] = spec
-        return float(sample_distribution(spec, rng_inst))
+    def _win_sampler(rho_target: float | None) -> CachedServiceSampler:
+        rk = _rho_key(win_m, rho_target)
+        sampler = win_samplers.get(rk)
+        if sampler is None:
+            sampler = CachedServiceSampler(win_m, length_model, rho_target=rho_target, pmf_cache=pmf_cache)
+            win_samplers[rk] = sampler
+        return sampler
 
     ref_cutoff_s = float(uncertainty_policy.near_zero["reference_cutoff_s"])
     cell_states: dict[str, dict[str, Any]] = {}
@@ -4632,19 +4761,11 @@ def evaluate_selection_adequacy(
                     c_adm = int(r.get("c_adm", 1))
                     q_adm = int(r.get("q_adm", 0))
                     m_cap = validate_output_token_count(r["output_max_tokens"], cap=True)
-                    q_key = (lin, tc, gm, c_adm, q_adm, m_cap)
-                    q_cached = svc_quant_cache.get(q_key)
-                    if q_cached is None:
-                        x_d = {"input_tokens": lin, "task_class": tc, "generation_mode": gm}
-                        z_d = {"c_adm": c_adm, "q_adm": q_adm}
-                        om_val, _ = online_service_moments(win_m, length_model, x_d, z_d, m_cap)
-                        q05_v = _online_mixture_quantile(win_m, length_model, x_d, z_d, m_cap, 0.05)
-                        q10_v = _online_mixture_quantile(win_m, length_model, x_d, z_d, m_cap, 0.10)
-                        q90_v = _online_mixture_quantile(win_m, length_model, x_d, z_d, m_cap, 0.90)
-                        q95_v = _online_mixture_quantile(win_m, length_model, x_d, z_d, m_cap, 0.95)
-                        q_cached = (float(om_val), q05_v, q10_v, q90_v, q95_v)
-                        svc_quant_cache[q_key] = q_cached
-                    om_val, q05_v, q10_v, q90_v, q95_v = q_cached
+                    om_val, q05_v, q10_v, q90_v, q95_v = _online_coverage_quantiles(
+                        win_m, length_model, svc_quant_cache,
+                        {"input_tokens": lin, "task_class": tc, "generation_mode": gm},
+                        {"c_adm": c_adm, "q_adm": q_adm}, m_cap, rho_val,
+                    )
                     c80_hit = 1.0 if (q10_v - 1e-12 <= s_val <= q90_v + 1e-12) else 0.0
                     c90_hit = 1.0 if (q05_v - 1e-12 <= s_val <= q95_v + 1e-12) else 0.0
                     s_obs_list.append(s_val)
@@ -4770,12 +4891,13 @@ def evaluate_selection_adequacy(
                         pipeline_abstraction, "UNSUPPORTED_INITIAL_CONDITION", str(ic_reason)
                     )
                 elif pipeline_abstraction == "Q1-state":
+                    win_sampler = _win_sampler(rho_val)
                     try:
                         q_pred = dict(
                             simulate_scenario_state(
                                 sc,
-                                lambda att, c_sim, q_sim, rng_i: _draw_cached_service(
-                                    win_m, att, int(c_sim), int(q_sim), rng_i
+                                lambda att, c_sim, q_sim, rng_i, _smp=win_sampler: _smp.online(
+                                    att, int(c_sim), int(q_sim), rng_i
                                 ),
                                 policy=run_qp,
                                 deadlines_s=eff_deadlines,
@@ -4824,9 +4946,7 @@ def evaluate_selection_adequacy(
                         q_pred = dict(
                             simulate_scenario_serial(
                                 sc,
-                                lambda att, rng_i, _s0=s0_model: _draw_cached_service(
-                                    _s0, att, 1, 0, rng_i
-                                ),
+                                lambda att, rng_i, _s0=s0_sampler: _s0.online(att, 1, 0, rng_i),
                                 policy=run_qp,
                                 deadlines_s=eff_deadlines,
                             ).to_payload()
@@ -6037,10 +6157,7 @@ def verify_selection_adequacy_report(
         if cid in covered_cids or str(c_meta["stage"]) == "E1"
     }
 
-    svc_quant_cache: dict[
-        tuple[int, str, str, int, int, int],
-        tuple[float, float, float, float, float],
-    ] = {}
+    svc_quant_cache: dict[tuple[Any, ...], tuple[float, float, float, float, float]] = {}
     ref_cutoff_s = float(uncertainty_policy.near_zero["reference_cutoff_s"])
     open_cell_count = 0
     tail_cell_count = 0
@@ -6130,19 +6247,11 @@ def verify_selection_adequacy_report(
                     c_adm = int(r.get("c_adm", 1))
                     q_adm = int(r.get("q_adm", 0))
                     m_cap = validate_output_token_count(r["output_max_tokens"], cap=True)
-                    q_key = (lin, tc, gm, c_adm, q_adm, m_cap)
-                    q_c = svc_quant_cache.get(q_key)
-                    if q_c is None:
-                        x_d = {"input_tokens": lin, "task_class": tc, "generation_mode": gm}
-                        z_d = {"c_adm": c_adm, "q_adm": q_adm}
-                        om_v, _ = online_service_moments(win_m, length_model, x_d, z_d, m_cap)
-                        q05_v = _online_mixture_quantile(win_m, length_model, x_d, z_d, m_cap, 0.05)
-                        q10_v = _online_mixture_quantile(win_m, length_model, x_d, z_d, m_cap, 0.10)
-                        q90_v = _online_mixture_quantile(win_m, length_model, x_d, z_d, m_cap, 0.90)
-                        q95_v = _online_mixture_quantile(win_m, length_model, x_d, z_d, m_cap, 0.95)
-                        q_c = (float(om_v), q05_v, q10_v, q90_v, q95_v)
-                        svc_quant_cache[q_key] = q_c
-                    om_v, q05_v, q10_v, q90_v, q95_v = q_c
+                    om_v, q05_v, q10_v, q90_v, q95_v = _online_coverage_quantiles(
+                        win_m, length_model, svc_quant_cache,
+                        {"input_tokens": lin, "task_class": tc, "generation_mode": gm},
+                        {"c_adm": c_adm, "q_adm": q_adm}, m_cap, c_meta["rho_target"],
+                    )
                     s_obs_l.append(s_v)
                     onl_m_l.append(om_v)
                     c80_l.append(1.0 if (q10_v - 1e-12 <= s_v <= q90_v + 1e-12) else 0.0)

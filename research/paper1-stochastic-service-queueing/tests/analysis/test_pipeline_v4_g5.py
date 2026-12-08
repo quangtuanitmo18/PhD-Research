@@ -163,17 +163,57 @@ def test_g5_refuses_a_contract_calibrated_on_another_fit(g5_world, key):
         _produce(g5_world, _contract(fit, calibration_provenance=prov), f"g5-prov-{key}")
 
 
-def test_g5_refuses_without_an_eligible_kernel_or_with_a_rho_winner(g5_world):
+def test_g5_refuses_without_an_eligible_kernel(g5_world):
     _tree, fit, _info, _root = g5_world
     dev_rows = object()
     no_kernel = dataclasses.replace(fit, selection_report=None)
     with pytest.raises(ValueError, match="no eligible kernel"):
         pv4.g5_selection_report_v4(no_kernel, dev_rows, [], [], q1_state_contract=_contract(fit))
-    rho_model = dataclasses.replace(fit.selection_report.winning_model, family="lognormal_rho")
-    rho_fit = dataclasses.replace(fit, selection_report=dataclasses.replace(
-        fit.selection_report, winning_model=rho_model, winning_family="lognormal_rho"))
-    with pytest.raises(ValueError, match="Plan D Task 3"):
-        pv4.g5_selection_report_v4(rho_fit, dev_rows, [], [], q1_state_contract=_contract(fit))
+
+
+# ---------------------------------------------------------------- a *_rho winner (Plan D Task 3)
+
+RHO_ONLY = ("lognormal_rho", "gamma_rho", "weibull_rho")
+
+
+@pytest.fixture(scope="module")
+def g5_rho_world(tmp_path_factory):
+    """Plan D Task 3; reviewer ruling 2026-12-08 (second) Q27: G5_RHO_WINNER_PENDING is gone and a
+    *_rho winner gets a full G5 report (rho_target and the stored record 1 §5b clamp at every
+    SELECTION prediction). The fixture's service law has a ln rho effect."""
+    root = tmp_path_factory.mktemp("g5rho")
+    tree = build_dev_tree(root / "tree")
+    _add_selection_schedules(tree)
+    mp = pytest.MonkeyPatch()
+    mp.setattr(pv4, "FAMILIES_V4", RHO_ONLY)
+    try:
+        fit = pv4.fit_dev_v4(tree.campaign, tree.assets, tree.config)
+    finally:
+        mp.undo()
+    info = pv4.write_dev_fit(fit, root / "fit")
+    return tree, fit, info, root
+
+
+def test_g5_full_report_for_a_rho_winner(g5_rho_world):
+    tree, fit, info, _root = g5_rho_world
+    winner = fit.selection_report.winning_model
+    assert sm.family_parts(winner.family)[1] and winner.rho_nom_clamp == (0.20, 0.92)
+    assert not hasattr(pv4, "G5_RHO_PENDING")
+    out = _produce(g5_rho_world, _contract(fit), "g5-rho")
+    data = Path(out["path"]).read_bytes()
+    rep = json.loads(data)
+    assert rep["pipeline_abstraction"] == "Q1-state"
+    assert rep["adequacy_decision"] in {"ADEQUATE_IN_DECLARED_REGION", "NOT_ADEQUATE", "INCONCLUSIVE"}
+    assert set(rep["cells"]) == {"OPEN-DEV:RHO040", "OPEN-DEV:RHO075", "OPEN-DEV:RHO092"}
+    assert all(c["in_declared_region"] for c in rep["cells"].values())
+    g5 = wp5_gates.g5_from_selection_report(Path(out["path"]), out["sha256"])
+    assert g5["outcome"] in {"PASS", "FAIL", "INCONCLUSIVE"}
+    st = pv4.g5_status(rep, report_sha256=out["sha256"])
+    assert st["outcome"] in {"PASS", "FAIL", "INCONCLUSIVE"}
+    kw = {"dev_fit_path": Path(info["path"]), "expected_dev_fit_sha256": info["sha256"],
+          "q1_state_contract": _contract(fit)}
+    assert pv4.verify_g5_selection_report_v4(
+        Path(out["path"]), out["sha256"], tree.campaign, tree.assets, tree.config, **kw)["sha256"] == out["sha256"]
 
 
 # ---------------------------------------------------------------- G5 status for the receipt, Table 3, captions

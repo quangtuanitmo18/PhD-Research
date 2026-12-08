@@ -723,10 +723,6 @@ def _canonical_bytes_of(body: Mapping[str, Any]) -> bytes:
 
 G5_REPORT_FILE: Final = "selection-adequacy-v4.json"
 G5_RECORD: Final = "record 2 of 2026-12-07 §1.2-§1.4; reviewer ruling 2026-12-08 Q7"
-G5_RHO_PENDING: Final = (
-    "G5_RHO_WINNER_PENDING: evaluate_selection_adequacy does not yet pass rho_target to a *_rho kernel "
-    "(Plan D Task 3, DR-2 R4.4); G5 for a *_rho winner is computed after that fix"
-)
 _G5_OUTCOME: Final = {"ADEQUATE_IN_DECLARED_REGION": "PASS", "NOT_ADEQUATE": "FAIL", "INCONCLUSIVE": "INCONCLUSIVE",
                       "DIAGNOSTIC_ONLY_NOT_PREDICTIVE": "NOT_EVALUATED"}
 _G5_STATUS_KEYS: Final = ("gate", "role", "blocks", "outcome", "adequacy_decision", "report_sha256",
@@ -738,7 +734,6 @@ _G5_NOT_A_FAILURE: Final = ("PASS", "NOT_TAIL_CELL")
 def _g5_kernel_and_contract(fit: DevFit, q1_state_contract: Mapping[str, Any]) -> tuple[Any, dict[str, Any]]:
     """D3 (Q7): the G5 inputs are the DEV fit's eligible kernel and a validated FROZEN_WP5 contract
     calibrated on this fit. A non-frozen ("candidate") contract is refused."""
-    from analysis.main.service_model import family_parts
     from analysis.preregistered.wp5_contract import validate_frozen_wp5_contract
 
     if fit.model_id != H3_MODEL_ID:
@@ -746,9 +741,9 @@ def _g5_kernel_and_contract(fit: DevFit, q1_state_contract: Mapping[str, Any]) -
     if fit.selection_report is None:
         raise ValueError("G5: the DEV fit has no eligible kernel (select_service_family_v4 step 3): no M3, "
                          "no FROZEN_WP5 contract, G5 not computed (record 2 of 2026-12-07 §1.1)")
+    # Plan D Task 3 (reviewer ruling 2026-12-08 (second) Q27): a *_rho winner is evaluated like any
+    # other; evaluate_selection_adequacy passes each cell's rho_target with the stored clamp.
     winner = fit.selection_report.winning_model
-    if family_parts(winner.family)[1]:
-        raise ValueError(G5_RHO_PENDING)
     if not isinstance(q1_state_contract, Mapping) or q1_state_contract.get("status") != "FROZEN_WP5":
         status = q1_state_contract.get("status") if isinstance(q1_state_contract, Mapping) else None
         raise ValueError(f"G5 is computed only on the frozen FROZEN_WP5 contract (reviewer ruling 2026-12-08 Q7: "
