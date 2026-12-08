@@ -20,6 +20,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -141,13 +142,18 @@ def m8_final_v4(
 FAMILIES_V4: Final = ("lognormal", "lognormal_rho", "gamma", "gamma_rho", "weibull", "weibull_rho")
 OPEN_DEV_SELECTION_SEEDS: Final = (47, 61, 79)
 OPEN_DEV_SELECTION_LOADS: Final = (0.40, 0.75, 0.92)
-# Seeds of a replacement run of a lost OPEN-DEV SELECTION run (R1 §6.1 a). Their analysis role
-# (reviewer ruling 2026-12-08 Q3) waits for a signed Category B note; until then they are refused.
+# Seeds of a replacement run of a lost OPEN-DEV SELECTION run (record 1 of 2026-12-07 §6.1 a). Signed
+# clarification note of 2026-12-08 line 1: the replacement takes the lost run's place in every SELECTION
+# analysis (family selection, mean preservation, G5, H3 labelled); rows of a PARTIAL run are never used.
 REPLACEMENT_SEEDS: Final = (127, 131, 137)
-REPLACEMENT_ROLE_PENDING: Final = (
-    "REPLACEMENT_RUN_ROLE_PENDING: a replacement run (seeds 127/131/137) takes the lost run's place "
-    "only under the Category B note that reviewer ruling 2026-12-08 Q3 requires; that note is not signed"
+REPLACEMENT_LOSS_REASON: Final = "CLIENT_TIMEOUT_CONFIRMED_STOP"
+REPLACEMENT_SELECTION_FILE: Final = "manifest/replacement-selection.json"
+REPLACEMENT_SELECTION_SCHEMA: Final = "paper1-v4-replacement-selection-v1"
+REPLACEMENT_UNLABELLED: Final = (
+    "REPLACEMENT_RUN_UNLABELLED: a replacement run (seeds 127/131/137) enters only in the place of the run it "
+    "replaces (replacement_of; signed note of 2026-12-08 line 1)"
 )
+_LOST_RUN_SLOT = re.compile(r"-OPEN-DEV-RHO(\d{3})(?:-[A-Z_]+)?-seed(\d+)$")
 _STAGES: Final = {"main7b": ("CL-MIX1", "OPEN-DEV"), "external3b": ("CL-MIX1-3B", "OPEN-DEV-3B")}
 S0_CELL: Final = "K01"
 E1_STAGE: Final = "E1"
@@ -165,6 +171,8 @@ class DevRows:
     s0_rows: tuple[Mapping[str, Any], ...]  # E1 FIXED_LENGTH TRAIN + CL-MIX1 K01 TRAIN
     selection_family: tuple[Mapping[str, Any], ...]  # OPEN-DEV SELECTION, seeds 47/61/79
     selection_other: tuple[Mapping[str, Any], ...]  # every other SELECTION row of the model
+    # replacement run id -> lost run id (signed note of 2026-12-08 line 1); empty without replacements
+    replacement_of: tuple[tuple[str, str], ...] = ()
 
 
 def _require_nonempty(rows: Sequence[Mapping[str, Any]], name: str, model_id: str) -> None:
@@ -173,7 +181,8 @@ def _require_nonempty(rows: Sequence[Mapping[str, Any]], name: str, model_id: st
 
 
 def dev_row_sets(
-    rows: Sequence[Mapping[str, Any]], *, model_id: str, require_selection: bool = True
+    rows: Sequence[Mapping[str, Any]], *, model_id: str, require_selection: bool = True,
+    replacement_of: Mapping[str, str] | None = None,
 ) -> DevRows:
     """Split DEV rows of one model into the sets of Plan D Task 1.
 
@@ -181,8 +190,11 @@ def dev_row_sets(
     A FINAL row raises ``FinalSplitLeakageError``. An empty ``train_kernel``, ``train_rho`` or
     ``s0_rows`` (and ``selection_family`` when ``require_selection``) raises ``ValueError`` naming the
     subset. With ``require_selection`` the OPEN-DEV SELECTION rows must be exactly 9 runs, one per
-    seed 47/61/79 and load 0.40/0.75/0.92; a run of a replacement seed (127/131/137) is refused
-    until its analysis role is signed (reviewer ruling 2026-12-08 Q3).
+    seed 47/61/79 and load 0.40/0.75/0.92. A run of a replacement seed (127/131/137) fills the place of
+    the run named in ``replacement_of`` (replacement run id -> lost run id): same load, one replacement per
+    lost run, and no row of the lost run present (signed note of 2026-12-08 line 1; record 1 §6.1 a). An
+    unlabelled replacement run is refused. A lost run without a replacement leaves 8 runs and is refused:
+    how the SELECTION analyses read a cell with fewer runs is not signed.
     """
     if model_id not in _STAGES:
         raise ValueError(f"dev_row_sets: unknown model_id {model_id!r}")
@@ -201,9 +213,12 @@ def dev_row_sets(
     other = [r for r in selection if r.get("stage") != open_dev]
     for name, subset in (("train_kernel", train_kernel), ("train_rho", train_rho), ("s0_rows", s0_rows)):
         _require_nonempty(subset, name, model_id)
+    labels = {str(k): str(v) for k, v in (replacement_of or {}).items()}
     if require_selection:
         _require_nonempty(family, "selection_family", model_id)
-        _check_selection_family(family)
+        _check_selection_family(family, labels)
+    elif labels:
+        raise ValueError("dev_row_sets: replacement_of applies to the OPEN-DEV SELECTION family only")
     for name, subset in (("train_kernel", train_kernel), ("s0_rows", s0_rows)):
         require_split(subset, "TRAIN", caller=f"dev_row_sets({name})")
     if family:
@@ -211,16 +226,57 @@ def dev_row_sets(
     return DevRows(
         model_id=model_id, train_kernel=tuple(train_kernel), train_rho=tuple(train_rho),
         train_length=tuple(train_kernel), s0_rows=tuple(s0_rows), selection_family=tuple(family),
-        selection_other=tuple(other),
+        selection_other=tuple(other), replacement_of=tuple(sorted(labels.items())),
     )
 
 
-def _check_selection_family(family: Sequence[Mapping[str, Any]]) -> None:
+def lost_run_slot(lost_run_id: str) -> tuple[int, float]:
+    """(seed, load) of a lost OPEN-DEV SELECTION run, read from its id (``...-OPEN-DEV-RHO075-...-seed61``)."""
+    match = _LOST_RUN_SLOT.search(str(lost_run_id))
+    seed, load = (int(match.group(2)), int(match.group(1)) / 100.0) if match else (None, None)
+    if seed not in OPEN_DEV_SELECTION_SEEDS or load not in OPEN_DEV_SELECTION_LOADS:
+        raise ValueError(f"REPLACEMENT_CELL_MISMATCH: {lost_run_id!r} is not an OPEN-DEV SELECTION run (seeds "
+                         f"{list(OPEN_DEV_SELECTION_SEEDS)}, loads {list(OPEN_DEV_SELECTION_LOADS)})")
+    return seed, load  # type: ignore[return-value]
+
+
+def _check_replacement_labels(family: Sequence[Mapping[str, Any]], labels: Mapping[str, str]) -> dict[str, int]:
+    """Replacement run id -> the seed of the slot it fills; refuses what note line 1 does not allow."""
+    present = {str(r["run_id"]) for r in family}
+    for run_id in labels:
+        if run_id not in present:
+            raise ValueError(f"dev_row_sets: replacement_of names {run_id}, which has no OPEN-DEV SELECTION row "
+                             "(not a replacement run of this family)")
+    lost = list(labels.values())
+    for lost_id in sorted(set(lost)):
+        if lost.count(lost_id) > 1:
+            raise ValueError(f"dev_row_sets: MAX_REPLACEMENTS_PER_LOST_RUN: {lost_id} has {lost.count(lost_id)} "
+                             "replacements (record 1 §6.1 a: at most one per lost run)")
+        if lost_id in present:
+            raise ValueError(f"dev_row_sets: LOST_RUN_ROWS_PRESENT: rows of {lost_id}, which a replacement "
+                             "replaces, are in the family; rows of a PARTIAL run are never used (note line 1)")
+    slots: dict[str, int] = {}
+    for run_id, lost_id in labels.items():
+        seed, load = lost_run_slot(lost_id)
+        rows = [r for r in family if str(r["run_id"]) == run_id]
+        if int(rows[0]["seed"]) not in REPLACEMENT_SEEDS:
+            raise ValueError(f"dev_row_sets: {run_id} (seed {rows[0]['seed']}) is not a replacement seed run")
+        if any(r.get("rho_target") is None or round(float(r["rho_target"]), 6) != round(load, 6) for r in rows):
+            raise ValueError(f"dev_row_sets: REPLACEMENT_CELL_MISMATCH: {run_id} is not at the load {load} of "
+                             f"{lost_id} (same cell, record 1 §6.1 a)")
+        slots[run_id] = seed
+    return slots
+
+
+def _check_selection_family(family: Sequence[Mapping[str, Any]], labels: Mapping[str, str] | None = None) -> None:
+    slots = _check_replacement_labels(family, labels or {})
     runs: dict[str, tuple[int, float]] = {}
     for row in family:
         seed, rho = int(row["seed"]), row.get("rho_target")
         if seed in REPLACEMENT_SEEDS:
-            raise ValueError(f"dev_row_sets: run {row['run_id']}: {REPLACEMENT_ROLE_PENDING}")
+            if str(row["run_id"]) not in slots:
+                raise ValueError(f"dev_row_sets: run {row['run_id']}: {REPLACEMENT_UNLABELLED}")
+            seed = slots[str(row["run_id"])]
         if seed not in OPEN_DEV_SELECTION_SEEDS or rho is None:
             raise ValueError(f"dev_row_sets: run {row['run_id']} (seed {seed}, rho {rho!r}) is not an OPEN-DEV SELECTION run")
         key = (seed, round(float(rho), 6))
@@ -295,7 +351,8 @@ def h3_dev_v4(
         return ev.h3_not_evaluated(ev.H3_NO_QUALIFIED_KERNEL)
     if not (isinstance(lambda_cap_rps, (int, float)) and lambda_cap_rps > 0 and lambda_cap_rps < float("inf")):
         raise ValueError(f"H3 needs a positive finite lambda_cap, got {lambda_cap_rps!r}")
-    _check_selection_family(dev.selection_family)
+    labels = dict(dev.replacement_of)
+    _check_selection_family(dev.selection_family, labels)
     model = selection_report.winning_model
     by_run: dict[str, list[Mapping[str, Any]]] = {}
     for row in dev.selection_family:
@@ -319,7 +376,11 @@ def h3_dev_v4(
                 "service_s": float(row["service_s"]), "c_adm": z["c_adm"], "q_adm": z["q_adm"],
             })
         rho_nom = float(rows[0]["rho_target"])
+        # signed note of 2026-12-08 line 1: a replacement fills the lost run's R_{s,l}, labelled
+        label = ({"replacement_of": labels[run_id], "replaces_seed": lost_run_slot(labels[run_id])[0]}
+                 if run_id in labels else {})
         runs[run_id] = {
+            **label,
             "seed": int(rows[0]["seed"]), "rho_nom": rho_nom,
             "series": ev.h3_run_series(requests, admissions, lambda_r_rps=rho_nom * float(lambda_cap_rps),
                                        run_id=run_id),
@@ -514,7 +575,79 @@ def _mu_hat_of_model(campaign_dir: Path, asset_root: Path, model_id: str) -> dic
     return dict(model)
 
 
-def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, model_id: str = "main7b") -> DevFit:
+def _read_replacement_selection(replacement_campaign_dir: Path) -> tuple[list[dict[str, Any]], str]:
+    """The entries of the replacement campaign's selection file and the file's SHA-256 (batch plan I3)."""
+    import hashlib
+
+    path = Path(replacement_campaign_dir) / REPLACEMENT_SELECTION_FILE
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"replacement: {path} is missing (the run-limits tool writes it)")
+    data = path.read_bytes()
+    body = json.loads(data)
+    entries = body.get("replacements") if isinstance(body, dict) else None
+    keys = {"lost_run_id", "lost_reason", "stage", "cell_id", "seed", "replacement_run_id"}
+    if (not isinstance(body, dict) or body.get("schema") != REPLACEMENT_SELECTION_SCHEMA or not isinstance(entries, list)
+            or any(not isinstance(e, dict) or set(e) != keys for e in entries)):
+        raise ValueError(f"replacement: {path} is not a {REPLACEMENT_SELECTION_SCHEMA} file")
+    return [dict(e) for e in entries], hashlib.sha256(data).hexdigest()
+
+
+def _check_replacement_entries(entries: Sequence[Mapping[str, Any]], dev_ledger_runs: Mapping[str, Any]) -> None:
+    """Record 1 §6.1 (a) on the selection: seeds 127, 131, 137 in order, one per lost run, same cell, and each
+    lost run is PARTIAL CLIENT_TIMEOUT_CONFIRMED_STOP in the DEV ledger."""
+    lost_seen: set[str] = set()
+    for k, entry in enumerate(entries):
+        lost = str(entry["lost_run_id"])
+        if k >= len(REPLACEMENT_SEEDS) or entry["seed"] != REPLACEMENT_SEEDS[k]:
+            raise ValueError(f"replacement: REPLACEMENT_SEED_ORDER: entry {k + 1} has seed {entry['seed']!r}; seeds "
+                             f"are taken in the order {list(REPLACEMENT_SEEDS)}")
+        if lost in lost_seen:
+            raise ValueError(f"replacement: MAX_REPLACEMENTS_PER_LOST_RUN: {lost} is named twice")
+        lost_seen.add(lost)
+        _seed, load = lost_run_slot(lost)
+        if entry["cell_id"] != f"RHO{round(load * 100):03d}" or f"-{entry['cell_id']}-" not in str(
+                entry["replacement_run_id"]) or not str(entry["replacement_run_id"]).endswith(f"-seed{entry['seed']}"):
+            raise ValueError(f"replacement: REPLACEMENT_CELL_MISMATCH: {entry['replacement_run_id']} for {lost}")
+        ledger_entry = dev_ledger_runs.get(lost)
+        status = ledger_entry.get("status") if isinstance(ledger_entry, Mapping) else None
+        reason = ledger_entry.get("reason") if isinstance(ledger_entry, Mapping) else None
+        if status != "PARTIAL" or reason != REPLACEMENT_LOSS_REASON or entry["lost_reason"] != REPLACEMENT_LOSS_REASON:
+            raise ValueError(f"replacement: REPLACEMENT_NOT_A_CLIENT_TIMEOUT_LOSS: {lost} is {status} ({reason}) in the "
+                             f"DEV ledger; only a run lost to a client timeout is replaced (record 1 §6.1 a)")
+
+
+def replacement_rows_v4(
+    campaign_dir: Path, replacement_campaign_dir: Path, replacement_campaign_config: Path, asset_root: Path,
+) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, str], dict[str, Any]]:
+    """(rows, admissions_by_run, replacement_of, provenance block) of the replacement campaign (batch plan I3).
+
+    SELECTION rows of the COMPLETE replacement runs only (``model_rows_v4``: a lost replacement's PARTIAL rows
+    are dropped by the loader and never used; record 1 §6.1 a accepts it). ``replacement_of`` maps each
+    replacement run with rows to the DEV run it replaces (signed note of 2026-12-08 line 1); the provenance
+    block binds the replacement ledger, the selection file and that mapping."""
+    from analysis.adapter.common import run_plans
+    from analysis.adapter.model_rows import model_rows_v4
+
+    entries, selection_sha = _read_replacement_selection(replacement_campaign_dir)
+    ledger = json.loads((Path(campaign_dir) / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
+    _check_replacement_entries(entries, ledger.get("runs", {}) if isinstance(ledger, dict) else {})
+    rows, report = model_rows_v4(Path(replacement_campaign_dir), Path(asset_root), splits=["SELECTION"],
+                                 plans=run_plans(Path(replacement_campaign_config)))
+    named = {str(e["replacement_run_id"]): str(e["lost_run_id"]) for e in entries}
+    present = {str(r["run_id"]) for r in rows}
+    if present - set(named):
+        raise ValueError(f"replacement: rows of runs the selection does not name: {sorted(present - set(named))}")
+    replacement_of = {rid: lost for rid, lost in sorted(named.items()) if rid in present}
+    block = {"ledger_sha256": report["ledger_sha256"], "asset_manifest_sha256": report["asset_manifest_sha256"],
+             "selection_sha256": selection_sha, "replacement_of": dict(replacement_of),
+             "not_present": sorted(set(named) - present)}
+    admissions = {k: v for k, v in report["admissions_by_run"].items() if k in present}
+    return rows, admissions, replacement_of, block
+
+
+def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, model_id: str = "main7b",
+               replacement_campaign_dir: Path | None = None,
+               replacement_campaign_config: Path | None = None) -> DevFit:
     """The DEV fit of main7b from a collected campaign v4 DEV tree (Plan D Task 4). TRAIN and
     SELECTION rows only (``model_rows_v4`` refuses FINAL; ``load_rows`` never opens ``sealed-final/``).
 
@@ -522,7 +655,9 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
     OPEN-DEV SELECTION runs (``*_rho`` on ``train_rho``); B0 (token_linear) on ``train_kernel``; S0 on
     ``s0_rows`` with the winner's base family; mu-hat(c) and lambda-hat_cap; the deadline grid and d0;
     H3 (``h3_dev_v4``); the R3.7 hazard side check (reported). 3B (no SELECTION) is fitted by Plan D
-    Task 6, not here.
+    Task 6, not here. With ``replacement_campaign_dir`` (and its config), the COMPLETE replacement runs of
+    ``nvidia-campaign-v4-dev-replacement`` take their lost runs' places in every SELECTION analysis (signed
+    note of 2026-12-08 line 1; ``replacement_rows_v4``); the provenance then carries ``replacement``.
     """
     import time
 
@@ -553,7 +688,16 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
     cfg = v4_contract()
     plans = run_plans(Path(campaign_config))
     rows, rows_report = model_rows_v4(campaign_dir, asset_root, splits=["TRAIN", "SELECTION"], plans=plans)
-    dev = dev_row_sets(rows, model_id=model_id, require_selection=True)
+    replacement_of: dict[str, str] = {}
+    replacement_block: dict[str, Any] | None = None
+    if (replacement_campaign_dir is None) != (replacement_campaign_config is None):
+        raise ValueError("fit_dev_v4: replacement_campaign_dir and replacement_campaign_config go together")
+    if replacement_campaign_dir is not None:
+        rep_rows, rep_adm, replacement_of, replacement_block = replacement_rows_v4(
+            campaign_dir, Path(replacement_campaign_dir), Path(replacement_campaign_config), asset_root)
+        rows = [*rows, *rep_rows]
+        rows_report = {**rows_report, "admissions_by_run": {**rows_report["admissions_by_run"], **rep_adm}}
+    dev = dev_row_sets(rows, model_id=model_id, require_selection=True, replacement_of=replacement_of)
     lap("rows")
     length_model = fit_length(list(dev.train_length), cfg)
     lap("length_model")
@@ -615,6 +759,8 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
         "fitted_model_sha256": None if report is None or s0_identity is None
         else compute_fitted_model_sha256(report, length_model, s0_fit),
     }
+    if replacement_block is not None:
+        provenance["replacement"] = replacement_block  # batch plan I3; absent without replacements
     return DevFit(
         model_id=model_id, length_model=length_model, selection_report=report,
         mean_preservation=_jsonable(mean_record), baseline=baseline, s0_identity=_jsonable(s0_identity),
@@ -828,6 +974,7 @@ def g5_selection_report_v4(
 def _g5_inputs_from_campaign(
     campaign_dir: Path, asset_root: Path, campaign_config: Path, *, dev_fit_path: Path,
     expected_dev_fit_sha256: str, q1_state_contract: Mapping[str, Any],
+    replacement_campaign_dir: Path | None = None, replacement_campaign_config: Path | None = None,
 ) -> tuple[DevFit, DevRows, list[dict[str, Any]], list[dict[str, Any]]]:
     from analysis.adapter.common import load_scenario_freeze, run_plans
     from analysis.adapter.model_rows import model_rows_v4
@@ -840,16 +987,36 @@ def _g5_inputs_from_campaign(
     for key in ("ledger_sha256", "asset_manifest_sha256"):
         if rows_report[key] != fit.provenance.get(key):
             raise ValueError(f"G5: the campaign's {key} is not the DEV fit's")
-    dev = dev_row_sets(rows, model_id=fit.model_id, require_selection=True)
+    # batch plan I3, signed note of 2026-12-08 line 1: G5 reads the replacement runs the DEV fit selected on
+    fit_block = fit.provenance.get("replacement")
+    if (replacement_campaign_dir is None) != (fit_block is None):
+        raise ValueError("G5: the DEV fit and this call disagree on the replacement campaign (give it exactly when "
+                         "the DEV fit read one)")
+    replacement_of: dict[str, str] = {}
+    if replacement_campaign_dir is not None:
+        if replacement_campaign_config is None:
+            raise ValueError("G5: replacement_campaign_dir needs replacement_campaign_config")
+        rep_rows, _adm, replacement_of, block = replacement_rows_v4(
+            campaign_dir, Path(replacement_campaign_dir), Path(replacement_campaign_config), asset_root)
+        if _jsonable(block) != fit_block:
+            raise ValueError("G5: the replacement campaign is not the one the DEV fit read")
+        rows = [*rows, *rep_rows]
+    dev = dev_row_sets(rows, model_id=fit.model_id, require_selection=True, replacement_of=replacement_of)
+    dev_ids = [r for r in fit.provenance["selection_run_ids"] if r not in replacement_of]
     records, bundles, _report = selection_bundles(
-        campaign_dir, asset_root, plans=plans, freeze=load_scenario_freeze(Path(campaign_dir)),
-        run_ids=fit.provenance["selection_run_ids"])
+        campaign_dir, asset_root, plans=plans, freeze=load_scenario_freeze(Path(campaign_dir)), run_ids=dev_ids)
+    if replacement_of:
+        rep_records, rep_bundles, _rep_report = selection_bundles(
+            Path(replacement_campaign_dir), asset_root, plans=run_plans(Path(replacement_campaign_config)),
+            freeze=load_scenario_freeze(Path(replacement_campaign_dir)), run_ids=sorted(replacement_of))
+        records, bundles = [*records, *rep_records], [*bundles, *rep_bundles]
     return fit, dev, records, bundles
 
 
 def g5_report_from_campaign_v4(
     campaign_dir: Path, asset_root: Path, campaign_config: Path, *, dev_fit_path: Path,
     expected_dev_fit_sha256: str, q1_state_contract: Mapping[str, Any], out_dir: Path,
+    replacement_campaign_dir: Path | None = None, replacement_campaign_config: Path | None = None,
 ) -> dict[str, str]:
     """Write ``selection-adequacy-v4.json`` (canonical bytes, once) for the DEV fit at ``dev_fit_path``
     on the frozen contract; return its path and SHA-256 (the input of ``wp5_gates.g5_from_selection_report``
@@ -863,7 +1030,8 @@ def g5_report_from_campaign_v4(
         raise FileExistsError(f"{out_dir} exists; the G5 report is written once")
     fit, dev, records, bundles = _g5_inputs_from_campaign(
         campaign_dir, asset_root, campaign_config, dev_fit_path=dev_fit_path,
-        expected_dev_fit_sha256=expected_dev_fit_sha256, q1_state_contract=q1_state_contract)
+        expected_dev_fit_sha256=expected_dev_fit_sha256, q1_state_contract=q1_state_contract,
+        replacement_campaign_dir=replacement_campaign_dir, replacement_campaign_config=replacement_campaign_config)
     report = g5_selection_report_v4(fit, dev, records, bundles, q1_state_contract=q1_state_contract)
     data = _canonical_json_bytes(report)
     out_dir.mkdir(parents=True)
@@ -876,6 +1044,7 @@ def g5_report_from_campaign_v4(
 def verify_g5_selection_report_v4(
     report_path: Path, expected_sha256: str, campaign_dir: Path, asset_root: Path, campaign_config: Path, *,
     dev_fit_path: Path, expected_dev_fit_sha256: str, q1_state_contract: Mapping[str, Any],
+    replacement_campaign_dir: Path | None = None, replacement_campaign_config: Path | None = None,
 ) -> dict[str, Any]:
     """Re-verify a G5 report of any decision: its bytes hash to ``expected_sha256`` and equal the
     canonical bytes of the report recomputed from the DEV fit and the re-read SELECTION runs
@@ -891,7 +1060,8 @@ def verify_g5_selection_report_v4(
         raise ValueError(f"{report_path}: SHA-256 {sha} is not the expected {expected_sha256}")
     fit, dev, records, bundles = _g5_inputs_from_campaign(
         campaign_dir, asset_root, campaign_config, dev_fit_path=dev_fit_path,
-        expected_dev_fit_sha256=expected_dev_fit_sha256, q1_state_contract=q1_state_contract)
+        expected_dev_fit_sha256=expected_dev_fit_sha256, q1_state_contract=q1_state_contract,
+        replacement_campaign_dir=replacement_campaign_dir, replacement_campaign_config=replacement_campaign_config)
     recomputed = _canonical_json_bytes(g5_selection_report_v4(fit, dev, records, bundles,
                                                               q1_state_contract=q1_state_contract))
     if recomputed != data:

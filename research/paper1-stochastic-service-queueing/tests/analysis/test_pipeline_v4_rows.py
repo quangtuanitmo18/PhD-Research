@@ -2,8 +2,8 @@
 
 Engine times and decision ids come from the run's admission trace (H3 amendment 2026-12-07 §2.3,
 §8 point 2: not the client clock); row sets follow DR-2 R4.4, reviewer ruling 2026-12-07 C.2 A1,
-record 2 of 2026-12-07 §2.2 (six kernels) and reviewer ruling 2026-12-08 Q3 (replacement runs
-refused until the Category B note is signed). Synthetic trees and rows only.
+record 2 of 2026-12-07 §2.2 (six kernels) and the signed note of 2026-12-08 line 1 (a replacement run
+enters only labelled with the run it replaces). Synthetic trees and rows only.
 """
 
 from __future__ import annotations
@@ -187,12 +187,14 @@ def test_dev_row_sets_refuses_final_and_wrong_selection_count():
         pv4.dev_row_sets(missing, model_id="main7b")
 
 
-def test_dev_row_sets_refuses_a_replacement_run_until_the_note_is_signed():
-    """Reviewer ruling 2026-12-08 Q3: a replacement run's role waits for the Category B note."""
+def test_dev_row_sets_refuses_an_unlabelled_replacement_run():
+    """Signed note of 2026-12-08 line 1 (reviewer ruling 2026-12-08 Q3): a replacement run takes the lost run's
+    place, so it enters only with the run it replaces (replacement_of); unlabelled it is refused. The labelled
+    case is in test_v4_replacement_runs.py (batch plan I3)."""
     rows = [r for r in synthetic_rows() if not (r["split"] == "SELECTION" and r["seed"] == 79
                                                 and r["rho_target"] == 0.75)]
     rows.append(_row("OPEN-DEV", "RHO075", "SELECTION", 127, rho=0.75))
-    with pytest.raises(ValueError, match="REPLACEMENT_RUN_ROLE_PENDING"):
+    with pytest.raises(ValueError, match="REPLACEMENT_RUN_UNLABELLED"):
         pv4.dev_row_sets(rows, model_id="main7b")
 
 

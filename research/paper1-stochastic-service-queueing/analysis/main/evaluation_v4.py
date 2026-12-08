@@ -306,9 +306,11 @@ H3_PERMUTATIONS: Final = 200  # §5: at least 200, fixed deterministic seed
 H3_PERMUTATION_SEED: Final = 20261207
 H3_K: Final = 16
 H3_STATISTIC: Final = "nominal-arrival-exposure-centred predicted-window admission count"
-H3_REPLACEMENT_PENDING: Final = (
-    "REPLACEMENT_RUN_ROLE_PENDING: the H3 role of a replacement run (seeds 127/131/137, reviewer ruling "
-    "2026-12-08 Q3) waits for a signed Category B note"
+# Signed clarification note of 2026-12-08 line 1 (record 1 of 2026-12-07 §6.1 a): a replacement run (seeds
+# 127/131/137) takes the lost run's place; its R replaces the lost run's R_{s,l}, and it is labelled as such.
+H3_REPLACEMENT_UNLABELLED: Final = (
+    "REPLACEMENT_RUN_UNLABELLED: a replacement run (seeds 127/131/137) enters H3 only in the place of the run it "
+    "replaces, given as replacement_of (lost run id) and replaces_seed (signed note of 2026-12-08 line 1)"
 )
 
 
@@ -468,7 +470,10 @@ def h3_admission_independence(
 
     ``runs`` maps each OPEN-DEV SELECTION run of main7b to ``{"seed", "rho_nom", "series"}``, where
     ``series`` is ``h3_run_series``. The nine runs must be exactly one per seed {47, 61, 79} and load
-    {0.40, 0.75, 0.92} (§2, §3). R_{s,l} is the run's Spearman(r, Delta A); R-bar_s the mean over the
+    {0.40, 0.75, 0.92} (§2, §3). A replacement run (seed 127/131/137) also carries ``replacement_of`` (the lost
+    run's id) and ``replaces_seed`` (its seed): its R is the lost run's R_{s,l}, and the result labels it under
+    ``replacements`` and in its ``per_run`` entry (signed note of 2026-12-08 line 1); without replacements the
+    result has neither key. R_{s,l} is the run's Spearman(r, Delta A); R-bar_s the mean over the
     three loads (§3 item 2); the 95 % t interval over the three R-bar_s has 2 degrees of freedom
     (§3 item 3). HOLDS: inside (-0.1, 0.1); REJECTED: entirely outside [-0.1, 0.1]; otherwise UNDECIDED
     (§3 item 4). The verdict carries the sign of the mean (§3 item 6) and the winning kernel's
@@ -476,10 +481,18 @@ def h3_admission_independence(
     the FINAL evaluation (§3 item 5).
     """
     cells: dict[tuple[int, float], str] = {}
+    replacements: dict[str, dict[str, Any]] = {}
     for run_id, run in sorted(runs.items()):
         seed, load = int(run["seed"]), round(float(run["rho_nom"]), 6)
         if seed in H3_REPLACEMENT_SEEDS:
-            raise ValueError(f"H3: run {run_id}: {H3_REPLACEMENT_PENDING}")
+            lost, slot = run.get("replacement_of"), run.get("replaces_seed")
+            if not isinstance(lost, str) or not lost or type(slot) is not int:
+                raise ValueError(f"H3: run {run_id}: {H3_REPLACEMENT_UNLABELLED}")
+            replacements[run_id] = {"replacement_of": lost, "replacement_seed": seed, "slot_seed": slot,
+                                    "load": f"{load:.2f}"}
+            seed = slot
+        elif "replacement_of" in run or "replaces_seed" in run:
+            raise ValueError(f"H3: run {run_id} (seed {seed}) is labelled as a replacement but has no replacement seed")
         if seed not in H3_SEEDS or load not in {round(x, 6) for x in H3_LOADS}:
             raise ValueError(f"H3: run {run_id} (seed {seed}, load {load}) is not an OPEN-DEV SELECTION run of H3")
         if (seed, load) in cells:
@@ -524,14 +537,15 @@ def h3_admission_independence(
         pooled[str(s)] = _spearman_or_none(rs, da)
     per_run = {
         run_id: {
-            "seed": s, "rho_nom": x, "R": float(v["R"]), "n_kept": v["n_kept"],
+            "seed": int(runs[run_id]["seed"]), "rho_nom": x, "R": float(v["R"]), "n_kept": v["n_kept"],
             "n_excluded_interior": v["n_excluded_interior"],
             **{key: v[key] for key in ("uncentred_spearman_r_a_pred", "spearman_r_s_hat", "slope_b",
                                        "slope_pct_per_admission", "realised_window", "admission_state_strata")},
+            **({"replacement_of": replacements[run_id]["replacement_of"]} if run_id in replacements else {}),
         }
-        for (s, x), run_id in sorted(cells.items()) for v in (series[run_id],)
+        for (_s, x), run_id in sorted(cells.items()) for v in (series[run_id],)
     }
-    return {
+    result: dict[str, Any] = {
         "hypothesis": "H3",
         "split": "SELECTION",
         "statistic": H3_STATISTIC,
@@ -561,6 +575,10 @@ def h3_admission_independence(
         },
         "used_to_change_final": False,
     }
+    if replacements:
+        # signed note of 2026-12-08 line 1: the replacement is labelled as such
+        result["replacements"] = replacements
+    return result
 
 
 def sign_flip_p_value(differences: Sequence[float]) -> float:

@@ -309,10 +309,11 @@ def test_h3_by_hand_three_seeds_two_degrees_of_freedom() -> None:
     one_load_missing = {k: v for k, v in _h3_runs({47: 0.0, 61: 0.1, 79: -0.1}).items() if k != "s61-rho0.75"}
     with pytest.raises(ValueError, match="missing"):
         ev.h3_admission_independence(one_load_missing, kernel_family="lognormal", kernel_dispersion=0.077)
-    # reviewer ruling 2026-12-08 Q3: a replacement run waits for the Category B note
+    # signed note of 2026-12-08 line 1: a replacement run enters only labelled with the run it replaces
+    # (the labelled case: test_v4_replacement_runs.py, batch plan I3)
     replaced = {**one_load_missing, "s127-rho0.75": {"seed": 127, "rho_nom": 0.75,
                                                      "series": _h3_series(_pairs_with_rho(0.1))}}
-    with pytest.raises(ValueError, match="REPLACEMENT_RUN_ROLE_PENDING"):
+    with pytest.raises(ValueError, match="REPLACEMENT_RUN_UNLABELLED"):
         ev.h3_admission_independence(replaced, kernel_family="lognormal", kernel_dispersion=0.077)
     assert ev.h3_not_evaluated(ev.H3_NO_QUALIFIED_KERNEL) == {
         "hypothesis": "H3", "split": "SELECTION", "status": "NOT_EVALUATED", "reason": "NO_QUALIFIED_KERNEL",
