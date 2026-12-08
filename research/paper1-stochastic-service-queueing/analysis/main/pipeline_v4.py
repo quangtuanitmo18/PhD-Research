@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Final
 
 from analysis.main.length_model import FinalSplitLeakageError, require_split
@@ -320,15 +321,367 @@ def h3_dev_v4(
     return result
 
 
+# ------------------------------------------------------------------------------------------------
+# Plan D Task 4: fit_dev_v4 and DevFit (no FINAL input). Record 2 of 2026-12-07 §2.2 (six kernels),
+# §3 (mean-preservation gate as the code computes it; train_rho per DR-2 R4.4 point 1); record 1 of
+# 2026-12-07 §5e and §12 item 2 (mu-hat pools every OPEN-DEV TRAIN cell of the model, 0.20
+# included); H3 amendment 2026-12-07 (DevFit.h3); reviewer ruling 2026-12-05 B point 7 and C
+# (non-rho kernels and the hazard on CL-MIX1 + OPEN-DEV NATURAL_EOS TRAIN, without E1); reviewer
+# ruling 2026-12-08.
+
+DEV_FIT_SCHEMA: Final = "paper1-dev-fit-v4"
+DEV_FIT_FILE: Final = "dev-fit.json"
+DEV_FIT_EVIDENCE_KIND: Final = "CAMPAIGN_V4_DEV"
+B0_FAMILY: Final = "token_linear"  # B0, never a candidate (b4 record §8 point 1)
+MU_HAT_K: Final = 16
+S0_NOT_FITTED_NO_KERNEL: Final = (
+    "NOT_FITTED: no qualified kernel, so no winning base family for S0 (fit_s0 takes the winner's "
+    "base family); Plan D Task 4 states no other family"
+)
+
+
+@dataclass(frozen=True)
+class DevFit:
+    """The DEV fit of one model (Plan D Task 4). Every mapping is JSON-normalised, so that
+    ``load_dev_fit(write_dev_fit(fit)) == fit``. ``s0_identity`` is the ``s0_identity_payload`` of the
+    S0 fit (the form the freeze stores; ``None`` when S0 was not fitted, see ``s0_status``)."""
+
+    model_id: str
+    length_model: Any
+    selection_report: Any | None
+    mean_preservation: dict[str, Any]
+    baseline: Any
+    s0_identity: dict[str, Any] | None
+    s0_status: str
+    mu_hat: dict[str, Any]
+    lambda_cap_rps: float | None
+    deadlines_s: tuple[float, ...]
+    deadline_source: dict[str, Any]
+    d0_s: float
+    h3: dict[str, Any]
+    hazard_side_check: dict[str, Any]
+    provenance: dict[str, Any]
+    b4_fallback_rows_by_family: dict[str, int]
+    timing_s: dict[str, float]
+
+
+def _jsonable(value: Any) -> Any:
+    from analysis.main.service_model import _canonical_json_bytes
+
+    return json.loads(_canonical_json_bytes({"v": value}))["v"]
+
+
+def b4_fallback_rows(diag: Mapping[str, Any]) -> int:
+    """Rows of one family's SELECTION scoring that fell back from b4 to the current routine (b4
+    record §8 point 4). The only reader of the per-routine counts: ``crps_routine_counts`` under the
+    key ``probability_scores.CRPS_ROUTINE_FALLBACK``, cross-checked with ``crps_fallback_rows``.
+    (Plan D sketched a ``routine_counts`` dict keyed ``"B4"``; the b4 code writes these keys.)"""
+    from analysis.main.probability_scores import CRPS_ROUTINE_FALLBACK
+
+    counts = diag.get("crps_routine_counts")
+    if not isinstance(counts, Mapping) or CRPS_ROUTINE_FALLBACK not in counts:
+        raise ValueError("b4 fallback count: the diagnostics carry no b4 routine counts (not a b4 scoring)")
+    rows = counts[CRPS_ROUTINE_FALLBACK]
+    if type(rows) is not int or rows < 0 or diag.get("crps_fallback_rows", rows) != rows:
+        raise ValueError(f"b4 fallback count: inconsistent fallback rows {rows!r} / {diag.get('crps_fallback_rows')!r}")
+    return rows
+
+
+def deadline_source_v4(freeze: Any, model_id: str) -> dict[str, Any]:
+    """The v4 ``deadline_source``: the adapter's (model, grid in ms, scenario-freeze SHA-256) plus the
+    model's labelled DEADLINE-CAL quantiles (DR-5 R5.6), which ``primary_deadline_s`` requires."""
+    from analysis.adapter.common import deadline_source
+
+    labelled = (getattr(freeze, "deadline_quantiles_ms", None) or {}).get(model_id)
+    if not labelled:
+        raise ValueError(f"the scenario freeze has no labelled deadline quantiles for {model_id} (DR-5 R5.6)")
+    return {**deadline_source(freeze, model_id), "deadline_quantiles_ms": {k: float(v) for k, v in labelled.items()}}
+
+
+def _mu_hat_of_model(campaign_dir: Path, asset_root: Path, model_id: str) -> dict[str, Any]:
+    """mu-hat(c) of the model from its CL-MIX1 + OPEN-DEV TRAIN runs at every load (DR-2 R2.5 as
+    amended by record 1 of 2026-12-07 §5e / §12 item 2), through ``diagnostics_v4.mu_hat_section``."""
+    from analysis.preregistered.campaign_rows import load_rows
+    from analysis.preregistered.diagnostics_v4 import mu_hat_section
+    from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
+
+    loaded = load_rows(campaign_dir, asset_root, splits=["TRAIN"])
+    raws = read_raw_fields(campaign_dir, loaded)
+    runs = {run_id: {"split": "TRAIN", "stage": meta.get("stage"), "cell_id": meta.get("cell_id"),
+                     "model_id": meta.get("model_id")}
+            for run_id, meta in loaded.run_meta.items() if run_id in raws}
+    section = mu_hat_section(campaign_dir, runs, raws, k=MU_HAT_K)
+    model = (section.get("models") or {}).get(model_id)
+    if model is None:
+        return {"status": "NOT_COMPUTED", "reason": section.get("reason"), "lambda_cap_hat_rps": None}
+    return dict(model)
+
+
+def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, model_id: str = "main7b") -> DevFit:
+    """The DEV fit of main7b from a collected campaign v4 DEV tree (Plan D Task 4). TRAIN and
+    SELECTION rows only (``model_rows_v4`` refuses FINAL; ``load_rows`` never opens ``sealed-final/``).
+
+    Fits: the length hazard on ``train_length``; the six kernels of ``FAMILIES_V4`` selected on the 9
+    OPEN-DEV SELECTION runs (``*_rho`` on ``train_rho``); B0 (token_linear) on ``train_kernel``; S0 on
+    ``s0_rows`` with the winner's base family; mu-hat(c) and lambda-hat_cap; the deadline grid and d0;
+    H3 (``h3_dev_v4``); the R3.7 hazard side check (reported). 3B (no SELECTION) is fitted by Plan D
+    Task 6, not here.
+    """
+    import time
+
+    from analysis.adapter.common import frozen_deadlines_s, load_scenario_freeze, run_plans
+    from analysis.adapter.model_rows import model_rows_v4, split_sha256
+    from analysis.main import service_model as sm
+    from analysis.main.evaluate import compute_fitted_model_sha256
+    from analysis.main.length_model import (
+        fit_length,
+        fit_length_augmented,
+        score_hazard_on_selection,
+        v4_contract,
+    )
+
+    if model_id != H3_MODEL_ID:
+        raise ValueError(f"fit_dev_v4 fits {H3_MODEL_ID}; {model_id!r} has no SELECTION (DR-4) and is fitted by "
+                         "fit_3b_v4 (Plan D Task 6)")
+    campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
+    timing: dict[str, float] = {}
+    clock = time.perf_counter()
+
+    def lap(name: str) -> None:
+        nonlocal clock
+        now = time.perf_counter()
+        timing[name] = now - clock
+        clock = now
+
+    cfg = v4_contract()
+    plans = run_plans(Path(campaign_config))
+    rows, rows_report = model_rows_v4(campaign_dir, asset_root, splits=["TRAIN", "SELECTION"], plans=plans)
+    dev = dev_row_sets(rows, model_id=model_id, require_selection=True)
+    lap("rows")
+    length_model = fit_length(list(dev.train_length), cfg)
+    lap("length_model")
+    # R3.7 side check (reported, never used for the freeze): fitted on the hazard's TRAIN rows and
+    # scored on the SELECTION rows of the same stages and mode (CL-MIX1 + OPEN-DEV NATURAL_EOS).
+    closed, open_dev = _STAGES[model_id]
+    side_sel = [r for r in (*dev.selection_family, *dev.selection_other)
+                if r.get("stage") in (closed, open_dev) and r.get("generation_mode") == "NATURAL_EOS"]
+    augmented = fit_length_augmented(list(dev.train_length), cfg)
+    hazard_side_check = score_hazard_on_selection(length_model, augmented, side_sel)
+    lap("hazard_side_check")
+    report, mean_record = sm.select_service_family_v4(
+        list(dev.train_kernel), list(dev.selection_family), families=FAMILIES_V4, contract=cfg,
+        length_model=length_model, train_rho=list(dev.train_rho),
+    )
+    lap("selection")
+    baseline = sm.fit_service(list(dev.train_kernel), B0_FAMILY, cfg)
+    lap("baseline")
+    if report is None:
+        s0_identity, s0_status = None, S0_NOT_FITTED_NO_KERNEL
+    else:
+        s0_fit = sm.fit_s0(list(dev.s0_rows), winning_family=report.winning_family, contract=cfg,
+                           length_model=length_model)
+        s0_identity, s0_status = sm.s0_identity_payload(s0_fit), s0_fit.status
+    lap("s0")
+    mu_hat = _mu_hat_of_model(campaign_dir, asset_root, model_id)
+    lambda_cap = mu_hat.get("lambda_cap_hat_rps")
+    lap("mu_hat")
+    freeze = load_scenario_freeze(campaign_dir)
+    deadlines = frozen_deadlines_s(freeze, model_id)
+    source = deadline_source_v4(freeze, model_id)
+    d0 = sm.primary_deadline_s({"deadlines_s": list(deadlines), "deadline_source": source})
+    lap("deadlines")
+    if report is None:
+        h3 = h3_dev_v4(dev, rows_report["admissions_by_run"], selection_report=None, lambda_cap_rps=0.0)
+    elif lambda_cap is None:
+        # no signed NOT_EVALUATED reason covers a missing capacity report: refused, not labelled
+        raise ValueError(f"H3 needs lambda-hat_cap of {model_id}: {mu_hat.get('lambda_cap_problem') or mu_hat.get('reason')}")
+    else:
+        h3 = h3_dev_v4(dev, rows_report["admissions_by_run"], selection_report=report,
+                       lambda_cap_rps=float(lambda_cap))
+    lap("h3")
+    fallback = ({} if report is None else
+                {fam: b4_fallback_rows(diag) for fam, diag in sorted(report.numerical_diagnostics_by_family.items())})
+    provenance = {
+        "train_split_sha256": split_sha256(dev.train_kernel),
+        "train_rho_split_sha256": split_sha256(dev.train_rho),
+        "s0_split_sha256": split_sha256(dev.s0_rows),
+        "selection_split_sha256": split_sha256(dev.selection_family),
+        "train_run_ids": sorted({str(r["run_id"]) for r in dev.train_kernel}),
+        "train_rho_run_ids": sorted({str(r["run_id"]) for r in dev.train_rho}),
+        "selection_run_ids": sorted({str(r["run_id"]) for r in dev.selection_family}),
+        "evidence_kind": DEV_FIT_EVIDENCE_KIND,
+        "ledger_sha256": rows_report["ledger_sha256"],
+        "asset_manifest_sha256": rows_report["asset_manifest_sha256"],
+        "fitted_model_sha256": None if report is None or s0_identity is None
+        else compute_fitted_model_sha256(report, length_model, s0_fit),
+    }
+    return DevFit(
+        model_id=model_id, length_model=length_model, selection_report=report,
+        mean_preservation=_jsonable(mean_record), baseline=baseline, s0_identity=_jsonable(s0_identity),
+        s0_status=s0_status, mu_hat=_jsonable(mu_hat),
+        lambda_cap_rps=None if lambda_cap is None else float(lambda_cap),
+        deadlines_s=tuple(float(d) for d in deadlines), deadline_source=_jsonable(source), d0_s=float(d0),
+        h3=_jsonable(h3), hazard_side_check=_jsonable(hazard_side_check), provenance=_jsonable(provenance),
+        b4_fallback_rows_by_family=fallback, timing_s=_jsonable(timing),
+    )
+
+
+def _dev_fit_payload(fit: DevFit) -> dict[str, Any]:
+    from analysis.main import service_model as sm
+
+    return {
+        "schema_version": DEV_FIT_SCHEMA,
+        "model_id": fit.model_id,
+        "length_model": sm._length_model_to_payload(fit.length_model),
+        "selection_report": None if fit.selection_report is None else sm._selection_report_to_payload(fit.selection_report),
+        "mean_preservation": fit.mean_preservation,
+        "baseline": sm._service_model_to_payload(fit.baseline, "baseline"),
+        "s0_identity": fit.s0_identity,
+        "s0_status": fit.s0_status,
+        "mu_hat": fit.mu_hat,
+        "lambda_cap_rps": fit.lambda_cap_rps,
+        "deadlines_s": list(fit.deadlines_s),
+        "deadline_source": fit.deadline_source,
+        "d0_s": fit.d0_s,
+        "h3": fit.h3,
+        "hazard_side_check": fit.hazard_side_check,
+        "provenance": fit.provenance,
+        "b4_fallback_rows_by_family": fit.b4_fallback_rows_by_family,
+        "timing_s": fit.timing_s,
+    }
+
+
+def write_dev_fit(fit: DevFit, out_dir: Path) -> dict[str, str]:
+    """Write ``dev-fit.json`` (canonical bytes) into a new directory; never overwrites."""
+    import hashlib
+
+    from analysis.main.service_model import _canonical_json_bytes
+
+    out_dir = Path(out_dir)
+    if out_dir.exists() or out_dir.is_symlink():
+        raise FileExistsError(f"{out_dir} exists; the DEV fit is written once")
+    data = _canonical_json_bytes(_dev_fit_payload(fit))
+    out_dir.mkdir(parents=True)
+    path = out_dir / DEV_FIT_FILE
+    with path.open("xb") as handle:
+        handle.write(data)
+    return {"path": str(path), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def load_dev_fit(path: Path, *, expected_sha256: str) -> DevFit:
+    """Read ``dev-fit.json`` whose bytes hash to ``expected_sha256`` (``ManifestIntegrityError``
+    otherwise) and rebuild the ``DevFit``."""
+    import hashlib
+
+    from analysis.main import service_model as sm
+
+    data = Path(path).read_bytes()
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != expected_sha256:
+        raise sm.ManifestIntegrityError(f"{path}: SHA-256 {actual} is not the expected {expected_sha256}")
+    body = sm._strict_json_loads(data.decode("utf-8"), context=str(path))
+    if body.get("schema_version") != DEV_FIT_SCHEMA:
+        raise sm.ManifestIntegrityError(f"{path}: schema_version {body.get('schema_version')!r} is not {DEV_FIT_SCHEMA}")
+    if _canonical_bytes_of(body) != data:
+        raise sm.ManifestIntegrityError(f"{path}: not the canonical bytes of its payload")
+    sel = body["selection_report"]
+    return DevFit(
+        model_id=str(body["model_id"]),
+        length_model=sm._length_model_from_payload(body["length_model"]),
+        selection_report=None if sel is None else sm._selection_report_from_payload(sel),
+        mean_preservation=body["mean_preservation"],
+        baseline=sm._service_model_from_payload(body["baseline"], "baseline"),
+        s0_identity=body["s0_identity"],
+        s0_status=str(body["s0_status"]),
+        mu_hat=body["mu_hat"],
+        lambda_cap_rps=body["lambda_cap_rps"],
+        deadlines_s=tuple(float(d) for d in body["deadlines_s"]),
+        deadline_source=body["deadline_source"],
+        d0_s=float(body["d0_s"]),
+        h3=body["h3"],
+        hazard_side_check=body["hazard_side_check"],
+        provenance=body["provenance"],
+        b4_fallback_rows_by_family={str(k): int(v) for k, v in body["b4_fallback_rows_by_family"].items()},
+        timing_s=body["timing_s"],
+    )
+
+
+def _canonical_bytes_of(body: Mapping[str, Any]) -> bytes:
+    from analysis.main.service_model import _canonical_json_bytes
+
+    return _canonical_json_bytes(body)
+
+
+# ------------------------------------------------------------------------------------------------
+# DR-2 R4.6 3B kernel refit with the family frozen on 7B (Plan D Task 6 additions A5, A6, reviewer
+# ruling 2026-12-07 C.2; index ruling 2026-12-05 §4.2 D: the Duan factor is re-estimated on 3B TRAIN
+# when the 7B winner needed smearing). The step fit_3b_v4 (Plan D Task 6) calls; the 3B v4_block and
+# receipt (Tasks 5-6) record what it returns.
+
+EXTERNAL_MODEL_ID: Final = "external3b"
+
+
+def refit_3b_kernel(dev: DevRows, *, family: str, smeared: bool) -> tuple[Any, dict[str, Any]]:
+    """theta re-estimated on 3B TRAIN with the 7B family: a ``*_rho`` family on OPEN-DEV-3B TRAIN
+    only (``dev.train_rho``), any other on ``dev.train_kernel``. A ``*_rho`` row without a positive
+    finite ``rho_target`` is refused. With fewer than 2 distinct loads gamma_rho is recorded as not
+    identified (A6). No 3B row is scored (no 3B SELECTION)."""
+    from analysis.main import service_model as sm
+    from analysis.main.length_model import v4_contract
+
+    if dev.model_id != EXTERNAL_MODEL_ID:
+        raise ValueError(f"refit_3b_kernel refits {EXTERNAL_MODEL_ID}, not {dev.model_id!r}")
+    if family not in FAMILIES_V4:
+        raise ValueError(f"refit_3b_kernel: {family!r} is not one of FAMILIES_V4")
+    closed, open_dev = _STAGES[EXTERNAL_MODEL_ID]
+    uses_rho = sm.family_parts(family)[1]
+    rows = list(dev.train_rho if uses_rho else dev.train_kernel)
+    if uses_rho:
+        if {r.get("stage") for r in rows} != {open_dev}:
+            raise ValueError(f"refit_3b_kernel: a *_rho kernel is refitted on {open_dev} TRAIN rows only")
+        for row in rows:
+            rho = row.get("rho_target")
+            if isinstance(rho, bool) or not isinstance(rho, (int, float)) or not (0.0 < float(rho) < float("inf")):
+                raise ValueError(f"refit_3b_kernel: {row.get('request_id')}: a *_rho refit row needs a positive "
+                                 f"finite rho_target, got {rho!r} (Plan D Task 6 A5)")
+    model = sm.fit_service(rows, family, v4_contract())
+    scale = None
+    if smeared:
+        scale = sm.duan_mean_scale(model, rows)
+        model = sm.apply_mean_scale(model, scale)
+    record: dict[str, Any] = {
+        "family": family,
+        "fit_rows": f"{open_dev} TRAIN" if uses_rho else f"{closed} + {open_dev} NATURAL_EOS TRAIN",
+        "run_ids": sorted({str(r["run_id"]) for r in rows}),
+        "n_rows": len(rows),
+        "mean_scale": scale,
+        "mean_preservation": "NOT_CHECKED: no 3B SELECTION (DR-4)",
+    }
+    if uses_rho:
+        loads = sorted({round(float(r["rho_target"]), 6) for r in rows})
+        n_base = len(sm.build_default_feature_policy(model.contract, model.contract)["ordered_service_base_features"])
+        record.update(loads=loads, gamma_rho_identified=len(loads) >= 2, gamma_rho=float(model.weights_natural[n_base]))
+    return model, record
+
+
 __all__ = [
+    "B0_FAMILY",
+    "DEV_FIT_SCHEMA",
     "FAMILIES_V4",
     "H3_MODEL_ID",
     "M8_FINAL_SCHEMA",
     "OPEN_DEV_SELECTION_LOADS",
     "OPEN_DEV_SELECTION_SEEDS",
+    "DevFit",
     "DevRows",
+    "b4_fallback_rows",
+    "deadline_source_v4",
     "dev_row_sets",
+    "fit_dev_v4",
     "h3_dev_v4",
+    "load_dev_fit",
     "m8_final_v4",
+    "refit_3b_kernel",
     "s7_block_v4",
+    "write_dev_fit",
 ]

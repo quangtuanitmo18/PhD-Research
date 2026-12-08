@@ -1,4 +1,4 @@
-"""Plan D Task 4, H3 part (``DevFit.h3``), and the H3 §5 diagnostics of Plan D Task 12.
+"""Plan D Task 4 (``fit_dev_v4``, ``DevFit``, H3 part ``DevFit.h3``) and the H3 §5 diagnostics of Plan D Task 12.
 
 Signed H3 amendment 2026-12-07: §2 (predicted window, joint admissions, interior filter, centring,
 NO_QUALIFIED_KERNEL), §3 (R-bar over loads, t interval with 2 df), §5 (diagnostics), §6 (the
@@ -8,8 +8,10 @@ rows only; no FINAL data.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import random
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +20,8 @@ import analysis.main.service_model as sm
 from analysis.main import evaluation_v4 as ev
 from analysis.main import pipeline_v4 as pv4
 from analysis.main.length_model import v4_contract
+from analysis.preregistered import campaign_rows
+from tests.analysis.v4_dev_tree_fixture import GRID_MS, LAMBDA_CAP, QUANTILES_MS, build_dev_tree
 
 S = 1_000_000_000  # ns per second
 
@@ -193,3 +197,130 @@ def test_dev_fit_h3_no_qualified_kernel_and_refusals():
     other = pv4.DevRows(**{**dev.__dict__, "model_id": "external3b"})
     with pytest.raises(ValueError, match="main7b only"):
         pv4.h3_dev_v4(other, adm, selection_report=_report(model), lambda_cap_rps=LAM_CAP)
+
+
+# ---------------------------------------------------------------- Plan D Task 4: fit_dev_v4 / DevFit
+# Record 2 of 2026-12-07 §2.2 (six kernels), §3.2 (train_rho); record 1 of 2026-12-07 §5e / §12 item 2
+# (mu-hat pools every OPEN-DEV TRAIN cell, 0.20 included); reviewer ruling 2026-12-05 C (non-rho
+# kernels and the hazard on CL-MIX1 + OPEN-DEV NATURAL_EOS TRAIN, no E1); b4 record §8 points 1, 2, 4.
+# The tree is tests/analysis/v4_dev_tree_fixture.py (a fixture, not the Plan D Task 14 writer).
+
+
+@pytest.fixture(scope="module")
+def dev_tree(tmp_path_factory):
+    return build_dev_tree(tmp_path_factory.mktemp("dev7b"))
+
+
+@pytest.fixture(scope="module")
+def dev_fit(dev_tree):
+    return pv4.fit_dev_v4(dev_tree.campaign, dev_tree.assets, dev_tree.config)
+
+
+def _sel_runs(tree):
+    return sorted(r for r in tree.run_ids if "OPEN-DEV" in r and any(f"seed{s}" in r for s in (47, 61, 79)))
+
+
+def test_fit_dev_scores_the_six_kernels_on_open_dev_selection(dev_tree, dev_fit):
+    fit = dev_fit
+    mp = fit.mean_preservation
+    assert mp["candidate_order"] == list(pv4.FAMILIES_V4)
+    assert set(mp["kernel_status"]) == set(pv4.FAMILIES_V4) and mp["candidate_failures"] == {}
+    rep = fit.selection_report
+    assert rep is not None and rep.scoring_mode == "ONLINE"
+    assert set(rep.candidate_order) <= set(pv4.FAMILIES_V4)
+    assert "token_linear" not in rep.mean_crps_by_family  # B0 is never a candidate
+    sel_runs = _sel_runs(dev_tree)
+    assert len(sel_runs) == 9
+    for per_run in rep.per_run_crps_by_family.values():
+        assert sorted(per_run) == sel_runs  # OPEN-DEV SELECTION only (b4 §8 point 2)
+    assert fit.provenance["selection_run_ids"] == sel_runs
+    assert fit.baseline.family == "token_linear"
+    assert fit.deadlines_s == tuple(g / 1000.0 for g in GRID_MS)
+    assert fit.d0_s == QUANTILES_MS["q0.90"] / 1000.0
+    assert fit.deadline_source["deadline_quantiles_ms"] == QUANTILES_MS
+    assert fit.b4_fallback_rows_by_family == {f: 0 for f in rep.candidate_order}
+    assert fit.s0_status == "FROZEN_S0" and fit.s0_identity["base_family"] == sm.base_family_of(rep.winning_family)
+    assert set(fit.timing_s) >= {"rows", "length_model", "selection", "baseline", "s0", "mu_hat", "h3"}
+
+
+def test_fit_dev_row_sets_follow_r4_4_and_record_1(dev_tree, dev_fit):
+    fit = dev_fit
+    prov = fit.provenance
+    # *_rho rows: every OPEN-DEV TRAIN cell, 0.20 included (record 2 §3.2, record 1 §5)
+    assert all("OPEN-DEV" in r for r in prov["train_rho_run_ids"])
+    assert any("RHO020" in r for r in prov["train_rho_run_ids"]) and len(prov["train_rho_run_ids"]) == 8
+    # non-rho kernels and the hazard: CL-MIX1 + OPEN-DEV NATURAL_EOS TRAIN, never E1
+    assert not any("-E1-" in r for r in prov["train_run_ids"])
+    assert any("CL-MIX1" in r for r in prov["train_run_ids"])
+    # mu-hat pools every CL-MIX1 and OPEN-DEV TRAIN run, 0.20 included (record 1 §5e / §12 item 2)
+    mu_runs = fit.mu_hat["runs"]
+    assert sorted(mu_runs) == sorted(prov["train_run_ids"])
+    assert fit.lambda_cap_rps == LAMBDA_CAP == fit.mu_hat["lambda_cap_hat_rps"]
+    if fit.selection_report.winning_family.endswith("_rho"):
+        assert fit.selection_report.winning_model.rho_nom_clamp == sm.RHO_NOM_CLAMP_BY_MODEL["main7b"]
+    # H3 on the 9 OPEN-DEV SELECTION runs with the winning kernel (H3 amendment §2-§3)
+    assert fit.h3["winning_family"] == fit.selection_report.winning_family
+    assert sorted(fit.h3["diagnostics"]["per_run"]) == _sel_runs(dev_tree)
+    assert fit.hazard_side_check["used_for_freeze"] is False
+    assert sorted(fit.hazard_side_check["n_rows_by_run"]) == _sel_runs(dev_tree)
+
+
+def test_fit_dev_never_opens_sealed_final(tmp_path, monkeypatch):
+    tree = build_dev_tree(tmp_path / "t", sealed_final=True)
+    assert any((tree.campaign / "sealed-final").iterdir())
+    opened: list[str] = []
+    real_json, real_bytes, real_text = campaign_rows._read_json, Path.read_bytes, Path.read_text
+    monkeypatch.setattr(campaign_rows, "_read_json", lambda p: (opened.append(str(p)), real_json(p))[1])
+    monkeypatch.setattr(Path, "read_bytes", lambda self: (opened.append(str(self)), real_bytes(self))[1])
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (opened.append(str(self)), real_text(self, *a, **k))[1])
+    monkeypatch.setattr(sm, "mean_preservation_check", lambda m, s: {"eligible": False, "ratio": 1.0})
+    fit = pv4.fit_dev_v4(tree.campaign, tree.assets, tree.config)
+    assert opened and not any("sealed-final" in p for p in opened)
+    assert fit.selection_report is None
+
+
+def test_fit_dev_no_qualified_kernel(dev_tree, monkeypatch):
+    monkeypatch.setattr(sm, "mean_preservation_check", lambda m, s: {"eligible": False, "ratio": 0.5})
+    fit = pv4.fit_dev_v4(dev_tree.campaign, dev_tree.assets, dev_tree.config)
+    assert fit.selection_report is None and fit.mean_preservation["status"] == sm.MEAN_NOT_QUALIFIED
+    assert set(fit.mean_preservation["kernel_status"].values()) == {"NOT_MEAN_PRESERVING_AFTER_SMEARING"}
+    assert fit.h3["status"] == "NOT_EVALUATED" and fit.h3["reason"] == "NO_QUALIFIED_KERNEL"
+    assert fit.s0_identity is None and fit.s0_status == pv4.S0_NOT_FITTED_NO_KERNEL
+    assert fit.b4_fallback_rows_by_family == {} and fit.provenance["fitted_model_sha256"] is None
+    assert fit.baseline.family == "token_linear"
+
+
+def test_fit_dev_refuses_3b_and_a_missing_capacity(dev_tree, monkeypatch):
+    with pytest.raises(ValueError, match="fit_3b_v4"):
+        pv4.fit_dev_v4(dev_tree.campaign, dev_tree.assets, dev_tree.config, model_id="external3b")
+    monkeypatch.setattr(pv4, "_mu_hat_of_model", lambda *a: {"status": "NOT_COMPUTED", "reason": "no capacity",
+                                                             "lambda_cap_hat_rps": None})
+    with pytest.raises(ValueError, match="lambda-hat_cap"):
+        pv4.fit_dev_v4(dev_tree.campaign, dev_tree.assets, dev_tree.config)
+
+
+def test_dev_fit_round_trip_and_tamper(dev_fit, tmp_path):
+    info = pv4.write_dev_fit(dev_fit, tmp_path / "d")
+    assert pv4.load_dev_fit(Path(info["path"]), expected_sha256=info["sha256"]) == dev_fit
+    with pytest.raises(FileExistsError):
+        pv4.write_dev_fit(dev_fit, tmp_path / "d")
+    path = Path(info["path"])
+    data = path.read_bytes()
+    path.write_bytes(data.replace(b'"d0_s":1.5', b'"d0_s":1.6'))
+    with pytest.raises(sm.ManifestIntegrityError, match="SHA-256"):
+        pv4.load_dev_fit(path, expected_sha256=info["sha256"])
+    # bytes that hash to the expected value but are not the canonical form of the payload
+    loose = data.replace(b'"d0_s":1.5', b'"d0_s": 1.5')
+    path.write_bytes(loose)
+    with pytest.raises(sm.ManifestIntegrityError, match="canonical"):
+        pv4.load_dev_fit(path, expected_sha256=hashlib.sha256(loose).hexdigest())
+
+
+def test_b4_fallback_rows_read_one_place():
+    diag = {"crps_routine_counts": {"b4": 9, "current": 2, "current_after_b4_fallback": 3, "oracle_closed_form": 0},
+            "crps_fallback_rows": 3}
+    assert pv4.b4_fallback_rows(diag) == 3
+    with pytest.raises(ValueError, match="inconsistent"):
+        pv4.b4_fallback_rows({**diag, "crps_fallback_rows": 2})
+    with pytest.raises(ValueError, match="not a b4 scoring"):
+        pv4.b4_fallback_rows({"methods": []})
