@@ -154,3 +154,60 @@ def test_command_writes_the_report_and_never_overwrites(tree, tmp_path, capsys, 
     assert printed["mu_hat"] == "COMPUTED" and printed["batching_gain"] == "COMPUTED" and printed["tau_hat"] == "COMPUTED"
     assert json.loads(out.read_text("utf-8"))["campaign_id"] == PILOT
     assert diag.main(argv) == 2 and "refusing to overwrite" in capsys.readouterr().err
+
+
+def test_mu_hat_pools_every_open_dev_train_load_of_each_model_including_rho020(tmp_path, monkeypatch) -> None:
+    # Record 1 of 2026-12-07 §5e / §12 item 2 (reviewer ruling 2026-12-08, task A7): mu_hat(c) pools every
+    # OPEN-DEV TRAIN cell of the model at all its loads, including 0.20 and the 3B loads, plus CL-MIX1 TRAIN.
+    # Pooling is by stage, never by load or cell; SELECTION, FINAL and other stages never enter.
+    def run(stage: str, cell: str, split: str, model: str, seed: int) -> tuple[str, dict]:
+        rid = f"{model}-{stage}-{cell}-seed{seed}"
+        return rid, {"split": split, "stage": stage, "cell_id": cell, "model_id": model}
+
+    pooled_7b = [run("CL-MIX1", c, "TRAIN", "main7b", s) for c in ("K01", "K16") for s in (11, 29)]
+    pooled_7b += [run("OPEN-DEV", c, "TRAIN", "main7b", s)
+                  for c in ("RHO020", "RHO040", "RHO075", "RHO092") for s in (11, 29)]
+    pooled_3b = [run("CL-MIX1-3B", c, "TRAIN", "external3b", s) for c in ("K01", "K12", "K16") for s in (11, 29)]
+    pooled_3b += [run("OPEN-DEV-3B", c, "TRAIN", "external3b", s)
+                  for c in ("RHO020", "RHO040", "RHO075", "RHO085") for s in (11, 29)]
+    left_out = [
+        run("OPEN-DEV", "RHO040", "SELECTION", "main7b", 47),
+        run("OPEN-DEV", "RHO092", "SELECTION", "main7b", 61),
+        run("CL-MIX1", "K01-S", "SELECTION", "main7b", 47),
+        run("OPEN-DEV-LONG", "RHO075", "TRAIN", "main7b", 11),
+        run("E3", "RHO020", "FINAL", "main7b", 11),
+        run("E5", "RHO040", "FINAL", "external3b", 11),
+    ]
+    runs = dict(pooled_7b + pooled_3b + left_out)
+    # trace replay is stubbed: this test pins which runs are pooled, not the estimator
+    monkeypatch.setattr(diag, "run_window", lambda raw: None)
+    monkeypatch.setattr(diag, "occupancy_counts", lambda events, window, k, initial_running_ids=None: [0] * k)
+
+    class _Raw:
+        trace_events = ()
+        initial_running_ids = ()
+
+    raws = {rid: _Raw() for rid in runs}
+    pooled_by_call: list[list[str]] = []
+
+    class _Estimate:
+        status, reason = "STUB", ""
+
+        def to_payload(self) -> dict:
+            return {}
+
+    def fake_estimate(counted, k, lambda_cap_rps=None):
+        pooled_by_call.append(sorted(r["run_id"] for r in counted))
+        assert all(r["split"] == "TRAIN" for r in counted)
+        return _Estimate()
+
+    monkeypatch.setattr(diag, "estimate_mu", fake_estimate)
+    section = diag.mu_hat_section(tmp_path, runs, raws)
+    assert section["status"] == "COMPUTED" and section["stages"] == ["CL-MIX1", "OPEN-DEV"]
+    assert sorted(section["models"]) == ["external3b", "main7b"]
+    assert section["models"]["main7b"]["runs"] == sorted(r for r, _ in pooled_7b)
+    assert section["models"]["external3b"]["runs"] == sorted(r for r, _ in pooled_3b)
+    assert "main7b-OPEN-DEV-RHO020-seed11" in section["models"]["main7b"]["runs"]
+    assert "external3b-OPEN-DEV-3B-RHO020-seed29" in section["models"]["external3b"]["runs"]
+    # the estimator itself receives exactly these runs, one call per model (sorted: external3b, main7b)
+    assert pooled_by_call == [sorted(r for r, _ in pooled_3b), sorted(r for r, _ in pooled_7b)]
