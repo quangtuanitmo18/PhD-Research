@@ -1,7 +1,7 @@
 """Plan D Task 15 (comparators) and Task 16 additions (planning probabilities), batch plan A8.
 
-The world runner ``run_world`` (Task 15) drives the production chain through the v4 tree writer of
-Plan D Task 14, which does not exist yet; it is not built here and not tested.
+The world runner ``run_world`` (Task 15, built after Plan D Task 14's tree writer) is tested in
+``tests/analysis/test_s11_v4_run_world.py``.
 """
 
 from __future__ import annotations

@@ -96,10 +96,14 @@ def _value(x: Any) -> Any:
     return getattr(x, "value", x)
 
 
-def _size(plan: Any, sizes: Mapping[str, int]) -> int:
+def _size(plan: Any, sizes: Mapping[str, int | None]) -> int:
+    """Attempts of a run: ``sizes`` by ``"stage:cell"``, ``"stage"``, ``"*"``; a ``None`` value is the config's
+    ``completion_target`` of that run."""
     for key in (f"{plan.stage}:{plan.cell_id}", str(plan.stage), "*"):
         if key in sizes:
             n = sizes[key]
+            if n is None:
+                return int(plan.completion_target)
             if isinstance(n, bool) or not isinstance(n, int) or n < 1:
                 raise ValueError(f"sizes[{key!r}] must be a positive int, got {n!r}")
             return n
@@ -279,14 +283,14 @@ def _write_json(path: Path, body: Any) -> bytes:
 
 
 def write_world_tree(
-    root: Path, world: World, *, config: Path, sizes: Mapping[str, int],
+    root: Path, world: World, *, config: Path, sizes: Mapping[str, int | None],
     seeds_override: Mapping[str, Sequence[int]] | None = None, worlds: Mapping[str, World] | None = None,
     rehearsal: bool = True,
 ) -> WorldTree:
     """Write every run of ``config`` as a collected campaign v4 tree of ``world`` under ``root``.
 
     ``sizes``: measurement attempts per run, looked up as ``"<stage>:<cell_id>"``, ``"<stage>"``, then ``"*"``
-    (every attempt completes; none is unsent). ``seeds_override``: see ``_world_seed``. ``worlds``: a world per
+    (``None``: the config's ``completion_target``; every attempt completes; none is unsent). ``seeds_override``: see ``_world_seed``. ``worlds``: a world per
     model (default ``world`` for both; record 1 §5a: the 3B world is the 7B world at the 3B lambda_cap). The
     scenario freeze binds the calibrations of main7b and of every model of the config (the v4 two-model freeze).
     FINAL runs are written under ``sealed-final/``; a tree with FINAL runs also gets its export inventory, the

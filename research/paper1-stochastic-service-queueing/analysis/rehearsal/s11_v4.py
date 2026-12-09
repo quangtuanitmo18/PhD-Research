@@ -3,9 +3,10 @@
 Not part of the analysis code hash. Pure Python.
 
 **Task 15, built here:** the near-threshold rule and the reference-verdict comparison
-(``compare_reference``), the mu-hat check (``mu_check``) and gate A3 (``a3_compare``). The world runner
-``run_world`` drives the production chain through the v4 tree writer of Plan D Task 14, which does not
-exist yet; it is not built here.
+(``compare_reference``), the mu-hat check (``mu_check``) and gate A3 (``a3_compare``); the world runner
+``run_world`` (built after Plan D Task 14's tree writer ``v4_tree``) drives the production chain through
+``pipeline_v4.main`` with ``--rehearsal``: tree -> fit-dev -> freeze -> fit-dev 3B -> freeze-3b -> evaluate
+(Plan C's sealed gate) -> ``display_v4.render_all``. Running S11 on the frozen chain is Plan D Task 16.
 
 **Task 16 additions** (record 2 of 2026-12-07 §1.6, ruling part D; batch plan A8; reviewer ruling
 2026-12-08): the S11 stop rule on P(G5 = PASS) lapses. From the planning world WP with the record 1
@@ -196,6 +197,230 @@ def a3_compare(report: Mapping[str, Any], planning: Mapping[str, Any]) -> dict[s
                              "stop": ratio > A3_RATIO})
     return {"status": "STOP" if any(r["stop"] for r in rows) else "PASS", "threshold": A3_RATIO, "rows": rows,
             "not_gated": not_gated}
+
+
+# --- Task 15: the world runner (needs Plan D Task 14's tree writer, ``v4_tree``) -------------------
+
+DESIGNS: Final = ("reference", "signed")
+REFERENCE_FINAL_SEEDS: Final = (11, 29, 47, 1001, 1002, 1003)
+SYNTHETIC_DATA_LABEL: Final = "synthetic rehearsal"
+WP5_K: Final = 16  # the world's known K (Plan D Task 15: the FROZEN_WP5 contract is built from it)
+CONTRACT_FILE: Final = "wp5-contract.json"
+FINAL_HASHES_FILE: Final = "final-schedule-hashes.json"
+
+
+def design_sizes(design: str) -> dict[str, int | None]:
+    """Attempts per run (``v4_tree`` keys) of a design. ``reference``: the reference archive's sizes (CL k = 1
+    2 000, other k 1 000; OPEN-DEV 2 000; FINAL E3 2 000), the config's targets elsewhere (the SELECTION, E1,
+    E5, E6 and 3B runs the production chain needs). ``signed``: the config's targets (sample-size §2 design)."""
+    if design == "reference":
+        return {"CL-MIX1:K01": 2000, "CL-MIX1": 1000, "OPEN-DEV": 2000, "E3": 2000, "*": None}
+    if design == "signed":
+        return {"*": None}
+    raise ValueError(f"design must be one of {list(DESIGNS)}, got {design!r}")
+
+
+def design_seeds(design: str) -> dict[str, tuple[int, ...]] | None:
+    """World seeds by stage (``v4_tree.write_world_tree(seeds_override=)``). ``reference``: FINAL E3 seeds 11, 29,
+    47, 1001, 1002, 1003 in place of the config's first six; the config's seeds 103 and 107 of 0.85 and 0.92
+    keep their own streams (the reference archive has six seeds per load; the run ids stay the config's)."""
+    if design == "reference":
+        return {"E3": REFERENCE_FINAL_SEEDS}
+    if design == "signed":
+        return None
+    raise ValueError(f"design must be one of {list(DESIGNS)}, got {design!r}")
+
+
+def _synthetic_sha(label: str) -> str:
+    return hashlib.sha256(f"synthetic world run: {label}".encode()).hexdigest()
+
+
+def world_wp5_contract(fit: Any, *, asset_manifest_sha256: str) -> dict[str, Any]:
+    """The WP5 contract of a world run: FROZEN_WP5 with K = max_supported_c_adm = 16 (the world's known K) when the
+    DEV fit has an eligible kernel and a fitted-model digest; otherwise UNSUPPORTED with the reason (record 2
+    §1.1, F6). The provenance digests the world has no source for are labelled synthetic digests."""
+    from analysis.preregistered.wp5_contract import compute_contract_sha256
+
+    prov = fit.provenance
+    if fit.selection_report is None:
+        return {"status": "UNSUPPORTED", "reason": "world run: no eligible kernel in the DEV fit"}
+    if prov.get("fitted_model_sha256") is None:
+        return {"status": "UNSUPPORTED", "reason": "world run: the DEV fit has no fitted-model digest (S0 not fitted)"}
+    body = {
+        "status": "FROZEN_WP5", "K": WP5_K, "k_origin": "CONFIGURED", "k_sensitivity": [12, WP5_K],
+        "max_supported_c_adm": WP5_K, "max_supported_q_adm": None, "state_subset": ["c_adm"],
+        "calibration_provenance": {
+            "train_split_sha256": prov["train_split_sha256"],
+            "selection_split_sha256": prov["selection_split_sha256"],
+            "selection_run_ids": list(prov["selection_run_ids"]),
+            "fitted_model_sha256": prov["fitted_model_sha256"],
+            "capacity_workload_sha256": asset_manifest_sha256,
+            "admission_receipt_schema": "paper1-admission-receipt-v1",
+            "release_json_sha256": _synthetic_sha("no release.json"),
+            "decision_record_sha256": _synthetic_sha("no WP5 decision record"),
+        },
+    }
+    body["contract_sha256"] = compute_contract_sha256(body)
+    return body
+
+
+class WorldRunRefused(RuntimeError):
+    """A ``pipeline_v4`` step of ``run_world`` refused. ``partial`` holds what ran before it (trees, steps, run
+    files) and ``stderr`` the refusal, so the stop is reported with its evidence."""
+
+    def __init__(self, message: str, *, partial: Mapping[str, Any], stderr: str) -> None:
+        super().__init__(message)
+        self.partial = dict(partial)
+        self.stderr = stderr
+
+
+def _pv4(argv: Sequence[Any]) -> tuple[int, str]:
+    """``pipeline_v4.main`` exactly as on the command line; (exit code, stderr)."""
+    import contextlib
+    import io
+
+    from analysis.main import pipeline_v4 as pv4
+
+    err, out = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+        code = pv4.main([str(a) for a in argv])
+    return code, err.getvalue()
+
+
+def _step(partial: dict[str, Any], argv: list[Any]) -> dict[str, Any]:
+    from analysis.main import pipeline_v4 as pv4
+
+    t0 = time.perf_counter()
+    code, err = _pv4(argv)
+    out = Path(argv[argv.index("--out") + 1])
+    partial["steps"].append({"cmd": str(argv[0]), "argv": [str(a) for a in argv], "exit_code": code, "out": str(out),
+                             "seconds": time.perf_counter() - t0})
+    if code != 0:
+        raise WorldRunRefused(f"pipeline_v4 {argv[0]} refused (exit {code}): {err.strip()[-2000:]}",
+                              partial=partial, stderr=err)
+    return json.loads((out / pv4.CLI_RUN_FILE).read_text(encoding="utf-8"))
+
+
+def _final_schedule_hashes(tree: Any, path: Path) -> Path:
+    """``final-schedule-hashes.json`` with the adapter's functions (``python -m analysis.adapter schedule-hashes``
+    computes the same; its CLI also refuses a dirty work tree, which a test run has)."""
+    from analysis.adapter.common import canonical_bytes, load_scenario_freeze, plan_field, run_plans
+    from analysis.adapter.schedule import final_schedule_hashes
+    from analysis.preregistered.campaign_rows import inventory_rows
+
+    plans = run_plans(tree.config)
+    ids = [rid for rid, p in plans.items() if plan_field(p, "split") == "FINAL"]
+    by_run, _ = inventory_rows(tree.asset_root, ids)
+    hashes = final_schedule_hashes(plans, by_run, load_scenario_freeze(tree.campaign_dir), splits=("FINAL",))
+    path.write_bytes(canonical_bytes({"final_schedule_sha256_by_run": hashes, "splits": ["FINAL"]}))
+    return path
+
+
+def _tree_info(tree: Any) -> dict[str, Any]:
+    return {"campaign_dir": str(tree.campaign_dir), "asset_root": str(tree.asset_root), "config": str(tree.config),
+            "campaign_id": tree.campaign_id, "runs": len(tree.run_ids),
+            "sealed_final_inventory_sha256": tree.sealed_final_inventory_sha256,
+            "lambda_cap_rps": tree.lambda_cap_rps, "deadline_grid_ms": {k: list(v) for k, v in tree.deadline_grid_ms.items()}}
+
+
+def run_world(world: Any, root: Path, *, design: str, sizes: Mapping[str, int | None] | None = None,
+              world_3b: Any | None = None) -> dict[str, Any]:
+    """One S11 world run on the production chain (Plan D Task 15), driven through ``pipeline_v4.main`` with
+    ``--rehearsal`` as on real data:
+
+    1. trees (``v4_tree.write_world_tree``): the 7B DEV, the 3B DEV (``world_3b``, default ``world``) and the
+       FINAL campaign, sizes from ``design`` (``design_sizes``; ``sizes`` replaces them, for small test runs);
+    2. ``fit-dev`` (main7b); the WP5 contract (``world_wp5_contract``); the FINAL schedule hashes;
+    3. ``freeze`` (Q7 order: FROZEN_WP5 -> G5 -> G5 status into the v2 receipt, committed to the FINAL tree's
+       sealed-final digest); ``fit-dev`` (external3b, parent = the 7B freeze); ``freeze-3b``;
+    4. ``evaluate``: Plan C's sealed gate opens FINAL once (opening log beside the FINAL campaign), then
+       ``score_final_v4`` / ``score_e5_v4``;
+    5. ``display_v4.render_all`` with ``data_label = "synthetic rehearsal"``.
+
+    ``root`` must lie under ``~/paper1-results/rehearsal/`` (the CLI's rehearsal rule) and must not exist. Returns
+    the paths, the step records and the CLI run files; FINAL values stay in the written reports (never printed).
+    A refused step raises ``WorldRunRefused`` with everything that ran before it.
+    """
+    from analysis.main import pipeline_v4 as pv4
+    from analysis.preregistered import sealed_final as sf
+    from analysis.rehearsal import display_v4 as dv
+    from analysis.rehearsal import v4_tree as vt
+    from paper1.nvidia_rehearsal import results_destination_ok
+
+    design_sz = design_sizes(design)
+    seeds = design_seeds(design)
+    root = Path(root)
+    if not results_destination_ok(root):
+        raise ValueError(f"run_world: {root} is not under ~/paper1-results/rehearsal/ (pipeline_v4 --rehearsal rule)")
+    if root.exists():
+        raise FileExistsError(f"run_world: {root} exists; a world run is written once")
+    sz = dict(sizes) if sizes is not None else design_sz
+    t0 = time.perf_counter()
+    trees_dir, out = root / "trees", root / "chain"
+    out.mkdir(parents=True)
+    worlds = {"main7b": world, "external3b": world_3b if world_3b is not None else world}
+    dev = vt.write_world_tree(trees_dir, world, config=vt.WORLD_CONFIGS["dev"], sizes=sz, seeds_override=seeds,
+                              worlds=worlds)
+    dev3 = vt.write_world_tree(trees_dir, world, config=vt.WORLD_CONFIGS["dev-3b"], sizes=sz, seeds_override=seeds,
+                               worlds=worlds)
+    final = vt.write_world_tree(trees_dir, world, config=vt.WORLD_CONFIGS["final"], sizes=sz, seeds_override=seeds,
+                                worlds=worlds)
+    partial: dict[str, Any] = {
+        "world": world.name, "design": design, "sizes": sz, "seeds_override": seeds,
+        "trees": {"dev": _tree_info(dev), "dev-3b": _tree_info(dev3), "final": _tree_info(final)},
+        "steps": [], "opening_log": str(sf.opening_log_path(final.campaign_dir, final.campaign_id)),
+        "seconds": {"trees": time.perf_counter() - t0},
+    }
+    fit7_run = _step(partial, ["fit-dev", "--campaign-dir", dev.campaign_dir, "--asset-root", dev.asset_root,
+                             "--config", dev.config, "--model-id", "main7b", "--rehearsal", "--out", out / "fit-7b"])
+    fit7 = pv4.load_dev_fit(Path(fit7_run["dev_fit_path"]), expected_sha256=fit7_run["dev_fit_sha256"])
+    contract = world_wp5_contract(fit7, asset_manifest_sha256=hashlib.sha256(
+        (dev.asset_root / "manifest.json").read_bytes()).hexdigest())
+    contract_path = out / CONTRACT_FILE
+    contract_path.write_text(json.dumps(contract, sort_keys=True), encoding="utf-8")
+    partial.update(fit_7b=fit7_run, eligible_kernel=fit7.selection_report is not None,
+                   wp5_contract_path=str(contract_path))
+    hashes = _final_schedule_hashes(final, out / FINAL_HASHES_FILE)
+    sealed = final.sealed_final_inventory_sha256
+    common_freeze = ["--wp5-contract", contract_path, "--final-config", final.config, "--final-schedule-hashes", hashes,
+                     "--sealed-final-inventory-sha256", sealed, "--rehearsal"]
+    frz7 = _step(partial, ["freeze", "--dev-fit", fit7_run["dev_fit_path"], "--dev-fit-sha256", fit7_run["dev_fit_sha256"],
+                         "--campaign-dir", dev.campaign_dir, "--asset-root", dev.asset_root, "--config", dev.config,
+                         *common_freeze, "--out", out / "freeze-7b"])
+    mf = frz7["model_freeze"]
+    parent = ["--parent-manifest", mf["manifest_path"], "--parent-receipt", mf["receipt_path"],
+              "--parent-receipt-sha256", mf["receipt_sha256"]]
+    fit3_run = _step(partial, ["fit-dev", "--campaign-dir", dev3.campaign_dir, "--asset-root", dev3.asset_root,
+                             "--config", dev3.config, "--model-id", "external3b", *parent, "--rehearsal",
+                             "--out", out / "fit-3b"])
+    fit3 = pv4.load_dev_fit(Path(fit3_run["dev_fit_path"]), expected_sha256=fit3_run["dev_fit_sha256"])
+    frz3 = _step(partial, ["freeze-3b", "--dev-fit", fit3_run["dev_fit_path"], "--dev-fit-sha256",
+                         fit3_run["dev_fit_sha256"], *parent, "--campaign-dir", dev3.campaign_dir, "--asset-root",
+                         dev3.asset_root, "--config", dev3.config, *common_freeze, "--out", out / "freeze-3b"])
+    m3 = frz3["model_freeze"]
+    partial.update(freeze_7b=frz7, fit_3b=fit3_run, freeze_3b=frz3, final_schedule_hashes_path=str(hashes))
+    opening_log = sf.opening_log_path(final.campaign_dir, final.campaign_id)
+    ev = _step(partial, ["evaluate", "--manifest", mf["manifest_path"], "--receipt", mf["receipt_path"],
+                       "--receipt-sha256", mf["receipt_sha256"], "--manifest-3b", m3["manifest_path"],
+                       "--receipt-3b", m3["receipt_path"], "--receipt-3b-sha256", m3["receipt_sha256"],
+                       "--campaign-dir", final.campaign_dir, "--copy-receipt", final.copy_receipt,
+                       "--asset-root", final.asset_root, "--final-config", final.config, "--opening-log", opening_log,
+                       "--dev-campaign-dir", dev.campaign_dir, "--dev-config", dev.config, "--dev-asset-root",
+                       dev.asset_root, "--rehearsal", "--out", out / "evaluate"])
+    final_path, e5_path = out / "evaluate" / pv4.FINAL_REPORT_FILE, out / "evaluate" / pv4.E5_REPORT_FILE
+    report = json.loads(final_path.read_text(encoding="utf-8"))
+    report_e5 = json.loads(e5_path.read_text(encoding="utf-8"))
+    labels = {**dv.ENGLISH_LABELS, "data_label": SYNTHETIC_DATA_LABEL}
+    display = dv.render_all(report, report_e5, fit7, fit3, labels=labels)
+    display_dir = root / "display"
+    display_dir.mkdir()
+    for name, text in display.items():
+        (display_dir / name).write_text(text, encoding="utf-8")
+    partial.update(
+        evaluate=ev, final_report_path=str(final_path), e5_report_path=str(e5_path), display_dir=str(display_dir),
+        display=sorted(display), data_label=SYNTHETIC_DATA_LABEL)
+    partial["seconds"]["total"] = time.perf_counter() - t0
+    return partial
 
 
 # --- Task 16 additions: the planning probabilities ---------------------------------------------------

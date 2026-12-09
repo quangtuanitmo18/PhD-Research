@@ -214,3 +214,10 @@ def test_sizes_and_seed_override(tmp_path, w3):
     assert all(sa[k] == sb[k] for k in sa if plans[k[0]].stage != "OPEN-DEV")
     with pytest.raises(ValueError, match="sizes"):
         vt.write_world_tree(tmp_path / "c", w3, config=DEV, sizes={})
+
+
+def test_a_none_size_is_the_config_completion_target():
+    plans = run_plans(FINAL)
+    p = next(p for p in plans.values() if p.stage == "E3" and p.cell_id == "RHO092")
+    assert vt._size(p, {"*": None}) == p.completion_target == 10333
+    assert vt._size(p, {"E3": 50, "*": None}) == 50
