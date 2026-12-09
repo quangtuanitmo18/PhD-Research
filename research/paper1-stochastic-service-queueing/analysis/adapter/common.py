@@ -10,7 +10,10 @@ from typing import Any, Final
 
 # C1 (signed): no task-class feature for real prompts; the contract's first class, constant.
 TASK_CLASS: Final = "SYNTHETIC_RETRIEVAL"
-OPEN_LOOP_MODES: Final = frozenset({"POISSON_RHO", "PERIODIC_POISSON"})
+# Open-loop arrival modes: their runs have frozen arrival offsets and a frozen rate in the scenario freeze.
+# GAMMA_RENEWAL (v4 E6, schema 1.3.0) added by F10 (reviewer ruling 2026-12-09 Q37): E6 bundles carry their
+# frozen offsets and planned_rate_rps; an E6 row's rho_target is the plan's rho_nominal (DR-2 R4.4 point 1).
+OPEN_LOOP_MODES: Final = frozenset({"POISSON_RHO", "PERIODIC_POISSON", "GAMMA_RENEWAL"})
 SCENARIO_FREEZE: Final = Path("qualification") / "scenario-freeze.json"
 MS: Final = 1000.0
 

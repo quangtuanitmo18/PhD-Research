@@ -5,7 +5,7 @@ is collected) and the FINAL bundles, so the two hashes cannot diverge. Inputs ar
 only: the measurement inventory (prompt marks) and the verified scenario freeze (offsets).
 No outcome is read.
 
-Offsets: open-loop runs (POISSON_RHO, PERIODIC_POISSON) take ``arrival_offsets_s`` of the
+Offsets: open-loop runs (POISSON_RHO, PERIODIC_POISSON, GAMMA_RENEWAL; ``common.OPEN_LOOP_MODES``) take ``arrival_offsets_s`` of the
 scenario freeze, one per measurement attempt in attempt order (the count must match). Other
 arrival modes have no planned offsets; their rows carry 0.0 (the queue models are not
 applicable to them, and ``build_queue_scenario`` needs a number).
