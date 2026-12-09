@@ -1,6 +1,6 @@
 # Paper 1 record of 2026-12-09: SELECTION analyses when a lost run has no completed replacement
 
-- **Status:** DRAFT. Category B (it fixes how estimators read an incomplete SELECTION design). Content as accepted by the reviewer on 2026-12-09 (answer to Q35 of the post-signature batch plan, relayed by the researcher in chat). The researcher signs it together with the pre-authorization P1.
+- **Status:** SIGNED by the researcher on 2026-12-09 (version `0904b7c`). Category B (it fixes how estimators read an incomplete SELECTION design). Content as accepted by the reviewer on 2026-12-09 (answer to Q35 of the post-signature batch plan, relayed by the researcher in chat); reviewed again after the reference fix, and signed ahead of P1 at the reviewer's suggestion so the code can precede rehearsal (iii) and G1.
 - **Completes:** record 1 `2026-12-07-paper1-pre-release-campaign-amendment.md` §6.1 (a) ("accepted with fewer runs and reported") and the signed clarification note `2026-12-08-paper1-post-signature-clarification-note.md` line 1 (replacement runs in SELECTION analyses). Neither file is edited.
 - **Principle:** the same as DR-5 R5.4: the signed formula is applied unchanged to the runs present, and every output is flagged.
 
@@ -37,4 +37,4 @@ The replacement rule itself, the decision thresholds, the band, the H3 interval 
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (relayed by the researcher in chat) | 2026-12-09 | content accepted in the answer to Q35 |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-09 | "Nhà nghiên cứu ký biên bản FEWER_SELECTION_RUNS 2026-12-09 sau khi dòng tham chiếu được sửa." (relayed in chat) |
