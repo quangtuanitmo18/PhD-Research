@@ -139,9 +139,10 @@ def test_refusal_names_cited_exist_in_the_code() -> None:
     import inspect
 
     from paper1 import nvidia_capacity_qualification as cq
+    from paper1 import nvidia_replacement as rep  # reviewer ruling 2026-12-09 Q42/Q43
 
     text = DOC.read_text(encoding="utf-8")
-    code = "".join(inspect.getsource(m) for m in (cmds, cq, nc, pipeline_v4))
+    code = "".join(inspect.getsource(m) for m in (cmds, cq, nc, rep, pipeline_v4))
     names = {n for n in re.findall(r"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`", text)
              if not n.startswith(("PAPER1_", "MR_"))}  # shell variables of session.env / P1
     assert len(names) >= 20

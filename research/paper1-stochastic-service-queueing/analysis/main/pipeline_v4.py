@@ -164,7 +164,7 @@ FEWER_SELECTION_RUNS_RECORD: Final = (
 )
 FEWER_SELECTION_RUNS_MIN_RUNS_PER_LOAD: Final = 2  # record §1.2
 FEWER_SELECTION_RUNS_MIN_LOADS_PER_SEED: Final = 2  # record §1.2
-# the §1.1 reasons, as the replacement tooling names them (paper1.nvidia_commands / nvidia_capacity_qualification)
+# the §1.1 reasons, as the replacement tooling names them (paper1.nvidia_replacement / nvidia_capacity_qualification)
 LOST_REPLACEMENT_LOST: Final = "REPLACEMENT_LOST_ACCEPTED_FEWER_RUNS"
 LOST_SEEDS_USED_UP: Final = "MORE_LOST_RUNS_THAN_REPLACEMENT_SEEDS"
 LOST_START_STOP: Final = "REPLACEMENT_START_NOT_COLLECTED"
@@ -747,7 +747,7 @@ def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) 
     SELECTION run of main7b is COMPLETE in the DEV ledger or has a COMPLETE replacement.
 
     Chain (no new source): the DEV ledger names the lost runs (an OPEN-DEV SELECTION run of the DEV run table,
-    ``nvidia_commands.replaceable_dev_runs``, that is not COMPLETE); ``nvidia_commands.replacement_plan`` (F11:
+    ``nvidia_replacement.replaceable_dev_runs``, that is not COMPLETE); ``nvidia_replacement.replacement_plan`` (F11:
     DEV run-table order, the first three replaced, the rest MORE_LOST_RUNS_THAN_REPLACEMENT_SEEDS) says which are
     replaced; the replacement selection (``manifest/replacement-selection.json``) must name exactly those; the
     replacement ledger gives each replacement's outcome as ``nvidia_commands.v4_replacement_report`` reads it
@@ -755,7 +755,7 @@ def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) 
     the start-check report's ``replacement_collect_may_start`` false = REPLACEMENT_START_NOT_COLLECTED (5 %
     stop). Any other lost run (a loss the replacement rule does not handle, or a replacement not yet ended) and
     any loss outside §1.2 refuse (``FEWER_SELECTION_RUNS_OUT_OF_SCOPE``)."""
-    from paper1.nvidia_commands import (
+    from paper1.nvidia_replacement import (  # reviewer ruling 2026-12-09 Q42/Q43 (was paper1.nvidia_commands)
         REPLACEMENT_LOST_ACCEPTED,
         REPLACEMENT_NOT_REPLACED_REASON,
         replaceable_dev_runs,
