@@ -633,23 +633,53 @@ def deadline_source_v4(freeze: Any, model_id: str) -> dict[str, Any]:
     return {**deadline_source(freeze, model_id), "deadline_quantiles_ms": {k: float(v) for k, v in labelled.items()}}
 
 
-def _mu_hat_of_model(campaign_dir: Path, asset_root: Path, model_id: str) -> dict[str, Any]:
+def _mu_hat_of_model(campaign_dir: Path, asset_root: Path, model_id: str, *,
+                     topup_campaign_dir: Path | None = None) -> dict[str, Any]:
     """mu-hat(c) of the model from its CL-MIX1 + OPEN-DEV TRAIN runs at every load (DR-2 R2.5 as
-    amended by record 1 of 2026-12-07 §5e / §12 item 2), through ``diagnostics_v4.mu_hat_section``."""
+    amended by record 1 of 2026-12-07 §5e / §12 item 2), through ``diagnostics_v4.mu_hat_section``.
+
+    With ``topup_campaign_dir`` the model's COMPLETE top-up TRAIN runs join (reviewer ruling 2026-12-09 Q41; the
+    capacity stays the DEV campaign's); the result then carries ``topup``: the runs pooled and the R2.6 precision
+    gate before and after the top-up. Without it the output is unchanged."""
     from analysis.preregistered.campaign_rows import load_rows
     from analysis.preregistered.diagnostics_v4 import mu_hat_section
     from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
 
+    def meta_of(loaded: Any, raws: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+        return {run_id: {"split": "TRAIN", "stage": meta.get("stage"), "cell_id": meta.get("cell_id"),
+                         "model_id": meta.get("model_id")}
+                for run_id, meta in loaded.run_meta.items() if run_id in raws}
+
+    def of_model(section: Mapping[str, Any]) -> dict[str, Any]:
+        model = (section.get("models") or {}).get(model_id)
+        if model is None:
+            return {"status": "NOT_COMPUTED", "reason": section.get("reason"), "lambda_cap_hat_rps": None}
+        return dict(model)
+
     loaded = load_rows(campaign_dir, asset_root, splits=["TRAIN"])
     raws = read_raw_fields(campaign_dir, loaded)
-    runs = {run_id: {"split": "TRAIN", "stage": meta.get("stage"), "cell_id": meta.get("cell_id"),
-                     "model_id": meta.get("model_id")}
-            for run_id, meta in loaded.run_meta.items() if run_id in raws}
-    section = mu_hat_section(campaign_dir, runs, raws, k=MU_HAT_K)
-    model = (section.get("models") or {}).get(model_id)
-    if model is None:
-        return {"status": "NOT_COMPUTED", "reason": section.get("reason"), "lambda_cap_hat_rps": None}
-    return dict(model)
+    runs = meta_of(loaded, raws)
+    if topup_campaign_dir is None:
+        return of_model(mu_hat_section(campaign_dir, runs, raws, k=MU_HAT_K))
+    top_loaded, block = topup_loaded_v4(Path(topup_campaign_dir), Path(asset_root), model_id)
+    top_raws = read_raw_fields(Path(topup_campaign_dir), top_loaded)
+    before = of_model(mu_hat_section(campaign_dir, runs, raws, k=MU_HAT_K))
+    after = of_model(mu_hat_section(campaign_dir, {**runs, **meta_of(top_loaded, top_raws)}, {**raws, **top_raws},
+                                    k=MU_HAT_K))
+    after[TOPUP_KEY] = {"run_ids_pooled": block["run_ids_pooled"], "ledger_sha256": block["ledger_sha256"],
+                        "precision_before_topup": _mu_precision(before),
+                        "precision_after_topup": _mu_precision(after)}
+    return after
+
+
+def _mu_precision(mu_hat: Mapping[str, Any]) -> dict[str, Any]:
+    """The DR-2 R2.6 precision gate of a mu-hat result: the failing c levels (1-based), or NOT_COMPUTED."""
+    estimate = mu_hat.get("estimate") if isinstance(mu_hat, Mapping) else None
+    levels = estimate.get("levels") if isinstance(estimate, Mapping) else None
+    if not levels:
+        return {"status": mu_hat.get("status"), "failing_c": None, "passed": None}
+    failing = [c for c, lv in enumerate(levels, start=1) if lv.get("passes_precision") is not True]
+    return {"status": estimate.get("status"), "failing_c": failing, "passed": not failing}
 
 
 def _read_replacement_selection(replacement_campaign_dir: Path) -> tuple[list[dict[str, Any]], str]:
@@ -1052,7 +1082,8 @@ def topup_gate_changes(before: Sequence[Mapping[str, Any]], after: Sequence[Mapp
 
 def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, model_id: str = "main7b",
                replacement_campaign_dir: Path | None = None,
-               replacement_campaign_config: Path | None = None) -> DevFit:
+               replacement_campaign_config: Path | None = None,
+               topup_campaign_dir: Path | None = None, topup_campaign_config: Path | None = None) -> DevFit:
     """The DEV fit of main7b from a collected campaign v4 DEV tree (Plan D Task 4). TRAIN and
     SELECTION rows only (``model_rows_v4`` refuses FINAL; ``load_rows`` never opens ``sealed-final/``).
 
@@ -1063,6 +1094,9 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
     Task 6, not here. With ``replacement_campaign_dir`` (and its config), the COMPLETE replacement runs of
     ``nvidia-campaign-v4-dev-replacement`` take their lost runs' places in every SELECTION analysis (signed
     note of 2026-12-08 line 1; ``replacement_rows_v4``); the provenance then carries ``replacement``.
+    With ``topup_campaign_dir`` (and its config) the COMPLETE seed-113 TRAIN runs of the self-qualified top-up
+    campaign join the TRAIN rows (kernel, length/hazard, train_rho, S0, mu-hat; never SELECTION; reviewer ruling
+    2026-12-09 Q41, ``topup_rows_v4``); the provenance then carries ``topup`` with the top-up ledger digest.
     """
     import time
 
@@ -1105,6 +1139,13 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
         rows_report = {**rows_report, "admissions_by_run": {**rows_report["admissions_by_run"], **rep_adm}}
         # signed FEWER_SELECTION_RUNS record of 2026-12-09 §1 (None when nothing stays lost)
         fewer = fewer_selection_runs_v4(campaign_dir, Path(replacement_campaign_dir))
+    topup_block = None
+    if (topup_campaign_dir is None) != (topup_campaign_config is None):
+        raise ValueError("fit_dev_v4: topup_campaign_dir and topup_campaign_config go together")
+    if topup_campaign_dir is not None:
+        top_rows, topup_block = topup_rows_v4(Path(topup_campaign_dir), Path(topup_campaign_config), asset_root,
+                                              model_id)
+        rows = [*rows, *top_rows]
     dev = dev_row_sets(rows, model_id=model_id, require_selection=True, replacement_of=replacement_of,
                        fewer_selection_runs=fewer)
     lap("rows")
@@ -1132,7 +1173,7 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
                            length_model=length_model)
         s0_identity, s0_status = sm.s0_identity_payload(s0_fit), s0_fit.status
     lap("s0")
-    mu_hat = _mu_hat_of_model(campaign_dir, asset_root, model_id)
+    mu_hat = _mu_hat_of_model(campaign_dir, asset_root, model_id, topup_campaign_dir=topup_campaign_dir)
     lambda_cap = mu_hat.get("lambda_cap_hat_rps")
     lap("mu_hat")
     freeze = load_scenario_freeze(campaign_dir)
@@ -1170,6 +1211,8 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
     }
     if replacement_block is not None:
         provenance["replacement"] = replacement_block  # batch plan I3; absent without replacements
+    if topup_block is not None:
+        provenance[TOPUP_KEY] = topup_block  # reviewer ruling 2026-12-09 Q41; absent without a top-up campaign
     if dev.fewer_selection_runs is not None:
         # signed FEWER_SELECTION_RUNS record §3: the selection record (stored in the freeze's v4 block), the DevFit
         # provenance (the freeze's selection_provenance) and the H3 report carry the flag; absent when nothing is lost
@@ -1395,6 +1438,7 @@ def g5_selection_report_v4(
 def _dev_rows_of_provenance(
     provenance: Mapping[str, Any], model_id: str, campaign_dir: Path, asset_root: Path, campaign_config: Path, *,
     label: str, replacement_campaign_dir: Path | None = None, replacement_campaign_config: Path | None = None,
+    topup_campaign_dir: Path | None = None, topup_campaign_config: Path | None = None,
 ) -> tuple[DevRows, dict[str, str]]:
     """The DEV row sets a DEV fit (or a frozen manifest's ``selection_provenance``) was made from, re-read from
     the campaign: TRAIN and SELECTION for main7b (with the replacement runs the fit read, batch plan I3), TRAIN
@@ -1427,6 +1471,9 @@ def _dev_rows_of_provenance(
         rows = [*rows, *rep_rows]
         if main:
             fewer = fewer_selection_runs_v4(Path(campaign_dir), Path(replacement_campaign_dir))
+    # reviewer ruling 2026-12-09 Q41: the top-up TRAIN runs the fit pooled, re-read through the same check
+    rows = [*rows, *_topup_rows_of_provenance(provenance, model_id, label, asset_root, topup_campaign_dir,
+                                              topup_campaign_config)]
     # signed FEWER_SELECTION_RUNS record §3: the lost runs re-derived from the campaigns are the fit's
     recorded = provenance.get(FEWER_SELECTION_RUNS_KEY)
     if (None if fewer is None else _jsonable(fewer)) != recorded:
@@ -1439,10 +1486,31 @@ def _dev_rows_of_provenance(
     return dev, replacement_of
 
 
+def _topup_rows_of_provenance(
+    provenance: Mapping[str, Any], model_id: str, label: str, asset_root: Path, topup_campaign_dir: Path | None,
+    topup_campaign_config: Path | None,
+) -> list[dict[str, Any]]:
+    """The top-up TRAIN rows a DEV fit pooled (reviewer ruling 2026-12-09 Q41), re-read; refused when the fit and
+    this call disagree on the top-up campaign or the campaign is not the one the fit read."""
+    fit_block = provenance.get(TOPUP_KEY)
+    if (topup_campaign_dir is None) != (fit_block is None):
+        raise ValueError(f"{label}: the DEV fit and this call disagree on the top-up campaign (give it exactly when the "
+                         "DEV fit read one; reviewer ruling 2026-12-09 Q41)")
+    if topup_campaign_dir is None:
+        return []
+    if topup_campaign_config is None:
+        raise ValueError(f"{label}: topup_campaign_dir needs topup_campaign_config")
+    rows, block = topup_rows_v4(Path(topup_campaign_dir), Path(topup_campaign_config), Path(asset_root), model_id)
+    if _jsonable(block) != fit_block:
+        raise ValueError(f"{label}: the top-up campaign is not the one the DEV fit read")
+    return rows
+
+
 def _g5_inputs_from_campaign(
     campaign_dir: Path, asset_root: Path, campaign_config: Path, *, dev_fit_path: Path,
     expected_dev_fit_sha256: str, q1_state_contract: Mapping[str, Any],
     replacement_campaign_dir: Path | None = None, replacement_campaign_config: Path | None = None,
+    topup_campaign_dir: Path | None = None, topup_campaign_config: Path | None = None,
 ) -> tuple[DevFit, DevRows, list[dict[str, Any]], list[dict[str, Any]]]:
     from analysis.adapter.common import load_scenario_freeze, run_plans
     from analysis.adapter.selection_bundles import selection_bundles
@@ -1452,7 +1520,8 @@ def _g5_inputs_from_campaign(
     plans = run_plans(Path(campaign_config))
     dev, replacement_of = _dev_rows_of_provenance(
         fit.provenance, fit.model_id, campaign_dir, asset_root, campaign_config, label="G5",
-        replacement_campaign_dir=replacement_campaign_dir, replacement_campaign_config=replacement_campaign_config)
+        replacement_campaign_dir=replacement_campaign_dir, replacement_campaign_config=replacement_campaign_config,
+        topup_campaign_dir=topup_campaign_dir, topup_campaign_config=topup_campaign_config)
     dev_ids = [r for r in fit.provenance["selection_run_ids"] if r not in replacement_of]
     records, bundles, _report = selection_bundles(
         campaign_dir, asset_root, plans=plans, freeze=load_scenario_freeze(Path(campaign_dir)), run_ids=dev_ids)
@@ -1468,6 +1537,7 @@ def g5_report_from_campaign_v4(
     campaign_dir: Path, asset_root: Path, campaign_config: Path, *, dev_fit_path: Path,
     expected_dev_fit_sha256: str, q1_state_contract: Mapping[str, Any], out_dir: Path,
     replacement_campaign_dir: Path | None = None, replacement_campaign_config: Path | None = None,
+    topup_campaign_dir: Path | None = None, topup_campaign_config: Path | None = None,
 ) -> dict[str, str]:
     """Write ``selection-adequacy-v4.json`` (canonical bytes, once) for the DEV fit at ``dev_fit_path``
     on the frozen contract; return its path and SHA-256 (the input of ``wp5_gates.g5_from_selection_report``
@@ -1482,7 +1552,8 @@ def g5_report_from_campaign_v4(
     fit, dev, records, bundles = _g5_inputs_from_campaign(
         campaign_dir, asset_root, campaign_config, dev_fit_path=dev_fit_path,
         expected_dev_fit_sha256=expected_dev_fit_sha256, q1_state_contract=q1_state_contract,
-        replacement_campaign_dir=replacement_campaign_dir, replacement_campaign_config=replacement_campaign_config)
+        replacement_campaign_dir=replacement_campaign_dir, replacement_campaign_config=replacement_campaign_config,
+        topup_campaign_dir=topup_campaign_dir, topup_campaign_config=topup_campaign_config)
     report = g5_selection_report_v4(fit, dev, records, bundles, q1_state_contract=q1_state_contract)
     data = _canonical_json_bytes(report)
     out_dir.mkdir(parents=True)
@@ -1496,6 +1567,7 @@ def verify_g5_selection_report_v4(
     report_path: Path, expected_sha256: str, campaign_dir: Path, asset_root: Path, campaign_config: Path, *,
     dev_fit_path: Path, expected_dev_fit_sha256: str, q1_state_contract: Mapping[str, Any],
     replacement_campaign_dir: Path | None = None, replacement_campaign_config: Path | None = None,
+    topup_campaign_dir: Path | None = None, topup_campaign_config: Path | None = None,
 ) -> dict[str, Any]:
     """Re-verify a G5 report of any decision: its bytes hash to ``expected_sha256`` and equal the
     canonical bytes of the report recomputed from the DEV fit and the re-read SELECTION runs
@@ -1512,7 +1584,8 @@ def verify_g5_selection_report_v4(
     fit, dev, records, bundles = _g5_inputs_from_campaign(
         campaign_dir, asset_root, campaign_config, dev_fit_path=dev_fit_path,
         expected_dev_fit_sha256=expected_dev_fit_sha256, q1_state_contract=q1_state_contract,
-        replacement_campaign_dir=replacement_campaign_dir, replacement_campaign_config=replacement_campaign_config)
+        replacement_campaign_dir=replacement_campaign_dir, replacement_campaign_config=replacement_campaign_config,
+        topup_campaign_dir=topup_campaign_dir, topup_campaign_config=topup_campaign_config)
     recomputed = _canonical_json_bytes(g5_selection_report_v4(fit, dev, records, bundles,
                                                               q1_state_contract=q1_state_contract))
     if recomputed != data:
@@ -2056,16 +2129,17 @@ def _verified_7b_parent(parent: Any) -> dict[str, Any]:
     return block
 
 
-def g3_support_3b(campaign_dir: Path, asset_root: Path, winning_family: str) -> dict[str, Any]:
+def g3_support_3b(campaign_dir: Path, asset_root: Path, winning_family: str, *,
+                  topup_campaign_dir: Path | None = None) -> dict[str, Any]:
     """WP5 F3 support of 3B on the rows that fit the 3B kernel: the gate's own computation
-    (``wp5_gates.dev_wp5_inputs`` -> ``g3_support_external3b``), TRAIN rows only."""
+    (``wp5_gates.dev_wp5_inputs`` -> ``g3_support_external3b``), TRAIN rows only; with ``topup_campaign_dir`` the
+    COMPLETE 3B top-up TRAIN runs count too, as in the fit (reviewer ruling 2026-12-09 Q41 points 2 and 5)."""
     from analysis.preregistered.campaign_rows import load_rows
-    from analysis.preregistered.coverage_gates_v4 import coverage_rows
-    from analysis.preregistered.wp5_gates import K_CONFIGURED, g3_support
+    from analysis.preregistered.wp5_gates import K_CONFIGURED, g3_support_pooled
 
     loaded = load_rows(Path(campaign_dir), Path(asset_root), splits=["TRAIN"])
-    support = g3_support(coverage_rows(loaded, model_id=EXTERNAL_MODEL_ID, with_stage=True), k=K_CONFIGURED,
-                         winning_family=winning_family, model_id=EXTERNAL_MODEL_ID)
+    support = g3_support_pooled(loaded, Path(asset_root), k=K_CONFIGURED, winning_family=winning_family,
+                                model_id=EXTERNAL_MODEL_ID, topup_campaign_dir=topup_campaign_dir)
     return json.loads(json.dumps(support))  # JSON form (the per-level counts keyed by str), as stored
 
 
@@ -2088,13 +2162,15 @@ def _contract_3b(parent_q1: Mapping[str, Any], support: Mapping[str, Any]) -> di
     return body
 
 
-def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, parent: Any) -> DevFit:
+def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, parent: Any,
+              topup_campaign_dir: Path | None = None, topup_campaign_config: Path | None = None) -> DevFit:
     """The DEV-3B fit (Plan D Task 6) from a collected v4 DEV-3B tree, TRAIN rows only, and the verified
     parent 7B manifest: the 7B family refitted on 3B TRAIN (``refit_3b_kernel``; a ``*_rho`` family on
     OPEN-DEV-3B TRAIN only; the Duan factor re-estimated on 3B TRAIN when the 7B winner was smeared),
     the length hazard, B0, S0 (the 7B base family), mu-hat_3B and the 3B deadline grid. The selection
     report is the 7B one carried (``carried_selection_report``). H3, the Q_adm diagnostic and the R3.7
-    side check need SELECTION and are NOT_EVALUATED."""
+    side check need SELECTION and are NOT_EVALUATED. With ``topup_campaign_dir`` (and its config) the COMPLETE 3B
+    top-up TRAIN runs join every TRAIN step and the 3B G3 support (reviewer ruling 2026-12-09 Q41 point 5)."""
     from analysis.adapter.common import frozen_deadlines_s, load_scenario_freeze, run_plans
     from analysis.adapter.model_rows import model_rows_v4, split_sha256
     from analysis.main import service_model as sm
@@ -2106,6 +2182,13 @@ def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, pa
     campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
     cfg = v4_contract()
     rows, rows_report = model_rows_v4(campaign_dir, asset_root, splits=["TRAIN"], plans=run_plans(Path(campaign_config)))
+    if (topup_campaign_dir is None) != (topup_campaign_config is None):
+        raise ValueError("fit_3b_v4: topup_campaign_dir and topup_campaign_config go together")
+    topup_block = None
+    if topup_campaign_dir is not None:
+        top_rows, topup_block = topup_rows_v4(Path(topup_campaign_dir), Path(topup_campaign_config), asset_root,
+                                              model_id)
+        rows = [*rows, *top_rows]
     dev = dev_row_sets(rows, model_id=model_id, require_selection=False)
     length_model = fit_length(list(dev.train_length), cfg)
     parent_status = parent_block["mean_preservation"].get("status")
@@ -2120,7 +2203,7 @@ def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, pa
         report = carried_selection_report(parent.selection_report, refit_model)
         s0_fit = sm.fit_s0(list(dev.s0_rows), winning_family=report.winning_family, contract=cfg,
                            length_model=length_model)
-    mu_hat = _mu_hat_of_model(campaign_dir, asset_root, model_id)
+    mu_hat = _mu_hat_of_model(campaign_dir, asset_root, model_id, topup_campaign_dir=topup_campaign_dir)
     lambda_cap = mu_hat.get("lambda_cap_hat_rps")
     freeze = load_scenario_freeze(campaign_dir)
     deadlines = frozen_deadlines_s(freeze, model_id)
@@ -2142,9 +2225,12 @@ def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, pa
         "parent_manifest_sha256": parent.manifest_sha256,
         "parent_selection_report_sha256": sm.carried_selection_report_sha256(parent.selection_report),
     }
+    if topup_block is not None:
+        provenance[TOPUP_KEY] = topup_block  # reviewer ruling 2026-12-09 Q41; absent without a top-up campaign
     mean_preservation = {"status": NOT_CHECKED_NO_3B_SELECTION, "parent_status": parent_status,
                          REFIT_3B_BLOCK_KEY: refit,
-                         G3_SUPPORT_3B_KEY: g3_support_3b(campaign_dir, asset_root, parent.winning_family)}
+                         G3_SUPPORT_3B_KEY: g3_support_3b(campaign_dir, asset_root, parent.winning_family,
+                                                          topup_campaign_dir=topup_campaign_dir)}
     if exclusion is not None:
         mean_preservation.update({M3_EXCLUDED_KEY: exclusion, "rho_nom_range_check": range_check})
     return DevFit(
@@ -4159,7 +4245,7 @@ def _flat(contract: Mapping[str, Any]) -> dict[str, Any]:
 
 def wp5_contract_values(
     decision_path: Path, decision_sha256: str, dev_fit_path: Path, dev_fit_sha256: str, campaign_dir: Path, *,
-    replacement_campaign_dir: Path | None = None, rehearsal: bool = False,
+    replacement_campaign_dir: Path | None = None, topup_campaign_dir: Path | None = None, rehearsal: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """(the contract without decision_record_sha256 and contract_sha256, the G1-G7 outcomes); every value read from
     the inputs (sources: the table above this section). Refuses (ValueError with a WP5_* name) when the decision is
@@ -4197,11 +4283,25 @@ def wp5_contract_values(
             or support.get("model_id") != H3_MODEL_ID):
         raise ValueError("WP5_SUPPORT_PROVISIONAL: G3 support is not counted on the winning kernel's fit rows "
                          "(run wp5_gates with --winning-family; WP5 F3)")
+    # reviewer ruling 2026-12-09 Q41 point 2: F3 is counted on the rows the kernel was fitted on, so the decision's G3
+    # support and the DEV fit pooled the same top-up runs (or neither read a top-up campaign)
+    fit_topup, support_topup = topup_identity(fit.provenance.get(TOPUP_KEY)), topup_identity(support.get(TOPUP_KEY))
+    if fit_topup != support_topup:
+        raise ValueError("WP5_SUPPORT_NOT_FIT_ROWS: the G3 support and the DEV fit pooled different top-up runs "
+                         f"(support {support_topup}, fit {fit_topup}); run wp5_gates and fit-dev with the same "
+                         "--topup-campaign-dir (reviewer ruling 2026-12-09 Q41)")
+    if (topup_campaign_dir is None) != (fit_topup is None):
+        raise ValueError("WP5_DECISION_NOT_BOUND: give --topup-campaign-dir exactly when the DEV fit read a top-up "
+                         "campaign (reviewer ruling 2026-12-09 Q41)")
+    if topup_campaign_dir is not None and _sha256_bytes(
+            (Path(topup_campaign_dir) / LEDGER).read_bytes()) != (fit_topup or {}).get("ledger_sha256"):
+        raise ValueError("WP5_DECISION_NOT_BOUND: the top-up campaign ledger is not the one the DEV fit read")
     if bool(winner.uses_q_adm):
         raise ValueError("WP5_KERNEL_USES_Q_ADM: the winner uses q_adm; F4 is permanently null and F5 is ['c_adm'] "
                          "(record 2 of 2026-12-07 §2.3)")
     prov = fit.provenance
-    campaigns = [Path(campaign_dir), *([Path(replacement_campaign_dir)] if replacement_campaign_dir else [])]
+    campaigns = [Path(campaign_dir), *([Path(replacement_campaign_dir)] if replacement_campaign_dir else []),
+                 *([Path(topup_campaign_dir)] if topup_campaign_dir else [])]
     fit_runs = {*prov.get("train_run_ids", ()), *prov.get("train_rho_run_ids", ()), *prov.get("selection_run_ids", ())}
     contract: dict[str, Any] = {
         "status": "FROZEN_WP5",
@@ -4390,6 +4490,14 @@ def _replacement_args(args: Any) -> dict[str, Any]:
     return {"replacement_campaign_dir": d, "replacement_campaign_config": c}
 
 
+def _topup_args(args: Any) -> dict[str, Any]:
+    """``--topup-campaign-dir`` / ``--topup-config`` (reviewer ruling 2026-12-09 Q41); they go together."""
+    d, c = getattr(args, "topup_campaign_dir", None), getattr(args, "topup_config", None)
+    if (d is None) != (c is None):
+        raise ValueError("--topup-campaign-dir and --topup-config go together")
+    return {"topup_campaign_dir": d, "topup_campaign_config": c}
+
+
 def _freeze_info(info: Mapping[str, Any]) -> dict[str, Any]:
     return {"manifest_path": str(info["manifest_path"]), "receipt_path": str(info["receipt_path"]),
             "receipt_sha256": str(info["receipt_sha256"]), "manifest_sha256": str(info["manifest_sha256"])}
@@ -4407,12 +4515,13 @@ def _cmd_fit_dev(args: Any) -> dict[str, Any]:
     from analysis.preregistered.campaign_rows import check_asset_root
 
     rep = _replacement_args(args)
+    top = _topup_args(args)
     check_asset_root(args.campaign_dir, args.asset_root)
     parent_args = (args.parent_manifest, args.parent_receipt, args.parent_receipt_sha256)
     if args.model_id == H3_MODEL_ID:
         if any(a is not None for a in parent_args):
             raise ValueError("--parent-* are given for the 3B fit only")
-        fit = fit_dev_v4(args.campaign_dir, args.asset_root, args.config, model_id=args.model_id, **rep)
+        fit = fit_dev_v4(args.campaign_dir, args.asset_root, args.config, model_id=args.model_id, **rep, **top)
         parent_sha = None
     else:
         if not all(a is not None for a in parent_args):
@@ -4420,7 +4529,7 @@ def _cmd_fit_dev(args: Any) -> dict[str, Any]:
         if rep["replacement_campaign_dir"] is not None:
             raise ValueError("replacement runs are SELECTION runs of main7b; the 3B fit takes none")
         parent, _ = _verified_bundle(*parent_args)
-        fit = fit_3b_v4(args.campaign_dir, args.asset_root, args.config, parent=parent)
+        fit = fit_3b_v4(args.campaign_dir, args.asset_root, args.config, parent=parent, **top)
         parent_sha = parent.manifest_sha256
     info = write_dev_fit(fit, args.out)
     check = mu_hat_check_of_fit(fit)
@@ -4438,7 +4547,7 @@ def _cmd_freeze(args: Any) -> dict[str, Any]:
     from analysis.main import service_model as sm
     from analysis.preregistered.campaign_rows import check_asset_root
 
-    rep = _replacement_args(args)
+    rep = {**_replacement_args(args), **_topup_args(args)}
     check_asset_root(args.campaign_dir, args.asset_root)
     fit = load_dev_fit(args.dev_fit, expected_sha256=args.dev_fit_sha256)
     if fit.model_id != H3_MODEL_ID:
@@ -4494,7 +4603,8 @@ def _cmd_wp5_contract(args: Any) -> dict[str, Any]:
     rep = _replacement_args(args)
     contract, outcomes = wp5_contract_values(
         args.wp5_decision, args.wp5_decision_sha256, args.dev_fit, args.dev_fit_sha256, args.campaign_dir,
-        replacement_campaign_dir=rep["replacement_campaign_dir"], rehearsal=bool(args.rehearsal))
+        replacement_campaign_dir=rep["replacement_campaign_dir"],
+        topup_campaign_dir=getattr(args, "topup_campaign_dir", None), rehearsal=bool(args.rehearsal))
     values = {**_flat(contract), **outcomes, "analysis_code_hash": analysis_code_hash()}
     if args.dry_run:
         if args.resign_record is not None:
@@ -4538,7 +4648,7 @@ def _cmd_freeze_3b(args: Any) -> dict[str, Any]:
     rows = None
     if fit3.selection_report is not None and sm.family_parts(fit3.selection_report.winning_family)[1]:
         dev3, _ = _dev_rows_of_provenance(fit3.provenance, fit3.model_id, args.campaign_dir, args.asset_root,
-                                          args.config, label="freeze-3b")
+                                          args.config, label="freeze-3b", **_topup_args(args))
         rows = list(dev3.train_rho)
     manifest = freeze_3b_v4(fit3, parent=parent, q1_state_contract=q1, final_schedule_hashes=hashes,
                             final_plans=final_plans, train_rho_rows=rows)
@@ -4588,7 +4698,7 @@ def _cmd_evaluate(args: Any) -> dict[str, Any]:
                                  "--dev-campaign-dir, --dev-config and --dev-asset-root")
             cr.check_asset_root(args.dev_campaign_dir, args.dev_asset_root)
             dev, _ = _dev_rows_of_provenance(man7.freeze_context.selection_provenance, H3_MODEL_ID, *dev_args,
-                                             label="evaluate", **_replacement_args(args))
+                                             label="evaluate", **_replacement_args(args), **_topup_args(args))
             emp = fit_emp_pmf_from_dev(dev)
     s7_inputs = None if args.s7_inputs is None else _read_json_file(args.s7_inputs, "S7 inputs")[0]
     m8_inputs = None if args.m8_inputs is None else _read_json_file(args.m8_inputs, "M8 inputs")[0]
@@ -4715,6 +4825,7 @@ def _campaigns_read(args: Any) -> list[Path]:
     else:
         dirs = [args.campaign_dir]
     dirs.append(getattr(args, "replacement_campaign_dir", None))
+    dirs.append(getattr(args, "topup_campaign_dir", None))
     return [Path(d) for d in dirs if d is not None]
 
 
@@ -4734,6 +4845,10 @@ def _parser() -> Any:
     repl = argparse.ArgumentParser(add_help=False)
     repl.add_argument("--replacement-campaign-dir", type=Path)
     repl.add_argument("--replacement-config", type=Path)
+    # reviewer ruling 2026-12-09 Q41: the DR-4 §5 top-up campaign (seed 113 TRAIN) and its config
+    topa = argparse.ArgumentParser(add_help=False)
+    topa.add_argument("--topup-campaign-dir", type=Path)
+    topa.add_argument("--topup-config", type=Path)
     frz = argparse.ArgumentParser(add_help=False)
     frz.add_argument("--dev-fit", type=Path, required=True)
     frz.add_argument("--dev-fit-sha256", required=True)
@@ -4745,11 +4860,11 @@ def _parser() -> Any:
     for flag in ("--parent-manifest", "--parent-receipt"):
         parent.add_argument(flag, type=Path)
     parent.add_argument("--parent-receipt-sha256")
-    f = sub.add_parser("fit-dev", parents=[common, dev, repl, parent])
+    f = sub.add_parser("fit-dev", parents=[common, dev, repl, topa, parent])
     f.add_argument("--model-id", choices=[H3_MODEL_ID, EXTERNAL_MODEL_ID], required=True)
-    z = sub.add_parser("freeze", parents=[common, dev, repl, frz])
+    z = sub.add_parser("freeze", parents=[common, dev, repl, topa, frz])
     z.add_argument("--pre-final-gate", type=Path)
-    sub.add_parser("freeze-3b", parents=[common, dev, frz, parent])
+    sub.add_parser("freeze-3b", parents=[common, dev, topa, frz, parent])
     w = sub.add_parser("wp5-contract", parents=[common, repl])
     w.add_argument("--campaign-dir", type=Path, required=True)
     w.add_argument("--wp5-decision", type=Path, required=True)
@@ -4758,7 +4873,8 @@ def _parser() -> Any:
     w.add_argument("--dev-fit-sha256", required=True)
     w.add_argument("--resign-record", type=Path)
     w.add_argument("--dry-run", action="store_true")
-    e = sub.add_parser("evaluate", parents=[common, repl])
+    w.add_argument("--topup-campaign-dir", type=Path)
+    e = sub.add_parser("evaluate", parents=[common, repl, topa])
     for flag in ("--manifest", "--receipt", "--campaign-dir", "--copy-receipt", "--asset-root", "--final-config",
                  "--opening-log"):
         e.add_argument(flag, type=Path, required=True)
