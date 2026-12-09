@@ -971,37 +971,59 @@ def g5_selection_report_v4(
     return report
 
 
+def _dev_rows_of_provenance(
+    provenance: Mapping[str, Any], model_id: str, campaign_dir: Path, asset_root: Path, campaign_config: Path, *,
+    label: str, replacement_campaign_dir: Path | None = None, replacement_campaign_config: Path | None = None,
+) -> tuple[DevRows, dict[str, str]]:
+    """The DEV row sets a DEV fit (or a frozen manifest's ``selection_provenance``) was made from, re-read from
+    the campaign: TRAIN and SELECTION for main7b (with the replacement runs the fit read, batch plan I3), TRAIN
+    for external3b. Refused when the campaign's ledger or asset digest, the replacement block, or the TRAIN /
+    train_rho split digests are not the recorded ones. ``sealed-final/`` is never opened."""
+    from analysis.adapter.common import run_plans
+    from analysis.adapter.model_rows import model_rows_v4, split_sha256
+
+    main = model_id == H3_MODEL_ID
+    rows, rows_report = model_rows_v4(Path(campaign_dir), Path(asset_root),
+                                      splits=["TRAIN", "SELECTION"] if main else ["TRAIN"],
+                                      plans=run_plans(Path(campaign_config)))
+    for key in ("ledger_sha256", "asset_manifest_sha256"):
+        if rows_report[key] != provenance.get(key):
+            raise ValueError(f"{label}: the campaign's {key} is not the DEV fit's")
+    # batch plan I3, signed note of 2026-12-08 line 1: G5 reads the replacement runs the DEV fit selected on
+    fit_block = provenance.get("replacement")
+    if (replacement_campaign_dir is None) != (fit_block is None):
+        raise ValueError(f"{label}: the DEV fit and this call disagree on the replacement campaign (give it exactly "
+                         "when the DEV fit read one)")
+    replacement_of: dict[str, str] = {}
+    if replacement_campaign_dir is not None:
+        if replacement_campaign_config is None:
+            raise ValueError(f"{label}: replacement_campaign_dir needs replacement_campaign_config")
+        rep_rows, _adm, replacement_of, block = replacement_rows_v4(
+            Path(campaign_dir), Path(replacement_campaign_dir), Path(replacement_campaign_config), Path(asset_root))
+        if _jsonable(block) != fit_block:
+            raise ValueError(f"{label}: the replacement campaign is not the one the DEV fit read")
+        rows = [*rows, *rep_rows]
+    dev = dev_row_sets(rows, model_id=model_id, require_selection=main, replacement_of=replacement_of)
+    for key, part in (("train_split_sha256", dev.train_kernel), ("train_rho_split_sha256", dev.train_rho)):
+        if split_sha256(part) != provenance.get(key):
+            raise ValueError(f"{label}: the campaign's {key} is not the DEV fit's")
+    return dev, replacement_of
+
+
 def _g5_inputs_from_campaign(
     campaign_dir: Path, asset_root: Path, campaign_config: Path, *, dev_fit_path: Path,
     expected_dev_fit_sha256: str, q1_state_contract: Mapping[str, Any],
     replacement_campaign_dir: Path | None = None, replacement_campaign_config: Path | None = None,
 ) -> tuple[DevFit, DevRows, list[dict[str, Any]], list[dict[str, Any]]]:
     from analysis.adapter.common import load_scenario_freeze, run_plans
-    from analysis.adapter.model_rows import model_rows_v4
     from analysis.adapter.selection_bundles import selection_bundles
 
     fit = load_dev_fit(Path(dev_fit_path), expected_sha256=expected_dev_fit_sha256)
     _g5_kernel_and_contract(fit, q1_state_contract)  # refuse before any row is read
     plans = run_plans(Path(campaign_config))
-    rows, rows_report = model_rows_v4(campaign_dir, asset_root, splits=["TRAIN", "SELECTION"], plans=plans)
-    for key in ("ledger_sha256", "asset_manifest_sha256"):
-        if rows_report[key] != fit.provenance.get(key):
-            raise ValueError(f"G5: the campaign's {key} is not the DEV fit's")
-    # batch plan I3, signed note of 2026-12-08 line 1: G5 reads the replacement runs the DEV fit selected on
-    fit_block = fit.provenance.get("replacement")
-    if (replacement_campaign_dir is None) != (fit_block is None):
-        raise ValueError("G5: the DEV fit and this call disagree on the replacement campaign (give it exactly when "
-                         "the DEV fit read one)")
-    replacement_of: dict[str, str] = {}
-    if replacement_campaign_dir is not None:
-        if replacement_campaign_config is None:
-            raise ValueError("G5: replacement_campaign_dir needs replacement_campaign_config")
-        rep_rows, _adm, replacement_of, block = replacement_rows_v4(
-            campaign_dir, Path(replacement_campaign_dir), Path(replacement_campaign_config), asset_root)
-        if _jsonable(block) != fit_block:
-            raise ValueError("G5: the replacement campaign is not the one the DEV fit read")
-        rows = [*rows, *rep_rows]
-    dev = dev_row_sets(rows, model_id=fit.model_id, require_selection=True, replacement_of=replacement_of)
+    dev, replacement_of = _dev_rows_of_provenance(
+        fit.provenance, fit.model_id, campaign_dir, asset_root, campaign_config, label="G5",
+        replacement_campaign_dir=replacement_campaign_dir, replacement_campaign_config=replacement_campaign_config)
     dev_ids = [r for r in fit.provenance["selection_run_ids"] if r not in replacement_of]
     records, bundles, _report = selection_bundles(
         campaign_dir, asset_root, plans=plans, freeze=load_scenario_freeze(Path(campaign_dir)), run_ids=dev_ids)
@@ -3514,6 +3536,446 @@ def evaluate_e5_v4(
     })
 
 
+def score_e5_v4(
+    manifest_7b: Any, manifest_3b: Any | None, bundles_e5: Sequence[Mapping[str, Any]], *, campaign_dir: Path,
+    expected_ledger_sha256: str, expected_sha256_7b: str, expected_sha256_3b: str | None, **evaluate_kwargs: Any,
+) -> dict[str, Any]:
+    """The E5 scoring step of the FINAL-opening tool (Plan D Task 11's ``evaluate`` calls this, not
+    ``evaluate_e5_v4`` directly). The F9 gap (batch plan, answers to Q33): ``final_run_completeness_v4`` on the
+    frozen 3B / E5 schedule, refusing before any E5 scoring (reviewer ruling 2026-12-08 Q33 g): a bundle outside
+    the frozen 3B FINAL schedule (run id or schedule SHA-256), a ledger that is not the opened one, and
+    ``frozen_final_runs_not_given`` other than the ledger's non-COMPLETE E5 runs; the report carries the check
+    (with each missing run's loss reason) and ``frozen_final_runs_not_given``. The 3B manifest is verified
+    against ``expected_sha256_3b`` before its schedule is trusted. Without a 3B freeze, E5 is not opened
+    (sample-size record §6A.5): no E5 bundle may be given, and the report is NOT_EVALUATED."""
+    from analysis.main import service_model as sm
+
+    if manifest_3b is None:
+        if bundles_e5:
+            raise FinalRunCompletenessError(f"{len(bundles_e5)} E5 bundles given without a verified 3B freeze; E5 is "
+                                            "not opened without one (sample-size record §6A.5)")
+        return evaluate_e5_v4(manifest_7b, None, [], expected_sha256_7b=expected_sha256_7b, expected_sha256_3b=None,
+                              **evaluate_kwargs)
+    sm.verify_model_manifest(manifest_3b, str(expected_sha256_3b))
+    completeness = final_run_completeness_v4(manifest_3b, bundles_e5, campaign_dir=campaign_dir,
+                                              expected_ledger_sha256=expected_ledger_sha256)
+    rep = evaluate_e5_v4(manifest_7b, manifest_3b, bundles_e5, expected_sha256_7b=expected_sha256_7b,
+                         expected_sha256_3b=expected_sha256_3b, **evaluate_kwargs)
+    given = sorted(str(b.get("run_id")) for b in bundles_e5)
+    if sorted(rep.get("measured", {})) != given:
+        raise FinalRunCompletenessError("the E5 report's measured runs differ from the checked E5 bundles")
+    return {**rep, "final_run_completeness": completeness,
+            "frozen_final_runs_not_given": sorted(completeness["runs_not_given"])}
+
+
+# ------------------------------------------------------------------------------------------------
+# Plan D Task 11: ``python -m analysis.main.pipeline_v4`` (fit-dev, freeze, freeze-3b, evaluate). Batch plan
+# A5; record 2 of 2026-12-07 §4; reviewer ruling 2026-12-08 Q7/Q26 (rulings Q27, Q33). Every subcommand
+# refuses an existing ``--out``; ``--rehearsal`` follows ``diagnostics_v4.main`` (``analysis_guard``'s rules on
+# every campaign read, without parsing ``sealed-final/``; ``allow_rehearsal_data`` around the work). ``freeze`` runs the Q7 order: freeze_v4 ->
+# G5 on the frozen contract (FROZEN_WP5 only) -> G5 status into the v2 receipt (write_v4_freeze_bundle,
+# Q26 a). ``evaluate`` does every check that needs no FINAL file first, then opens FINAL only through Plan C's
+# sealed gate (``campaign_rows.open_sealed_final_gate``), converts with ``final_bundles`` and scores through
+# ``score_final_v4`` (7B) and ``score_e5_v4`` (E5). FINAL values go to files, never to stdout.
+
+CLI_RUN_FILE: Final = "pipeline-v4-run.json"
+FINAL_REPORT_FILE: Final = "final-evaluation-v4.json"
+E5_REPORT_FILE: Final = "e5-evaluation-v4.json"
+MODEL_FREEZE_DIR: Final = "model-freeze"
+G5_DIR: Final = "g5"
+H1B_REPORT_SCHEMA: Final = "paper1-h1b-scv1-v1"
+MU_HAT_USED_HAS_NULL: Final = "MU_HAT_USED_HAS_NULL"
+MU_HAT_CHECK_RULE: Final = (
+    "reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block "
+    "(P1); L1 / L1-const become NOT_EVALUATED_NO_MU_HAT and H1 / H4 NOT_EVALUATED. Reported, not refused: the "
+    "decision is the researcher's"
+)
+
+
+def mu_hat_check_v4(block: Mapping[str, Any]) -> dict[str, Any]:
+    """Q33 (f): the c levels (1-based) whose frozen ``mu_hat_used`` is null, as a status for the freeze output."""
+    nulls = [c for c, v in enumerate(block["mu_hat_used"], start=1) if v is None]
+    return {"status": MU_HAT_USED_HAS_NULL if nulls else "COMPLETE", "null_levels_c": nulls,
+            "mu_hat_status": block.get("mu_hat_status"), "rule": MU_HAT_CHECK_RULE}
+
+
+def _read_json_file(path: Path, what: str) -> tuple[Any, str]:
+    import hashlib
+
+    data = Path(path).read_bytes()
+    try:
+        return json.loads(data), hashlib.sha256(data).hexdigest()
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{what} {path} is not JSON: {exc}") from exc
+
+
+def _write_new(path: Path, body: Any) -> str:
+    import hashlib
+
+    from analysis.main.service_model import _canonical_json_bytes
+
+    data = _canonical_json_bytes(body)
+    with Path(path).open("xb") as handle:
+        handle.write(data)
+    return hashlib.sha256(data).hexdigest()
+
+
+def _model_final_hashes(path: Path, final_plans: Mapping[str, Any], model_id: str) -> tuple[dict[str, str], str]:
+    """The model's runs of ``final-schedule-hashes.json`` (``python -m analysis.adapter schedule-hashes``,
+    FINAL design data; the sealed gate re-derives them at opening, ``final_bundles._bind_gate``)."""
+    from analysis.adapter.common import plan_field
+
+    body, sha = _read_json_file(path, "final schedule hashes")
+    hashes = body.get("final_schedule_sha256_by_run") if isinstance(body, dict) else None
+    if not isinstance(hashes, dict) or body.get("splits") != ["FINAL"]:
+        raise ValueError(f"{path} is not a FINAL final-schedule-hashes.json (python -m analysis.adapter schedule-hashes)")
+    own = {rid for rid, p in final_plans.items() if plan_field(p, "model_id") == model_id}
+    return {str(k): str(v) for k, v in hashes.items() if k in own}, sha
+
+
+def _h1b_of(path: Path | None, fit: DevFit) -> tuple[dict[str, Any] | None, str | None]:
+    """The H1b record copied into the freeze (Plan D Task 5): the pre-FINAL H1b report of ``h1b_scv1``, bound
+    to the DEV campaign of the fit (same ledger SHA-256)."""
+    if path is None:
+        return None, None
+    body, sha = _read_json_file(path, "pre-FINAL gate H1b report")
+    if not isinstance(body, dict) or body.get("schema_version") != H1B_REPORT_SCHEMA:
+        raise ValueError(f"--pre-final-gate {path} is not a {H1B_REPORT_SCHEMA} report (h1b_scv1)")
+    if body.get("ledger_sha256") != fit.provenance.get("ledger_sha256"):
+        raise ValueError("--pre-final-gate: the H1b report's ledger_sha256 is not the DEV fit's ledger")
+    return {**body, "status": "RECORDED", "source_file_sha256": sha}, sha
+
+
+def _verified_bundle(manifest_path: Path, receipt_path: Path, receipt_sha256: str) -> tuple[Any, dict[str, Any]]:
+    from analysis.main import service_model as sm
+
+    man, _sha = sm.load_frozen_model_bundle(Path(manifest_path), Path(receipt_path),
+                                            expected_receipt_sha256=receipt_sha256)
+    return man, sm.read_verified_freeze_receipt(Path(receipt_path), expected_receipt_sha256=receipt_sha256)
+
+
+def _replacement_args(args: Any) -> dict[str, Any]:
+    d, c = getattr(args, "replacement_campaign_dir", None), getattr(args, "replacement_config", None)
+    if (d is None) != (c is None):
+        raise ValueError("--replacement-campaign-dir and --replacement-config go together")
+    return {"replacement_campaign_dir": d, "replacement_campaign_config": c}
+
+
+def _freeze_info(info: Mapping[str, Any]) -> dict[str, Any]:
+    return {"manifest_path": str(info["manifest_path"]), "receipt_path": str(info["receipt_path"]),
+            "receipt_sha256": str(info["receipt_sha256"]), "manifest_sha256": str(info["manifest_sha256"])}
+
+
+def _warn_mu_hat(check: Mapping[str, Any], model_id: str) -> None:
+    import sys
+
+    if check["status"] != "COMPLETE":
+        print(f"WARNING: {MU_HAT_USED_HAS_NULL}: {model_id} mu_hat_used is null at c = {check['null_levels_c']} "
+              f"(mu_hat_status {check['mu_hat_status']}); {MU_HAT_CHECK_RULE}", file=sys.stderr)
+
+
+def _cmd_fit_dev(args: Any) -> dict[str, Any]:
+    from analysis.preregistered.campaign_rows import check_asset_root
+
+    rep = _replacement_args(args)
+    check_asset_root(args.campaign_dir, args.asset_root)
+    parent_args = (args.parent_manifest, args.parent_receipt, args.parent_receipt_sha256)
+    if args.model_id == H3_MODEL_ID:
+        if any(a is not None for a in parent_args):
+            raise ValueError("--parent-* are given for the 3B fit only")
+        fit = fit_dev_v4(args.campaign_dir, args.asset_root, args.config, model_id=args.model_id, **rep)
+        parent_sha = None
+    else:
+        if not all(a is not None for a in parent_args):
+            raise ValueError("the 3B fit needs --parent-manifest, --parent-receipt and --parent-receipt-sha256")
+        if rep["replacement_campaign_dir"] is not None:
+            raise ValueError("replacement runs are SELECTION runs of main7b; the 3B fit takes none")
+        parent, _ = _verified_bundle(*parent_args)
+        fit = fit_3b_v4(args.campaign_dir, args.asset_root, args.config, parent=parent)
+        parent_sha = parent.manifest_sha256
+    info = write_dev_fit(fit, args.out)
+    run = {"argv": args.argv, "rehearsal": bool(args.rehearsal), "model_id": fit.model_id,
+           "dev_fit_path": info["path"], "dev_fit_sha256": info["sha256"], "parent_manifest_sha256": parent_sha}
+    _write_new(Path(args.out) / CLI_RUN_FILE, run)
+    return {"out": str(args.out), "dev_fit_sha256": info["sha256"]}
+
+
+def _cmd_freeze(args: Any) -> dict[str, Any]:
+    """7B freeze, Q7 order: freeze_v4 -> G5 on the frozen contract -> G5 status into the v2 receipt."""
+    from analysis.adapter.common import run_plans
+    from analysis.main import service_model as sm
+    from analysis.preregistered.campaign_rows import check_asset_root
+
+    rep = _replacement_args(args)
+    check_asset_root(args.campaign_dir, args.asset_root)
+    fit = load_dev_fit(args.dev_fit, expected_sha256=args.dev_fit_sha256)
+    if fit.model_id != H3_MODEL_ID:
+        raise ValueError(f"freeze freezes {H3_MODEL_ID}; the 3B DEV fit goes to freeze-3b")
+    q1, contract_sha = _read_json_file(args.wp5_contract, "WP5 contract")
+    h1b, h1b_sha = _h1b_of(args.pre_final_gate, fit)
+    final_plans = run_plans(args.final_config)
+    hashes, hashes_sha = _model_final_hashes(args.final_schedule_hashes, final_plans, fit.model_id)
+    kernel = fit.selection_report is not None
+    dev = None
+    if kernel:  # the *_rho clamp rows and the M3-empPMF rows: the DEV fit's own row sets, re-read and checked
+        dev, _ = _dev_rows_of_provenance(fit.provenance, fit.model_id, args.campaign_dir, args.asset_root,
+                                         args.config, label="freeze", **rep)
+    rho = kernel and sm.family_parts(fit.selection_report.winning_family)[1]
+    manifest = freeze_v4(fit, q1_state_contract=q1, final_schedule_hashes=hashes, final_plans=final_plans, h1b=h1b,
+                         train_rho_rows=list(dev.train_rho) if rho else None)
+    block = v4_block(manifest)
+    out = Path(args.out)
+    out.mkdir(parents=True)
+    g5_report = None
+    if block["wp5_status"]["status"] == "FROZEN_WP5":
+        g5_report = g5_report_from_campaign_v4(args.campaign_dir, args.asset_root, args.config, dev_fit_path=args.dev_fit,
+                                               expected_dev_fit_sha256=args.dev_fit_sha256, q1_state_contract=q1,
+                                               out_dir=out / G5_DIR, **rep)
+        g5 = g5_status(json.loads(Path(g5_report["path"]).read_bytes()), report_sha256=g5_report["sha256"])
+    elif not kernel:
+        g5 = g5_not_evaluated_status(NO_KERNEL_NOT_EVALUATED["G5"])
+    else:
+        g5 = g5_not_evaluated_status(f"WP5 not frozen: {block['wp5_status'].get('reason')}")
+    info = write_v4_freeze_bundle(manifest, out / MODEL_FREEZE_DIR,
+                                  sealed_final_inventory_sha256=args.sealed_final_inventory_sha256, g5_diagnostic=g5,
+                                  emp_pmf_dev=dev)
+    check = mu_hat_check_v4(block)
+    _warn_mu_hat(check, fit.model_id)
+    run = {"argv": args.argv, "rehearsal": bool(args.rehearsal), "model_id": fit.model_id,
+           "dev_fit_sha256": args.dev_fit_sha256, "wp5_contract_file_sha256": contract_sha,
+           "h1b_report_file_sha256": h1b_sha, "final_schedule_hashes_file_sha256": hashes_sha,
+           "g5_report": g5_report, "g5_outcome": g5["outcome"], "model_freeze": _freeze_info(info),
+           "mu_hat_check": check}
+    _write_new(out / CLI_RUN_FILE, run)
+    return {"out": str(out), "receipt_sha256": info["receipt_sha256"], "mu_hat_check": check["status"]}
+
+
+def _cmd_freeze_3b(args: Any) -> dict[str, Any]:
+    from analysis.adapter.common import run_plans
+    from analysis.main import service_model as sm
+    from analysis.preregistered.campaign_rows import check_asset_root
+
+    check_asset_root(args.campaign_dir, args.asset_root)
+    fit3 = load_dev_fit(args.dev_fit, expected_sha256=args.dev_fit_sha256)
+    if fit3.model_id != EXTERNAL_MODEL_ID:
+        raise ValueError(f"freeze-3b freezes {EXTERNAL_MODEL_ID}; the 7B DEV fit goes to freeze")
+    parent, _ = _verified_bundle(args.parent_manifest, args.parent_receipt, args.parent_receipt_sha256)
+    q1, contract_sha = _read_json_file(args.wp5_contract, "WP5 contract")
+    final_plans = run_plans(args.final_config)
+    hashes, hashes_sha = _model_final_hashes(args.final_schedule_hashes, final_plans, fit3.model_id)
+    rows = None
+    if fit3.selection_report is not None and sm.family_parts(fit3.selection_report.winning_family)[1]:
+        dev3, _ = _dev_rows_of_provenance(fit3.provenance, fit3.model_id, args.campaign_dir, args.asset_root,
+                                          args.config, label="freeze-3b")
+        rows = list(dev3.train_rho)
+    manifest = freeze_3b_v4(fit3, parent=parent, q1_state_contract=q1, final_schedule_hashes=hashes,
+                            final_plans=final_plans, train_rho_rows=rows)
+    out = Path(args.out)
+    out.mkdir(parents=True)
+    info = write_v4_freeze_bundle(manifest, out / MODEL_FREEZE_DIR,
+                                  sealed_final_inventory_sha256=args.sealed_final_inventory_sha256,
+                                  g5_diagnostic=g5_not_evaluated_status(G5_NOT_EVALUATED_3B),
+                                  parent_manifest_sha256=parent.manifest_sha256)
+    check = mu_hat_check_v4(v4_block(manifest))
+    _warn_mu_hat(check, fit3.model_id)
+    run = {"argv": args.argv, "rehearsal": bool(args.rehearsal), "model_id": fit3.model_id,
+           "dev_fit_sha256": args.dev_fit_sha256, "parent_manifest_sha256": parent.manifest_sha256,
+           "wp5_contract_file_sha256": contract_sha, "final_schedule_hashes_file_sha256": hashes_sha,
+           "model_freeze": _freeze_info(info), "mu_hat_check": check}
+    _write_new(out / CLI_RUN_FILE, run)
+    return {"out": str(out), "receipt_sha256": info["receipt_sha256"], "mu_hat_check": check["status"]}
+
+
+def _cmd_evaluate(args: Any) -> dict[str, Any]:
+    """FINAL scoring. Every check that needs no FINAL file runs before the sealed gate logs its opening."""
+    import analysis.adapter.final_bundles as fb
+    from analysis.adapter.common import load_scenario_freeze, run_plans
+    from analysis.preregistered import campaign_rows as cr
+
+    three = (args.manifest_3b, args.receipt_3b, args.receipt_3b_sha256)
+    if any(a is not None for a in three) and not all(a is not None for a in three):
+        raise ValueError("--manifest-3b, --receipt-3b and --receipt-3b-sha256 go together")
+    if all(a is not None for a in three) == bool(args.external3b_not_frozen):
+        raise ValueError("give either the 3B freeze (--manifest-3b ...) or --external3b-not-frozen, not both or neither")
+    cr.check_asset_root(args.campaign_dir, args.asset_root)
+    man7, receipt7 = _verified_bundle(args.manifest, args.receipt, args.receipt_sha256)
+    if REFIT_3B_BLOCK_KEY in v4_block(man7):
+        raise ValueError("--manifest must be the 7B freeze; the 3B freeze goes to --manifest-3b")
+    man3 = None
+    if three[0] is not None:
+        man3, _ = _verified_bundle(*three)
+        verify_carried_manifest(man3, parent=man7)
+    emp_record, emp = None, None
+    bundle_dir = Path(args.manifest).parent
+    if (bundle_dir / EMP_PMF_RECORD_FILE).exists():
+        emp_record = read_emp_pmf_record(bundle_dir)
+        if emp_record["status"] == "FITTED":  # Q32 (d): refit from the DEV TRAIN rows, checked by digest at scoring
+            dev_args = (args.dev_campaign_dir, args.dev_asset_root, args.dev_config)
+            if not all(a is not None for a in dev_args):
+                raise ValueError("M3-empPMF is refitted from DEV TRAIN rows at FINAL scoring (Q32 d): give "
+                                 "--dev-campaign-dir, --dev-config and --dev-asset-root")
+            cr.check_asset_root(args.dev_campaign_dir, args.dev_asset_root)
+            dev, _ = _dev_rows_of_provenance(man7.freeze_context.selection_provenance, H3_MODEL_ID, *dev_args,
+                                             label="evaluate", **_replacement_args(args))
+            emp = fit_emp_pmf_from_dev(dev)
+    s7_inputs = None if args.s7_inputs is None else _read_json_file(args.s7_inputs, "S7 inputs")[0]
+    m8_inputs = None if args.m8_inputs is None else _read_json_file(args.m8_inputs, "M8 inputs")[0]
+    freeze = load_scenario_freeze(args.campaign_dir)
+    gate = cr.open_sealed_final_gate(
+        args.campaign_dir, copy_receipt=args.copy_receipt, freeze=freeze,
+        main7b=cr.FrozenBinding(Path(args.manifest), Path(args.receipt), args.receipt_sha256),
+        external3b=None if man3 is None else cr.FrozenBinding(Path(three[0]), Path(three[1]), str(three[2])),
+        external3b_not_frozen=bool(args.external3b_not_frozen), opening_log=args.opening_log,
+        reopen_reason=args.reopen_reason)
+    if gate.manifest_sha256 != man7.manifest_sha256:
+        raise ValueError("the sealed gate opened another 7B manifest than the one verified here")
+    # excluded runs are not refused here: score_final_v4 / score_e5_v4 tie them to the ledger (Q33 g)
+    bundles, adapter_report = fb.final_bundles(args.campaign_dir, args.asset_root, gate=gate,
+                                               plans=run_plans(args.final_config), freeze=freeze,
+                                               allow_excluded_runs=True)
+    by_model: dict[str, list[dict[str, Any]]] = {H3_MODEL_ID: [], EXTERNAL_MODEL_ID: []}
+    for b in bundles:
+        if b.get("model_id") not in by_model:
+            raise ValueError(f"FINAL bundle {b.get('run_id')!r} of unknown model {b.get('model_id')!r}")
+        by_model[str(b["model_id"])].append(b)
+    ledger_sha = gate.sealed.source_ledger_sha256
+    rep7 = score_final_v4(man7, by_model[H3_MODEL_ID], campaign_dir=args.campaign_dir,
+                          expected_ledger_sha256=ledger_sha, expected_manifest_sha256=man7.manifest_sha256,
+                          freeze_receipt=receipt7, emp_pmf=emp, emp_pmf_record=emp_record, s7_inputs=s7_inputs,
+                          m8_inputs=m8_inputs)
+    rep5 = score_e5_v4(man7, man3, by_model[EXTERNAL_MODEL_ID], campaign_dir=args.campaign_dir,
+                       expected_ledger_sha256=ledger_sha, expected_sha256_7b=man7.manifest_sha256,
+                       expected_sha256_3b=None if man3 is None else man3.manifest_sha256)
+    out = Path(args.out)
+    out.mkdir(parents=True)
+    final_sha = _write_new(out / FINAL_REPORT_FILE, rep7)
+    e5_sha = _write_new(out / E5_REPORT_FILE, rep5)
+    opening = {"event": gate.opening_event, "time_utc": gate.opening_time_utc,
+               "line_sha256": gate.opening_line_sha256}
+    run = {"argv": args.argv, "rehearsal": bool(args.rehearsal), "manifest_sha256": man7.manifest_sha256,
+           "receipt_sha256": args.receipt_sha256,
+           "manifest_3b_sha256": None if man3 is None else man3.manifest_sha256, "opening": opening,
+           "ledger_sha256": ledger_sha, "adapter_report": _jsonable(adapter_report),
+           "outputs": {FINAL_REPORT_FILE: final_sha, E5_REPORT_FILE: e5_sha}}
+    _write_new(out / CLI_RUN_FILE, run)
+    return {"out": str(out), "outputs": run["outputs"]}  # digests only: FINAL values are never printed
+
+
+def _rehearsal_guard(campaign_dir: Path, *, rehearsal_flag: bool, out: Path) -> None:
+    """``nvidia_rehearsal.analysis_guard`` (``--rehearsal`` exactly when the data is a rehearsal; a rehearsal
+    output only under ``~/paper1-results/rehearsal/``), with the same three refusals, except that the scan for
+    rehearsal-flagged ``bundle.json`` files skips ``sealed-final/``: ``is_rehearsal_data`` parses every
+    ``bundle.json`` under the campaign, FINAL bundles included, before any gate (guardrail 7; found by the
+    Plan D Task 11 spy test). After the sealed gate opens, ``load_rows`` refuses a rehearsal FINAL bundle unless
+    ``allow_rehearsal_data`` is open (``refuse_rehearsal_bundle``)."""
+    from analysis.preregistered.campaign_rows import FINAL_DIR
+    from paper1.nvidia_rehearsal import (
+        REHEARSAL_MARKER,
+        RehearsalError,
+        flagged_rehearsal_documents,
+        results_destination_ok,
+    )
+
+    root = Path(campaign_dir)
+    data = (root / REHEARSAL_MARKER).exists() or any(
+        flagged_rehearsal_documents(child) for child in (sorted(root.iterdir()) if root.is_dir() else [])
+        if child.is_dir() and child.name != FINAL_DIR)
+    if data and not rehearsal_flag:
+        raise RehearsalError("REHEARSAL_DATA_WITHOUT_FLAG: this campaign is a rehearsal; pass --rehearsal")
+    if rehearsal_flag and not data:
+        raise RehearsalError("REHEARSAL_FLAG_ON_REAL_DATA: --rehearsal given for a real campaign")
+    if rehearsal_flag and not results_destination_ok(out):
+        raise RehearsalError(f"REHEARSAL_OUTPUT_OUTSIDE_RESULTS: {out} is not under ~/paper1-results/rehearsal/")
+
+
+def _campaigns_read(args: Any) -> list[Path]:
+    cmd = args.cmd
+    if cmd == "evaluate":
+        dirs = [args.campaign_dir, args.dev_campaign_dir]
+    else:
+        dirs = [args.campaign_dir]
+    dirs.append(getattr(args, "replacement_campaign_dir", None))
+    return [Path(d) for d in dirs if d is not None]
+
+
+def _parser() -> Any:
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="python -m analysis.main.pipeline_v4",
+                                     description="The campaign v4 analysis chain (Plan D Task 11).")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--out", type=Path, required=True)
+    common.add_argument("--rehearsal", action="store_true",
+                        help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)")
+    dev = argparse.ArgumentParser(add_help=False)
+    for flag in ("--campaign-dir", "--asset-root", "--config"):
+        dev.add_argument(flag, type=Path, required=True)
+    repl = argparse.ArgumentParser(add_help=False)
+    repl.add_argument("--replacement-campaign-dir", type=Path)
+    repl.add_argument("--replacement-config", type=Path)
+    frz = argparse.ArgumentParser(add_help=False)
+    frz.add_argument("--dev-fit", type=Path, required=True)
+    frz.add_argument("--dev-fit-sha256", required=True)
+    frz.add_argument("--wp5-contract", type=Path, required=True)
+    frz.add_argument("--final-config", type=Path, required=True)
+    frz.add_argument("--final-schedule-hashes", type=Path, required=True)
+    frz.add_argument("--sealed-final-inventory-sha256", required=True)
+    parent = argparse.ArgumentParser(add_help=False)
+    for flag in ("--parent-manifest", "--parent-receipt"):
+        parent.add_argument(flag, type=Path)
+    parent.add_argument("--parent-receipt-sha256")
+    f = sub.add_parser("fit-dev", parents=[common, dev, repl, parent])
+    f.add_argument("--model-id", choices=[H3_MODEL_ID, EXTERNAL_MODEL_ID], required=True)
+    z = sub.add_parser("freeze", parents=[common, dev, repl, frz])
+    z.add_argument("--pre-final-gate", type=Path)
+    sub.add_parser("freeze-3b", parents=[common, dev, frz, parent])
+    e = sub.add_parser("evaluate", parents=[common, repl])
+    for flag in ("--manifest", "--receipt", "--campaign-dir", "--copy-receipt", "--asset-root", "--final-config",
+                 "--opening-log"):
+        e.add_argument(flag, type=Path, required=True)
+    e.add_argument("--receipt-sha256", required=True)
+    for flag in ("--manifest-3b", "--receipt-3b", "--dev-campaign-dir", "--dev-config", "--dev-asset-root",
+                 "--s7-inputs", "--m8-inputs"):
+        e.add_argument(flag, type=Path)
+    e.add_argument("--receipt-3b-sha256")
+    e.add_argument("--external3b-not-frozen", action="store_true")
+    e.add_argument("--reopen-reason")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """``python -m analysis.main.pipeline_v4 {fit-dev,freeze,freeze-3b,evaluate}``; 0 on success, 2 refused."""
+    import sys
+    from contextlib import nullcontext
+
+    argv = list(sys.argv[1:] if argv is None else argv)
+    args = _parser().parse_args(argv)
+    args.argv = argv
+    if args.cmd == "freeze-3b" and None in (args.parent_manifest, args.parent_receipt, args.parent_receipt_sha256):
+        print("refused: freeze-3b needs --parent-manifest, --parent-receipt and --parent-receipt-sha256",
+              file=sys.stderr)
+        return 2
+    if args.out.exists() or args.out.is_symlink():
+        print(f"refusing to overwrite {args.out}", file=sys.stderr)
+        return 2
+    from analysis.main.service_model import ManifestIntegrityError
+    from analysis.preregistered.campaign_rows import allow_rehearsal_data
+
+    handler = {"fit-dev": _cmd_fit_dev, "freeze": _cmd_freeze, "freeze-3b": _cmd_freeze_3b,
+               "evaluate": _cmd_evaluate}[args.cmd]
+    try:
+        for campaign in _campaigns_read(args):
+            _rehearsal_guard(campaign, rehearsal_flag=args.rehearsal, out=args.out)
+        with allow_rehearsal_data() if args.rehearsal else nullcontext():
+            summary = handler(args)
+    except (ValueError, ManifestIntegrityError, OSError, KeyError, TypeError) as exc:
+        print(f"refused: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(summary, sort_keys=True))
+    return 0
+
+
 __all__ = [
     "B0_FAMILY",
     "DECOMPOSITION_CELLS",
@@ -3572,7 +4034,9 @@ __all__ = [
     "lambda_max_v4",
     "load_dev_fit",
     "m8_final_v4",
+    "main",
     "measured_run",
+    "mu_hat_check_v4",
     "oracle_scenario",
     "predict_run",
     "q_adm_residual_diagnostic",
@@ -3581,6 +4045,7 @@ __all__ = [
     "rq3_v4",
     "s7_block_v4",
     "score_cell_v4",
+    "score_e5_v4",
     "sensitivity_block",
     "stationary_curves_v4",
     "v4_block",
@@ -3589,3 +4054,7 @@ __all__ = [
     "write_dev_fit",
     "write_v4_freeze_bundle",
 ]
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
