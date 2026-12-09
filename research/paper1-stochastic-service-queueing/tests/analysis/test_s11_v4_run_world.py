@@ -17,6 +17,7 @@ not run here. Synthetic data only: the sealed-final digest is the tree's own (a 
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -83,6 +84,59 @@ def test_the_wp5_contract_follows_the_fit(ran):
         assert out["freeze_7b"]["g5_report"] is not None  # Q7 order: G5 on the frozen contract
     else:
         assert contract["status"] == "UNSUPPORTED" and contract["reason"]
+
+
+def test_run_world_reaches_render_all_with_e3_e6_e5_and_one_opening(ran):
+    """End to end (F10, reviewer ruling 2026-12-09 Q37 point 5; replaces the single-model gate-binding reproducer):
+    ``run_world`` -> ``evaluate`` -> ``display_v4.render_all`` with E3, E6 and E5 present; the opening log has
+    exactly one OPENED line; E6 offsets in the FINAL bundles equal the tree's gamma-renewal offsets."""
+    from analysis.adapter import final_bundles as fb
+    from analysis.adapter.common import load_scenario_freeze, plan_field, run_plans
+    from analysis.main import service_model as sm
+
+    out, refused = ran
+    assert refused is None, refused and refused.stderr
+    assert [s["exit_code"] for s in out["steps"]] == [0, 0, 0, 0, 0]
+    lines = [json.loads(x) for x in Path(out["opening_log"]).read_text().splitlines()]
+    assert [line["event"] for line in lines] == ["OPENED"] and lines[0]["external3b_status"] == "BOUND"
+    assert out["display"] and all(Path(out["display_dir"], n).is_file() for n in out["display"])
+    assert out["data_label"] == s11.SYNTHETIC_DATA_LABEL
+
+    info = out["trees"]["final"]
+    plans = run_plans(Path(info["config"]))
+    stage_runs = {st: sorted(r for r, p in plans.items() if plan_field(p, "stage") == st) for st in ("E3", "E5", "E6")}
+    assert all(stage_runs.values())
+    rep = json.loads(Path(out["final_report_path"]).read_text())
+    assert sorted(rep["per_run"]) == sorted(stage_runs["E3"] + stage_runs["E6"])
+    assert {rep["per_run"][r]["cell"] for r in stage_runs["E6"]} == {"E6:0.75"}
+    assert rep["frozen_final_runs_not_given"] == []
+    rep5 = json.loads(Path(out["e5_report_path"]).read_text())
+    assert rep5["status"] == "EVALUATED" and sorted(rep5["measured"]) == stage_runs["E5"]
+
+    # E6 bundles as evaluate built them, rebuilt without a second opening: a fixture gate carrying the two frozen
+    # manifests' schedules (the sealed gate's per-model maps); the bundles are the adapter's FINAL bundles.
+    camp = Path(info["campaign_dir"])
+    freeze = load_scenario_freeze(camp)
+    hashes = {}
+    for key, model in (("freeze_7b", "main7b"), ("freeze_3b", "external3b")):
+        m = out[key]["model_freeze"]
+        man, _ = sm.load_frozen_model_bundle(Path(m["manifest_path"]), Path(m["receipt_path"]),
+                                             expected_receipt_sha256=m["receipt_sha256"])
+        hashes[model] = dict(man.freeze_context.evaluation_policy["queue_policy"]["final_schedule_sha256_by_run"])
+    line = lines[0]
+    gate = cr.FinalGate(line["main7b_manifest_sha256"], line["main7b_receipt_sha256"], cr._GATE_TOKEN,
+                        hashes["main7b"], sealed=cr.SealedBinding(**{k: line[k] for k in cr.SealedBinding.__dataclass_fields__}),
+                        schedule_hashes_by_model=hashes)
+    with cr.allow_rehearsal_data():
+        bundles, _report = fb.final_bundles(camp, Path(info["asset_root"]), gate=gate, plans=plans, freeze=freeze,
+                                            models=["main7b"])
+    e6 = {b["run_id"]: b for b in bundles if b["stage"] == "E6"}
+    assert sorted(e6) == stage_runs["E6"]
+    for rid, b in e6.items():
+        gamma = list(freeze.concrete_schedules[rid].arrival_offsets_s)  # the tree's gamma-renewal offsets
+        assert [s["planned_offset_s"] for s in b["planned_schedule"]] == gamma
+        assert all(b2 > a for a, b2 in itertools.pairwise(gamma)) and gamma[-1] > 0.0
+        assert b["planned_rate_rps"] == float(freeze.concrete_schedules[rid].actual_lambda)
 
 
 # --- F10 (reviewer ruling 2026-12-09 Q37 points 1-2): refusals that need no FINAL content come before the
