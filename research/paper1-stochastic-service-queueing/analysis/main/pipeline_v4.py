@@ -672,6 +672,11 @@ def _mu_hat_of_model(campaign_dir: Path, asset_root: Path, model_id: str, *,
     return after
 
 
+def _topup_kw(topup_campaign_dir: Path | None) -> dict[str, Any]:
+    """``topup_campaign_dir`` as a keyword only when given: without a top-up the call is today's."""
+    return {} if topup_campaign_dir is None else {"topup_campaign_dir": topup_campaign_dir}
+
+
 def _mu_precision(mu_hat: Mapping[str, Any]) -> dict[str, Any]:
     """The DR-2 R2.6 precision gate of a mu-hat result: the failing c levels (1-based), or NOT_COMPUTED."""
     estimate = mu_hat.get("estimate") if isinstance(mu_hat, Mapping) else None
@@ -1173,7 +1178,7 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
                            length_model=length_model)
         s0_identity, s0_status = sm.s0_identity_payload(s0_fit), s0_fit.status
     lap("s0")
-    mu_hat = _mu_hat_of_model(campaign_dir, asset_root, model_id, topup_campaign_dir=topup_campaign_dir)
+    mu_hat = _mu_hat_of_model(campaign_dir, asset_root, model_id, **_topup_kw(topup_campaign_dir))
     lambda_cap = mu_hat.get("lambda_cap_hat_rps")
     lap("mu_hat")
     freeze = load_scenario_freeze(campaign_dir)
@@ -2203,7 +2208,7 @@ def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, pa
         report = carried_selection_report(parent.selection_report, refit_model)
         s0_fit = sm.fit_s0(list(dev.s0_rows), winning_family=report.winning_family, contract=cfg,
                            length_model=length_model)
-    mu_hat = _mu_hat_of_model(campaign_dir, asset_root, model_id, topup_campaign_dir=topup_campaign_dir)
+    mu_hat = _mu_hat_of_model(campaign_dir, asset_root, model_id, **_topup_kw(topup_campaign_dir))
     lambda_cap = mu_hat.get("lambda_cap_hat_rps")
     freeze = load_scenario_freeze(campaign_dir)
     deadlines = frozen_deadlines_s(freeze, model_id)
