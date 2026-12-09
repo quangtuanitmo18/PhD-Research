@@ -499,6 +499,11 @@ _ACTIONS: Final = {
 }
 
 
+# Signed FEWER_SELECTION_RUNS record of 2026-12-09 §3 (F13): the WP5 inputs read from the DEV fit (eligible
+# kernel) and from the G5 report carry the flag when a SELECTION run stays lost; absent otherwise.
+FEWER_SELECTION_RUNS_KEY: Final = "fewer_selection_runs"
+
+
 def _file_sha256(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -518,8 +523,11 @@ def g5_from_selection_report(report_path: Path, expected_sha256: str) -> dict[st
     decision = report.get("adequacy_decision")
     if decision not in G5_OUTCOME_OF_DECISION:
         raise ValueError(f"{path}: unknown adequacy_decision {decision!r}")
-    return {"gate": "G5", "outcome": G5_OUTCOME_OF_DECISION[decision], "adequacy_decision": decision,
-            "report_path": str(path), "report_sha256": sha, "note": G5_NOTE}
+    out = {"gate": "G5", "outcome": G5_OUTCOME_OF_DECISION[decision], "adequacy_decision": decision,
+           "report_path": str(path), "report_sha256": sha, "note": G5_NOTE}
+    if FEWER_SELECTION_RUNS_KEY in report:
+        out[FEWER_SELECTION_RUNS_KEY] = report[FEWER_SELECTION_RUNS_KEY]  # signed record of 2026-12-09 §3
+    return out
 
 
 def attested_gate(gate: str, path: Path) -> dict[str, Any]:
@@ -614,8 +622,12 @@ def eligible_kernel_from_dev_fit(path: Path, expected_sha256: str) -> dict[str, 
     sel = body["selection_report"]
     if sel is not None and not (isinstance(sel, Mapping) and isinstance(sel.get("winning_family"), str)):
         raise ValueError(f"{path}: selection_report is neither null nor a report with a winning_family")
-    return {"eligible": sel is not None, "winning_family": None if sel is None else sel["winning_family"],
-            "dev_fit_path": str(path), "dev_fit_sha256": sha}
+    out = {"eligible": sel is not None, "winning_family": None if sel is None else sel["winning_family"],
+           "dev_fit_path": str(path), "dev_fit_sha256": sha}
+    provenance = body.get("provenance")
+    if isinstance(provenance, Mapping) and FEWER_SELECTION_RUNS_KEY in provenance:
+        out[FEWER_SELECTION_RUNS_KEY] = provenance[FEWER_SELECTION_RUNS_KEY]  # signed record of 2026-12-09 §3
+    return out
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -5329,9 +5329,16 @@ def evaluate_selection_adequacy(
                     )
                     iv_lo = dict(dl_ev["interval"])
                     iv_hi = dict(dl_ev["upper_bound_error_interval"])
-                    lo_span = max(abs(float(iv_lo["lower"])), abs(float(iv_lo["upper"])))
-                    hi_span = max(abs(float(iv_hi["lower"])), abs(float(iv_hi["upper"])))
-                    gov_iv = iv_hi if hi_span > lo_span else iv_lo
+                    if any(iv[k] is None for iv in (iv_lo, iv_hi) for k in ("lower", "upper")):
+                        # F13 (signed FEWER_SELECTION_RUNS record of 2026-12-09 §2, G5 on the runs present):
+                        # a cell with fewer runs than the decision minimum has no interval bounds; the label
+                        # (dl_ev["label"]) is unchanged and the displayed interval is the lower-error one,
+                        # the branch taken on a tie below
+                        gov_iv = iv_lo
+                    else:
+                        lo_span = max(abs(float(iv_lo["lower"])), abs(float(iv_lo["upper"])))
+                        hi_span = max(abs(float(iv_hi["lower"])), abs(float(iv_hi["upper"])))
+                        gov_iv = iv_hi if hi_span > lo_span else iv_lo
                     by_deadline_map[f"deadline_{dk}"] = {
                         "status": str(dl_ev["label"]),
                         "deadline_s": float(d_v),

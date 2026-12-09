@@ -153,6 +153,23 @@ REPLACEMENT_UNLABELLED: Final = (
     "REPLACEMENT_RUN_UNLABELLED: a replacement run (seeds 127/131/137) enters only in the place of the run it "
     "replaces (replacement_of; signed note of 2026-12-08 line 1)"
 )
+# Signed FEWER_SELECTION_RUNS record of 2026-12-09 (Category B; F13): an OPEN-DEV SELECTION run of main7b still
+# lost after the replacement rule (the replacement itself lost, the seeds 127/131/137 used up, or the
+# replacement's 5 % start stop; §1.1) is accepted only while each load keeps >= 2 runs and each seed keeps >= 2
+# loads (§1.2); the signed formulas run unchanged on the runs present (§2); every output carries the flag (§3).
+FEWER_SELECTION_RUNS: Final = "FEWER_SELECTION_RUNS"
+FEWER_SELECTION_RUNS_KEY: Final = "fewer_selection_runs"
+FEWER_SELECTION_RUNS_RECORD: Final = (
+    "docs/decisions/2026-12-09-paper1-fewer-selection-runs-record.md (signed 2026-12-09)"
+)
+FEWER_SELECTION_RUNS_MIN_RUNS_PER_LOAD: Final = 2  # record §1.2
+FEWER_SELECTION_RUNS_MIN_LOADS_PER_SEED: Final = 2  # record §1.2
+# the §1.1 reasons, as the replacement tooling names them (paper1.nvidia_commands / nvidia_capacity_qualification)
+LOST_REPLACEMENT_LOST: Final = "REPLACEMENT_LOST_ACCEPTED_FEWER_RUNS"
+LOST_SEEDS_USED_UP: Final = "MORE_LOST_RUNS_THAN_REPLACEMENT_SEEDS"
+LOST_START_STOP: Final = "REPLACEMENT_START_NOT_COLLECTED"
+REPLACEMENT_START_CHECK_FILE: Final = "qualification/replacement-start-capacity-main7b.json"
+REPLACEMENT_START_CHECK_SCHEMA: Final = "paper1-nvidia-replacement-start-capacity-v1"
 _LOST_RUN_SLOT = re.compile(r"-OPEN-DEV-RHO(\d{3})(?:-[A-Z_]+)?-seed(\d+)$")
 _STAGES: Final = {"main7b": ("CL-MIX1", "OPEN-DEV"), "external3b": ("CL-MIX1-3B", "OPEN-DEV-3B")}
 S0_CELL: Final = "K01"
@@ -173,6 +190,8 @@ class DevRows:
     selection_other: tuple[Mapping[str, Any], ...]  # every other SELECTION row of the model
     # replacement run id -> lost run id (signed note of 2026-12-08 line 1); empty without replacements
     replacement_of: tuple[tuple[str, str], ...] = ()
+    # the FEWER_SELECTION_RUNS flag block (signed record of 2026-12-09); None when no run is lost
+    fewer_selection_runs: Mapping[str, Any] | None = None
 
 
 def _require_nonempty(rows: Sequence[Mapping[str, Any]], name: str, model_id: str) -> None:
@@ -183,6 +202,7 @@ def _require_nonempty(rows: Sequence[Mapping[str, Any]], name: str, model_id: st
 def dev_row_sets(
     rows: Sequence[Mapping[str, Any]], *, model_id: str, require_selection: bool = True,
     replacement_of: Mapping[str, str] | None = None,
+    fewer_selection_runs: Mapping[str, Any] | None = None,
 ) -> DevRows:
     """Split DEV rows of one model into the sets of Plan D Task 1.
 
@@ -193,8 +213,10 @@ def dev_row_sets(
     seed 47/61/79 and load 0.40/0.75/0.92. A run of a replacement seed (127/131/137) fills the place of
     the run named in ``replacement_of`` (replacement run id -> lost run id): same load, one replacement per
     lost run, and no row of the lost run present (signed note of 2026-12-08 line 1; record 1 §6.1 a). An
-    unlabelled replacement run is refused. A lost run without a replacement leaves 8 runs and is refused:
-    how the SELECTION analyses read a cell with fewer runs is not signed.
+    unlabelled replacement run is refused. A lost run without a completed replacement is accepted only with
+    ``fewer_selection_runs`` (the flag block of ``fewer_selection_runs_v4``, signed FEWER_SELECTION_RUNS record
+    of 2026-12-09): the missing runs must be exactly the block's lost runs, and each load keeps >= 2 runs and
+    each seed >= 2 loads (§1.2); otherwise refused as today.
     """
     if model_id not in _STAGES:
         raise ValueError(f"dev_row_sets: unknown model_id {model_id!r}")
@@ -216,9 +238,10 @@ def dev_row_sets(
     labels = {str(k): str(v) for k, v in (replacement_of or {}).items()}
     if require_selection:
         _require_nonempty(family, "selection_family", model_id)
-        _check_selection_family(family, labels)
-    elif labels:
-        raise ValueError("dev_row_sets: replacement_of applies to the OPEN-DEV SELECTION family only")
+        _check_selection_family(family, labels, fewer_selection_runs)
+    elif labels or fewer_selection_runs is not None:
+        raise ValueError("dev_row_sets: replacement_of / fewer_selection_runs apply to the OPEN-DEV SELECTION "
+                         "family only")
     for name, subset in (("train_kernel", train_kernel), ("s0_rows", s0_rows)):
         require_split(subset, "TRAIN", caller=f"dev_row_sets({name})")
     if family:
@@ -227,6 +250,7 @@ def dev_row_sets(
         model_id=model_id, train_kernel=tuple(train_kernel), train_rho=tuple(train_rho),
         train_length=tuple(train_kernel), s0_rows=tuple(s0_rows), selection_family=tuple(family),
         selection_other=tuple(other), replacement_of=tuple(sorted(labels.items())),
+        fewer_selection_runs=None if fewer_selection_runs is None else _jsonable(fewer_selection_runs),
     )
 
 
@@ -268,7 +292,52 @@ def _check_replacement_labels(family: Sequence[Mapping[str, Any]], labels: Mappi
     return slots
 
 
-def _check_selection_family(family: Sequence[Mapping[str, Any]], labels: Mapping[str, str] | None = None) -> None:
+_NINE_RUNS: Final = (
+    f"the family selection needs 9 OPEN-DEV SELECTION runs, one per seed {list(OPEN_DEV_SELECTION_SEEDS)} and "
+    f"load {list(OPEN_DEV_SELECTION_LOADS)}"
+)
+
+
+def fewer_runs_out_of_scope(why: str) -> ValueError:
+    """The refusal outside the signed FEWER_SELECTION_RUNS record (§1.3: the selection step does not run)."""
+    return ValueError(f"FEWER_SELECTION_RUNS_OUT_OF_SCOPE: {_NINE_RUNS}; {why}; outside the signed "
+                      f"FEWER_SELECTION_RUNS record ({FEWER_SELECTION_RUNS_RECORD}, §1) the selection step does not "
+                      "run (§1.3)")
+
+
+def fewer_runs_scope_check(lost_slots: Sequence[tuple[int, float]]) -> None:
+    """Record §1.2: each load keeps at least 2 runs and each seed keeps at least 2 loads."""
+    lost = {(int(s), round(float(x), 6)) for s, x in lost_slots}
+    for load in OPEN_DEV_SELECTION_LOADS:
+        kept = sum(1 for s in OPEN_DEV_SELECTION_SEEDS if (s, round(load, 6)) not in lost)
+        if kept < FEWER_SELECTION_RUNS_MIN_RUNS_PER_LOAD:
+            raise fewer_runs_out_of_scope(f"load {load:.2f} keeps {kept} run{'s' if kept != 1 else ''} "
+                                          f"(at least {FEWER_SELECTION_RUNS_MIN_RUNS_PER_LOAD}, record §1.2)")
+    for seed in OPEN_DEV_SELECTION_SEEDS:
+        kept = sum(1 for x in OPEN_DEV_SELECTION_LOADS if (seed, round(x, 6)) not in lost)
+        if kept < FEWER_SELECTION_RUNS_MIN_LOADS_PER_SEED:
+            raise fewer_runs_out_of_scope(f"seed {seed} keeps {kept} load{'s' if kept != 1 else ''} "
+                                          f"(at least {FEWER_SELECTION_RUNS_MIN_LOADS_PER_SEED}, record §1.2)")
+
+
+def fewer_runs_lost_slots(block: Mapping[str, Any]) -> list[tuple[int, float]]:
+    """(seed, load) of each lost run of a FEWER_SELECTION_RUNS block, checked against its run id."""
+    if not isinstance(block, Mapping) or block.get("flag") != FEWER_SELECTION_RUNS or not isinstance(
+            block.get("lost_runs"), list) or not block["lost_runs"]:
+        raise ValueError(f"not a {FEWER_SELECTION_RUNS} block with at least one lost run")
+    slots = []
+    for entry in block["lost_runs"]:
+        seed, load = lost_run_slot(str(entry.get("lost_run_id")))
+        if entry.get("seed") != seed or round(float(entry.get("rho_nom", -1)), 6) != round(load, 6):
+            raise ValueError(f"{FEWER_SELECTION_RUNS}: {entry.get('lost_run_id')}: seed/load do not match the run id")
+        slots.append((seed, round(load, 6)))
+    if len(set(slots)) != len(slots):
+        raise ValueError(f"{FEWER_SELECTION_RUNS}: a lost run is listed twice")
+    return slots
+
+
+def _check_selection_family(family: Sequence[Mapping[str, Any]], labels: Mapping[str, str] | None = None,
+                            fewer_selection_runs: Mapping[str, Any] | None = None) -> None:
     slots = _check_replacement_labels(family, labels or {})
     runs: dict[str, tuple[int, float]] = {}
     for row in family:
@@ -284,10 +353,16 @@ def _check_selection_family(family: Sequence[Mapping[str, Any]], labels: Mapping
             raise ValueError(f"dev_row_sets: run {row['run_id']} mixes seeds or loads")
     cells = sorted(runs.values())
     want = sorted((s, round(l, 6)) for s in OPEN_DEV_SELECTION_SEEDS for l in OPEN_DEV_SELECTION_LOADS)
+    if fewer_selection_runs is not None:
+        lost = fewer_runs_lost_slots(fewer_selection_runs)
+        fewer_runs_scope_check(lost)
+        want = sorted(set(want) - set(lost))
     if cells != want:
         raise ValueError(
-            f"dev_row_sets: the family selection needs 9 OPEN-DEV SELECTION runs, one per seed "
-            f"{list(OPEN_DEV_SELECTION_SEEDS)} and load {list(OPEN_DEV_SELECTION_LOADS)}; got {cells}"
+            f"dev_row_sets: {_NINE_RUNS}; got {cells}. A lost run without a completed replacement is accepted only "
+            f"under the signed FEWER_SELECTION_RUNS record ({FEWER_SELECTION_RUNS_RECORD}), with its flag block "
+            f"naming exactly the missing runs (lost per the block: "
+            f"{[] if fewer_selection_runs is None else sorted(set(fewer_runs_lost_slots(fewer_selection_runs)))})"
         )
 
 
@@ -352,7 +427,7 @@ def h3_dev_v4(
     if not (isinstance(lambda_cap_rps, (int, float)) and lambda_cap_rps > 0 and lambda_cap_rps < float("inf")):
         raise ValueError(f"H3 needs a positive finite lambda_cap, got {lambda_cap_rps!r}")
     labels = dict(dev.replacement_of)
-    _check_selection_family(dev.selection_family, labels)
+    _check_selection_family(dev.selection_family, labels, dev.fewer_selection_runs)
     model = selection_report.winning_model
     by_run: dict[str, list[Mapping[str, Any]]] = {}
     for row in dev.selection_family:
@@ -385,8 +460,10 @@ def h3_dev_v4(
             "series": ev.h3_run_series(requests, admissions, lambda_r_rps=rho_nom * float(lambda_cap_rps),
                                        run_id=run_id),
         }
+    # signed FEWER_SELECTION_RUNS record of 2026-12-09 §2 (H3 row) and §3: passed only when a run is lost
+    fewer = {} if dev.fewer_selection_runs is None else {"fewer_selection_runs": dev.fewer_selection_runs}
     result = ev.h3_admission_independence(runs, kernel_family=model.family, kernel_dispersion=model.dispersion,
-                                          policy=policy)
+                                          policy=policy, **fewer)
     result["lambda_cap_rps"] = float(lambda_cap_rps)
     result["winning_family"] = selection_report.winning_family
     return result
@@ -631,6 +708,13 @@ def replacement_rows_v4(
     entries, selection_sha = _read_replacement_selection(replacement_campaign_dir)
     ledger = json.loads((Path(campaign_dir) / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
     _check_replacement_entries(entries, ledger.get("runs", {}) if isinstance(ledger, dict) else {})
+    rep_ledger = Path(replacement_campaign_dir) / "manifest" / "campaign-ledger.json"
+    if not rep_ledger.exists() and not rep_ledger.is_symlink():
+        # FEWER_SELECTION_RUNS record §1.1 (5 % start stop): nothing was collected, so there is no ledger and no
+        # row; the lost runs stay lost (fewer_selection_runs_v4 names the reason)
+        block = {"ledger_sha256": None, "asset_manifest_sha256": None, "selection_sha256": selection_sha,
+                 "replacement_of": {}, "not_present": sorted(str(e["replacement_run_id"]) for e in entries)}
+        return [], {}, {}, block
     rows, report = model_rows_v4(Path(replacement_campaign_dir), Path(asset_root), splits=["SELECTION"],
                                  plans=run_plans(Path(replacement_campaign_config)))
     named = {str(e["replacement_run_id"]): str(e["lost_run_id"]) for e in entries}
@@ -643,6 +727,101 @@ def replacement_rows_v4(
              "not_present": sorted(set(named) - present)}
     admissions = {k: v for k, v in report["admissions_by_run"].items() if k in present}
     return rows, admissions, replacement_of, block
+
+
+def _replacement_start_may_collect(replacement_campaign_dir: Path) -> bool | None:
+    """``replacement_collect_may_start`` of the replacement campaign's start-check report (batch plan I3; written
+    by ``qualify --model main7b``), or None when there is no such report."""
+    path = Path(replacement_campaign_dir) / REPLACEMENT_START_CHECK_FILE
+    if path.is_symlink() or not path.is_file():
+        return None
+    body = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(body, dict) or body.get("schema") != REPLACEMENT_START_CHECK_SCHEMA
+            or body.get("model_id") != H3_MODEL_ID or type(body.get("replacement_collect_may_start")) is not bool):
+        raise ValueError(f"replacement: {path} is not a {REPLACEMENT_START_CHECK_SCHEMA} report of {H3_MODEL_ID}")
+    return bool(body["replacement_collect_may_start"])
+
+
+def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) -> dict[str, Any] | None:
+    """The FEWER_SELECTION_RUNS flag block (signed record of 2026-12-09 §1, §3), or None when every OPEN-DEV
+    SELECTION run of main7b is COMPLETE in the DEV ledger or has a COMPLETE replacement.
+
+    Chain (no new source): the DEV ledger names the lost runs (an OPEN-DEV SELECTION run of the DEV run table,
+    ``nvidia_commands.replaceable_dev_runs``, that is not COMPLETE); ``nvidia_commands.replacement_plan`` (F11:
+    DEV run-table order, the first three replaced, the rest MORE_LOST_RUNS_THAN_REPLACEMENT_SEEDS) says which are
+    replaced; the replacement selection (``manifest/replacement-selection.json``) must name exactly those; the
+    replacement ledger gives each replacement's outcome as ``nvidia_commands.v4_replacement_report`` reads it
+    (COMPLETE fills the slot; PARTIAL/FAILED = REPLACEMENT_LOST_ACCEPTED_FEWER_RUNS); a replacement not run with
+    the start-check report's ``replacement_collect_may_start`` false = REPLACEMENT_START_NOT_COLLECTED (5 %
+    stop). Any other lost run (a loss the replacement rule does not handle, or a replacement not yet ended) and
+    any loss outside §1.2 refuse (``FEWER_SELECTION_RUNS_OUT_OF_SCOPE``)."""
+    from paper1.nvidia_commands import (
+        REPLACEMENT_LOST_ACCEPTED,
+        REPLACEMENT_NOT_REPLACED_REASON,
+        replaceable_dev_runs,
+        replacement_plan,
+    )
+
+    if (REPLACEMENT_LOST_ACCEPTED, REPLACEMENT_NOT_REPLACED_REASON) != (LOST_REPLACEMENT_LOST, LOST_SEEDS_USED_UP):
+        raise RuntimeError("the FEWER_SELECTION_RUNS reasons differ from the replacement tool's names")
+    ledger = json.loads((Path(campaign_dir) / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
+    dev_runs = ledger.get("runs") if isinstance(ledger, dict) else None
+    if not isinstance(dev_runs, dict):
+        raise ValueError(f"{FEWER_SELECTION_RUNS}: the DEV ledger has no runs")  # noqa: TRY004 (malformed file)
+    lost = sorted(rid for rid in replaceable_dev_runs()
+                  if not (isinstance(dev_runs.get(rid), Mapping) and dev_runs[rid].get("status") == "COMPLETE"))
+    if not lost:
+        return None
+    entries, _sha = _read_replacement_selection(Path(replacement_campaign_dir))
+    _check_replacement_entries(entries, dev_runs)
+    named = {str(e["lost_run_id"]): e for e in entries}
+    to_replace, not_replaced = replacement_plan(dev_runs)
+    if set(named) != set(to_replace):
+        raise fewer_runs_out_of_scope(
+            f"the replacement selection names {sorted(named)}, but the replacement rule replaces {sorted(to_replace)} "
+            "(the first three lost runs in DEV run-table order; record 1 of 2026-12-07 §6.1 a, F11)")
+    rep_ledger_path = Path(replacement_campaign_dir) / "manifest" / "campaign-ledger.json"
+    rep_runs: Mapping[str, Any] = {}
+    if rep_ledger_path.exists() or rep_ledger_path.is_symlink():
+        body = json.loads(rep_ledger_path.read_text(encoding="utf-8"))
+        rep_runs = body.get("runs", {}) if isinstance(body, dict) and isinstance(body.get("runs", {}), dict) else {}
+    may_collect = _replacement_start_may_collect(Path(replacement_campaign_dir))
+    out: list[dict[str, Any]] = []
+    for rid in lost:
+        dev_entry = dev_runs.get(rid) if isinstance(dev_runs.get(rid), Mapping) else {}
+        seed, load = lost_run_slot(rid)
+        entry = {"lost_run_id": rid, "seed": seed, "rho_nom": load, "reason": None,
+                 "dev_status": dev_entry.get("status"), "dev_reason": dev_entry.get("reason"),
+                 "replacement_run_id": None, "replacement_status": None, "replacement_reason": None}
+        if rid in named:
+            rep_id = str(named[rid]["replacement_run_id"])
+            rec = rep_runs.get(rep_id) if isinstance(rep_runs.get(rep_id), Mapping) else None
+            status = None if rec is None else rec.get("status")
+            entry.update(replacement_run_id=rep_id, replacement_status=status,
+                         replacement_reason=None if rec is None else rec.get("reason"))
+            if status == "COMPLETE":
+                continue  # the replacement takes the slot (signed note of 2026-12-08 line 1)
+            if status in ("PARTIAL", "FAILED"):
+                entry["reason"] = LOST_REPLACEMENT_LOST
+            elif may_collect is False:
+                entry["reason"] = LOST_START_STOP
+            else:
+                raise fewer_runs_out_of_scope(
+                    f"REPLACEMENT_NOT_YET_RUN: the replacement {rep_id} of {rid} has not ended (status {status!r}, "
+                    f"start check {'absent' if may_collect is None else 'passed'})")
+        elif rid in not_replaced:
+            entry["reason"] = LOST_SEEDS_USED_UP
+        else:
+            raise fewer_runs_out_of_scope(
+                f"{rid} is {entry['dev_status']} ({entry['dev_reason']}) in the DEV ledger: not a run the replacement "
+                "rule leaves lost (record §1.1: a lost replacement, used-up seeds, the 5 % start stop)")
+        out.append(entry)
+    if not out:
+        return None
+    fewer_runs_scope_check([(e["seed"], e["rho_nom"]) for e in out])
+    n_planned = len(OPEN_DEV_SELECTION_SEEDS) * len(OPEN_DEV_SELECTION_LOADS)
+    return {"flag": FEWER_SELECTION_RUNS, "record": FEWER_SELECTION_RUNS_RECORD, "n_runs_planned": n_planned,
+            "n_runs_present": n_planned - len(out), "lost_runs": out}
 
 
 def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, model_id: str = "main7b",
@@ -690,6 +869,7 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
     rows, rows_report = model_rows_v4(campaign_dir, asset_root, splits=["TRAIN", "SELECTION"], plans=plans)
     replacement_of: dict[str, str] = {}
     replacement_block: dict[str, Any] | None = None
+    fewer: dict[str, Any] | None = None
     if (replacement_campaign_dir is None) != (replacement_campaign_config is None):
         raise ValueError("fit_dev_v4: replacement_campaign_dir and replacement_campaign_config go together")
     if replacement_campaign_dir is not None:
@@ -697,7 +877,10 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
             campaign_dir, Path(replacement_campaign_dir), Path(replacement_campaign_config), asset_root)
         rows = [*rows, *rep_rows]
         rows_report = {**rows_report, "admissions_by_run": {**rows_report["admissions_by_run"], **rep_adm}}
-    dev = dev_row_sets(rows, model_id=model_id, require_selection=True, replacement_of=replacement_of)
+        # signed FEWER_SELECTION_RUNS record of 2026-12-09 §1 (None when nothing stays lost)
+        fewer = fewer_selection_runs_v4(campaign_dir, Path(replacement_campaign_dir))
+    dev = dev_row_sets(rows, model_id=model_id, require_selection=True, replacement_of=replacement_of,
+                       fewer_selection_runs=fewer)
     lap("rows")
     length_model = fit_length(list(dev.train_length), cfg)
     lap("length_model")
@@ -761,6 +944,13 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
     }
     if replacement_block is not None:
         provenance["replacement"] = replacement_block  # batch plan I3; absent without replacements
+    if dev.fewer_selection_runs is not None:
+        # signed FEWER_SELECTION_RUNS record §3: the selection record (stored in the freeze's v4 block), the DevFit
+        # provenance (the freeze's selection_provenance) and the H3 report carry the flag; absent when nothing is lost
+        block = dict(dev.fewer_selection_runs)
+        provenance[FEWER_SELECTION_RUNS_KEY] = block
+        mean_record = {**mean_record, FEWER_SELECTION_RUNS_KEY: block}
+        h3 = {**h3, FEWER_SELECTION_RUNS_KEY: block}
     return DevFit(
         model_id=model_id, length_model=length_model, selection_report=report,
         mean_preservation=_jsonable(mean_record), baseline=baseline, s0_identity=_jsonable(s0_identity),
@@ -968,6 +1158,11 @@ def g5_selection_report_v4(
     )
     if report.get("pipeline_abstraction") != "Q1-state":
         raise ValueError(f"G5: pipeline_abstraction {report.get('pipeline_abstraction')!r}, expected 'Q1-state'")
+    if dev.fewer_selection_runs != prov.get(FEWER_SELECTION_RUNS_KEY):
+        raise ValueError(f"G5: the re-read DEV rows and the DEV fit disagree on {FEWER_SELECTION_RUNS}")
+    if dev.fewer_selection_runs is not None:
+        # signed FEWER_SELECTION_RUNS record §2 (G5 as signed, on the runs present) and §3 (the flag)
+        report = {**report, FEWER_SELECTION_RUNS_KEY: dict(dev.fewer_selection_runs)}
     return report
 
 
@@ -995,6 +1190,7 @@ def _dev_rows_of_provenance(
         raise ValueError(f"{label}: the DEV fit and this call disagree on the replacement campaign (give it exactly "
                          "when the DEV fit read one)")
     replacement_of: dict[str, str] = {}
+    fewer: dict[str, Any] | None = None
     if replacement_campaign_dir is not None:
         if replacement_campaign_config is None:
             raise ValueError(f"{label}: replacement_campaign_dir needs replacement_campaign_config")
@@ -1003,7 +1199,14 @@ def _dev_rows_of_provenance(
         if _jsonable(block) != fit_block:
             raise ValueError(f"{label}: the replacement campaign is not the one the DEV fit read")
         rows = [*rows, *rep_rows]
-    dev = dev_row_sets(rows, model_id=model_id, require_selection=main, replacement_of=replacement_of)
+        if main:
+            fewer = fewer_selection_runs_v4(Path(campaign_dir), Path(replacement_campaign_dir))
+    # signed FEWER_SELECTION_RUNS record §3: the lost runs re-derived from the campaigns are the fit's
+    recorded = provenance.get(FEWER_SELECTION_RUNS_KEY)
+    if (None if fewer is None else _jsonable(fewer)) != recorded:
+        raise ValueError(f"{label}: the {FEWER_SELECTION_RUNS} lost runs of the campaigns are not the DEV fit's")
+    dev = dev_row_sets(rows, model_id=model_id, require_selection=main, replacement_of=replacement_of,
+                       fewer_selection_runs=fewer)
     for key, part in (("train_split_sha256", dev.train_kernel), ("train_rho_split_sha256", dev.train_rho)):
         if split_sha256(part) != provenance.get(key):
             raise ValueError(f"{label}: the campaign's {key} is not the DEV fit's")

@@ -459,12 +459,24 @@ def _interval(values: Mapping[str, float], policy: UncertaintyPolicy | None) -> 
             "degrees_of_freedom": summary.n_clusters - 1, "flags": list(summary.flags)}
 
 
+def _h3_status(summary: Any) -> str:
+    """§3 item 4: HOLDS inside (-0.1, 0.1); REJECTED entirely outside [-0.1, 0.1]; otherwise UNDECIDED."""
+    if summary.lower is None or summary.upper is None:
+        return H3_UNDECIDED
+    if -H3_BOUND < summary.lower and summary.upper < H3_BOUND:
+        return H3_HOLDS
+    if summary.lower > H3_BOUND or summary.upper < -H3_BOUND:
+        return H3_REJECTED
+    return H3_UNDECIDED
+
+
 def h3_admission_independence(
     runs: Mapping[str, Mapping[str, Any]],
     *,
     kernel_family: str,
     kernel_dispersion: float,
     policy: UncertaintyPolicy | None = None,
+    fewer_selection_runs: Mapping[str, Any] | None = None,
 ) -> dict[str, object]:
     """H3 (DR-1 section 3 as amended by the signed H3 amendment of 2026-12-07, DR-5 R5.7).
 
@@ -479,7 +491,20 @@ def h3_admission_independence(
     (§3 item 4). The verdict carries the sign of the mean (§3 item 6) and the winning kernel's
     dispersion (§6). The §5 diagnostics are reported beside it and gate nothing. H3 never changes
     the FINAL evaluation (§3 item 5).
+
+    ``fewer_selection_runs`` (signed FEWER_SELECTION_RUNS record of 2026-12-09 §2, H3 row; §3): the flag block
+    of the runs still lost after the replacement rule. Those runs are absent; R-bar_s of a seed that lost a run
+    is the mean of R over its remaining loads; the interval over the three seeds is unchanged; a reference-only
+    result with every such seed dropped is reported under ``seed_dropped_reference`` and never decides H3.
+    Without the block the result is unchanged (none of the keys ``fewer_selection_runs``,
+    ``R_bar_n_loads_by_seed``, ``seed_dropped_reference``).
     """
+    lost_slots: set[tuple[int, float]] = set()
+    if fewer_selection_runs is not None:
+        from analysis.main.pipeline_v4 import fewer_runs_lost_slots, fewer_runs_scope_check
+
+        lost_slots = {(s, round(x, 6)) for s, x in fewer_runs_lost_slots(fewer_selection_runs)}
+        fewer_runs_scope_check(sorted(lost_slots))
     cells: dict[tuple[int, float], str] = {}
     replacements: dict[str, dict[str, Any]] = {}
     for run_id, run in sorted(runs.items()):
@@ -498,27 +523,28 @@ def h3_admission_independence(
         if (seed, load) in cells:
             raise ValueError(f"H3: seed {seed} load {load} has two runs ({cells[(seed, load)]}, {run_id})")
         cells[(seed, load)] = run_id
-    want = {(s, round(x, 6)) for s in H3_SEEDS for x in H3_LOADS}
+    want = {(s, round(x, 6)) for s in H3_SEEDS for x in H3_LOADS} - lost_slots
     if set(cells) != want:
+        tail = f", unexpected {sorted(set(cells) - want)} (FEWER_SELECTION_RUNS lost runs)" if lost_slots else ""
         raise ValueError(f"H3 needs one run per seed {list(H3_SEEDS)} and load {list(H3_LOADS)}; "
-                         f"missing {sorted(want - set(cells))}")
-    r_by_seed_load = {s: {x: float(runs[cells[(s, round(x, 6))]]["series"]["R"]) for x in H3_LOADS} for s in H3_SEEDS}
-    r_bar = {str(s): math.fsum(r_by_seed_load[s].values()) / len(H3_LOADS) for s in H3_SEEDS}
+                         f"missing {sorted(want - set(cells))}{tail}")
+
+    def loads_of(s: int) -> list[float]:
+        return [x for x in H3_LOADS if (s, round(x, 6)) in cells]
+
+    def seeds_at(x: float) -> list[int]:
+        return [s for s in H3_SEEDS if (s, round(x, 6)) in cells]
+
+    r_by_seed_load = {s: {x: float(runs[cells[(s, round(x, 6))]]["series"]["R"]) for x in loads_of(s)} for s in H3_SEEDS}
+    r_bar = {str(s): math.fsum(r_by_seed_load[s].values()) / len(r_by_seed_load[s]) for s in H3_SEEDS}
     summary = per_seed_t_interval(r_bar, policy=policy, final_cell=False)
-    if summary.lower is None or summary.upper is None:
-        status = H3_UNDECIDED
-    elif -H3_BOUND < summary.lower and summary.upper < H3_BOUND:
-        status = H3_HOLDS
-    elif summary.lower > H3_BOUND or summary.upper < -H3_BOUND:
-        status = H3_REJECTED
-    else:
-        status = H3_UNDECIDED
+    status = _h3_status(summary)
     mean = float(summary.point) if summary.point is not None else math.nan
     sign = "POSITIVE" if mean > 0 else "NEGATIVE" if mean < 0 else "ZERO"
     series = {run_id: runs[run_id]["series"] for run_id in cells.values()}
     per_load: dict[str, Any] = {}
     for x in H3_LOADS:
-        runs_at = {str(s): series[cells[(s, round(x, 6))]] for s in H3_SEEDS}
+        runs_at = {str(s): series[cells[(s, round(x, 6))]] for s in seeds_at(x)}
         slopes = {s: v["slope_b"] for s, v in runs_at.items()}
         slope_block: dict[str, Any] = {"b_by_seed": slopes}
         if all(b is not None for b in slopes.values()):
@@ -532,8 +558,8 @@ def h3_admission_independence(
         }
     pooled = {}
     for s in H3_SEEDS:
-        rs = [v for x in H3_LOADS for v in series[cells[(s, round(x, 6))]]["residuals"]]
-        da = [v for x in H3_LOADS for v in series[cells[(s, round(x, 6))]]["delta_a"]]
+        rs = [v for x in loads_of(s) for v in series[cells[(s, round(x, 6))]]["residuals"]]
+        da = [v for x in loads_of(s) for v in series[cells[(s, round(x, 6))]]["delta_a"]]
         pooled[str(s)] = _spearman_or_none(rs, da)
     per_run = {
         run_id: {
@@ -578,6 +604,25 @@ def h3_admission_independence(
     if replacements:
         # signed note of 2026-12-08 line 1: the replacement is labelled as such
         result["replacements"] = replacements
+    if fewer_selection_runs is not None:
+        # signed FEWER_SELECTION_RUNS record §2 (H3 row) and §3
+        dropped = sorted({s for s, _x in lost_slots})
+        ref = per_seed_t_interval({k: v for k, v in r_bar.items() if int(k) not in dropped}, policy=policy,
+                                  final_cell=False)
+        result["fewer_selection_runs"] = dict(fewer_selection_runs)
+        result["R_bar_n_loads_by_seed"] = {str(s): len(r_by_seed_load[s]) for s in H3_SEEDS}
+        result["seed_dropped_reference"] = {
+            "decides_h3": False,
+            "seeds_dropped": dropped,
+            "R_bar_by_seed": {k: v for k, v in r_bar.items() if int(k) not in dropped},
+            "mean_R_bar": ref.point,
+            "ci95": None if ref.lower is None else [ref.lower, ref.upper],
+            "degrees_of_freedom": ref.n_clusters - 1,
+            "flags": list(ref.flags),
+            "status_if_read_alone": _h3_status(ref),
+            "reading": "reference only (FEWER_SELECTION_RUNS record of 2026-12-09 §2): every seed that lost a run "
+                       "is dropped; it never decides H3",
+        }
     return result
 
 
