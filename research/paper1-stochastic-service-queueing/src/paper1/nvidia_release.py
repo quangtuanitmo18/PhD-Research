@@ -381,7 +381,11 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "src/paper1/nvidia_raw_evidence.py",
     "src/paper1/nvidia_rehearsal.py",
     "src/paper1/nvidia_release.py",
+    # INTERIM (Q9) 2026-12-09, batch plan Q43 finding 1: the replacement rule module (6ffbb1e)
+    "src/paper1/nvidia_replacement.py",
     "src/paper1/nvidia_runtime.py",
+    # INTERIM (Q9) 2026-12-09, batch plan Q43 finding 1: imported by tracked modules, was untracked
+    "src/paper1/nvidia_spool.py",
     # release cut for the signed uniform-cap amendment (2026-11-25)
     "src/paper1/nvidia_timing_prior.py",
     "src/paper1/nvidia_workload.py",
@@ -426,9 +430,10 @@ REQUIRED_RELEASE_SOURCE_FILES: tuple[str, ...] = (
     "environment/nvidia/entrypoint.sh",
     "environment/nvidia/prepare-operator-inputs.py",
     "environment/nvidia/session.env",
-    # Release assets v2 manifest (placeholder until the Paper A slice exists): also bound by the
-    # workload_assets_v2 block; tracked here so every repo/bundle copy carries it.
-    "environment/nvidia/release-assets-v2/manifest.json",
+    # Release assets v2 manifest: also bound by the workload_assets_v2 block; tracked here so every
+    # repo/bundle copy carries it. INTERIM (Q9) re-point to the I6 tree (batch plan I6, 8901d74), not for any
+    # image; G1 redoes it officially and keeps one tree in environment/nvidia.
+    "environment/nvidia/release-assets-v2-i6/manifest.json",
 )
 
 FORBIDDEN_SELF_HASH_FILES: frozenset[str] = frozenset(
@@ -456,7 +461,8 @@ FORBIDDEN_BUNDLE_PATH_PATTERNS: tuple[re.Pattern[str], ...] = (
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 # Release assets v2 (Task 12): the Paper A slice and the v3 asset tree, shipped beside v1.
-WORKLOAD_ASSETS_V2_DIR = "environment/nvidia/release-assets-v2"
+# INTERIM (Q9) - not for any image: the I6 tree (batch plan I6); G1 redoes the re-point officially.
+WORKLOAD_ASSETS_V2_DIR = "environment/nvidia/release-assets-v2-i6"
 WORKLOAD_ASSETS_V2_MANIFEST = f"{WORKLOAD_ASSETS_V2_DIR}/manifest.json"
 WORKLOAD_ASSETS_V2_PLACEHOLDER_SCHEMA = "2.1.0-placeholder"
 WORKLOAD_ASSETS_V2_AWAITING = "AWAITING_SLICE"

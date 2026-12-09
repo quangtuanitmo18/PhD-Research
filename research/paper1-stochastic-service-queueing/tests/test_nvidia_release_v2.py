@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pytest
 from paper1.nvidia_contract import expand_runs, load_campaign
 from paper1.nvidia_release import (
     REQUIRED_RELEASE_SOURCE_FILES,
+    WORKLOAD_ASSETS_V2_DIR,
     build_release_descriptor_payload,
     verify_release_descriptor,
 )
@@ -35,7 +37,9 @@ def _pinned_installed_vllm(monkeypatch):
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_JSON = ROOT / "environment" / "nvidia" / "release.json"
-V2_MANIFEST_REL = "environment/nvidia/release-assets-v2/manifest.json"
+# The release's workload tree (INTERIM (Q9) re-sync, batch plan I6): follows nvidia_release (was a literal path).
+ASSETS_V2 = WORKLOAD_ASSETS_V2_DIR
+V2_MANIFEST_REL = f"{ASSETS_V2}/manifest.json"
 V3_IDS = (
     "nvidia-campaign-v3-pilot",
     "nvidia-campaign-v3-dev",
@@ -100,13 +104,13 @@ def test_descriptor_has_workload_assets_v2_block():
     assert V2_MANIFEST_REL in REQUIRED_RELEASE_SOURCE_FILES
     payload = build_release_descriptor_payload(ROOT)
     block = payload["workload_assets_v2"]
-    assert block["asset_dir"] == "environment/nvidia/release-assets-v2"
-    assert block["asset_root"] == "environment/nvidia/release-assets-v2"
+    assert block["asset_dir"] == ASSETS_V2
+    assert block["asset_root"] == ASSETS_V2
     assert block["manifest_path"] == V2_MANIFEST_REL
     assert block["manifest_sha256"] == _sha(manifest_path)
     assert block["status"] == status  # R27: state-derived
     assert block["tokenizer_validation"] == expected_validation  # R27: state-derived
-    assert block["slice_dir"] == "environment/nvidia/release-assets-v2/slice"
+    assert block["slice_dir"] == f"{ASSETS_V2}/slice"
     # the counts are those of the campaigns the shipped tree serves (P5): v4 for a 2.2.0 tree
     from paper1.nvidia_release import V4_RELEASE_CAMPAIGNS
 
@@ -216,7 +220,7 @@ def test_stage_docker_build_context_ships_assets_v2(tmp_path):
     # for byte, not only the manifest that REQUIRED_RELEASE_SOURCE_FILES already carries.
     from paper1.nvidia_release import stage_docker_build_context
 
-    tree = ROOT / "environment/nvidia/release-assets-v2"
+    tree = ROOT / ASSETS_V2
     added: list[Path] = []
     if _current_status() == "AWAITING_SLICE":
         # The placeholder tree has only manifest.json; the descriptor does not walk the tree in
@@ -485,7 +489,7 @@ def _v3_bundle(
         (tok / "LICENSE").write_bytes(b"Synthetic fixture license; not a model license.\n")
         # the revision file binds the configured model revision (copied from the bundled snapshot)
         shutil.copy2(ROOT / "inputs/upstream" / name / "REVISION", tok / "REVISION")
-    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    assets_v2 = bundle / ASSETS_V2
     assets_v2.mkdir()
     source_slice = _v3_slice(bundle / "slices", **({} if bins is None else {"bins": bins}))
     counts = _slice_counts(source_slice)
@@ -535,7 +539,7 @@ def test_init_campaign_v3_reproduces_the_shipped_tree(tmp_path):
     helper = _helper()
     drops = (("P1A-F1-64-WARMUP-05",), ("xf-64-FINAL-000",))
     bundle, counts = _v3_bundle(tmp_path, mode="built", drops=drops)
-    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    assets_v2 = bundle / ASSETS_V2
     shipped = json.loads((assets_v2 / "manifest.json").read_bytes())
     assert shipped["dropped_prompt_ids"] == ["P1A-F1-64-WARMUP-05"]
     assert shipped["dropped_prompt_ids_final"] == ["xf-64-FINAL-000"]
@@ -568,7 +572,7 @@ def test_production_shape_main_tree_and_pod_pilot_build(tmp_path):
     bundle, counts = _v3_bundle(
         tmp_path, mode="built", build_campaign=main_id, bins=tuple(L_BINS)
     )
-    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    assets_v2 = bundle / ASSETS_V2
     assert workload_assets_v2_status(assets_v2 / "manifest.json") == "ASSETS_BUILT"
     assert _verify_built_assets_v2_tree(assets_v2) == []
     shipped = json.loads((assets_v2 / "manifest.json").read_bytes())
@@ -592,7 +596,7 @@ def test_production_shape_main_tree_and_pod_pilot_build(tmp_path):
 def test_init_campaign_v3_refuses_a_tampered_shipped_tree(tmp_path):
     helper = _helper()
     bundle, counts = _v3_bundle(tmp_path / "a", mode="built")
-    manifest_path = bundle / "environment/nvidia/release-assets-v2/manifest.json"
+    manifest_path = bundle / f"{ASSETS_V2}/manifest.json"
     shipped = json.loads(manifest_path.read_bytes())
     shipped["prompt_bank_v2_sha256"] = "0" * 64
     shipped["files"]["workloads/warmup-open-skeleton.jsonl"] = "1" * 64
@@ -606,7 +610,7 @@ def test_init_campaign_v3_refuses_a_tampered_shipped_tree(tmp_path):
 
     # the served slice/ copy must be the gated one
     bundle, counts = _v3_bundle(tmp_path / "b", mode="built")
-    served = bundle / "environment/nvidia/release-assets-v2/slice/slice-manifest.json"
+    served = bundle / f"{ASSETS_V2}/slice/slice-manifest.json"
     os.chmod(served, 0o644)
     served.write_bytes(served.read_bytes() + b"\n")
     with pytest.raises(ValueError, match="slice_manifest_sha256"):
@@ -640,20 +644,20 @@ def test_init_campaign_v3_refuses_placeholder_and_missing_slice(tmp_path):
     with pytest.raises(ValueError, match="AWAITING_SLICE"):
         _init(helper, bundle, counts, bundle / "absent-workload")
     with pytest.raises(ValueError, match="AWAITING_SLICE"):  # a pre-built workload too
-        _init(helper, bundle, counts, bundle / "environment/nvidia/release-assets-v2")
+        _init(helper, bundle, counts, bundle / ASSETS_V2)
     assert not (_workload(bundle) / "manifest.json").exists()
 
     bundle, counts = _v3_bundle(tmp_path / "b", mode="none")
-    with pytest.raises(ValueError, match="release-assets-v2/manifest.json"):
+    with pytest.raises(ValueError, match=re.escape(f"{ASSETS_V2}/manifest.json")):
         _init(helper, bundle, counts, bundle / "absent-workload")
 
     bundle, counts = _v3_bundle(tmp_path / "c", mode="built")
-    shutil.rmtree(bundle / "environment/nvidia/release-assets-v2/slice")
+    shutil.rmtree(bundle / f"{ASSETS_V2}/slice")
     with pytest.raises(FileNotFoundError, match="slice"):
         _init(helper, bundle, counts, bundle / "absent-workload")
 
     bundle, counts = _v3_bundle(tmp_path / "d", mode="built")
-    (bundle / "environment/nvidia/release-assets-v2/slice/mix1-weights.json").unlink()
+    (bundle / f"{ASSETS_V2}/slice/mix1-weights.json").unlink()
     with pytest.raises(FileNotFoundError, match="mix1-weights.json"):
         _init(helper, bundle, counts, bundle / "absent-workload")
 
@@ -664,7 +668,7 @@ def test_build_assets_v3_ships_only_the_vetted_slice_copy(tmp_path):
 
     stray = {".DS_Store": b"finder", "vault-manifest.json": b'{"vault": true}\n'}
     bundle, _counts = _v3_bundle(tmp_path, mode="built", stray=stray)
-    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    assets_v2 = bundle / ASSETS_V2
     shipped = sorted(p.name for p in (assets_v2 / "slice").iterdir())
     gated = sorted(p.name for p in (assets_v2 / "workloads/slice").iterdir())
     assert shipped == gated
@@ -685,7 +689,7 @@ def test_gitignore_tracks_only_the_assets_v2_manifest():
     )
     if inside.returncode != 0:
         pytest.skip("not a git work tree (staged bundle)")
-    base = "environment/nvidia/release-assets-v2"
+    base = ASSETS_V2
     for sub in ("slice", "workloads", "snapshots", "source"):
         probe = f"{base}/{sub}/probe.json"
         result = subprocess.run(
@@ -703,7 +707,7 @@ def test_build_assets_v3_replaces_only_placeholder_or_rebuilds(tmp_path):
     from paper1.nvidia_release import _verify_built_assets_v2_tree, workload_assets_v2_status
 
     bundle, counts = _v3_bundle(tmp_path, mode="built")
-    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    assets_v2 = bundle / ASSETS_V2
     assert workload_assets_v2_status(assets_v2 / "manifest.json") == "ASSETS_BUILT"
     assert _verify_built_assets_v2_tree(assets_v2) == []
     tokenizer = SliceCountTokenizer(counts)
@@ -976,7 +980,7 @@ def test_recount_pending_drops_require_a_rebuild_then_pass(tmp_path):
     from paper1.nvidia_workload import _load_manifest
 
     bundle, counts = _v3_bundle(tmp_path, mode="built")
-    assets_v2 = bundle / "environment/nvidia/release-assets-v2"
+    assets_v2 = bundle / ASSETS_V2
     manifest = _load_manifest(assets_v2)
     bank = {
         json.loads(line)["prompt_id"]: json.loads(line)
@@ -1035,7 +1039,7 @@ def test_verify_release_descriptor_checks_every_v2_block_field(tmp_path):
     assert "WORKLOAD_ASSETS_V2_SECTION_KEYS_MISMATCH" in bad.errors
 
     def wrong_slice_dir(p):
-        p["workload_assets_v2"]["slice_dir"] = "environment/nvidia/release-assets-v2/workloads/slice"
+        p["workload_assets_v2"]["slice_dir"] = f"{ASSETS_V2}/workloads/slice"
 
     bad = verify_release_descriptor(_tampered_release(tmp_path / "c", wrong_slice_dir), repo_root=ROOT)
     assert "WORKLOAD_ASSETS_V2_FIELD_MISMATCH:slice_dir" in bad.errors

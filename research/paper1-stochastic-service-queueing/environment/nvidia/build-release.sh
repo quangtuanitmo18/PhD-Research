@@ -112,9 +112,10 @@ docker buildx build \
 # Skipped while release-assets-v2 is the AWAITING_SLICE placeholder. Any non-zero recount exit
 # stops the build: 2 = STOP_R5 (go to R5), 4 = refused input, 3 = REBUILD_REQUIRED (rulings R22: rebuild the assets
 # locally with `paper1ctl build-assets-v3 ... --dropped-from <recount-manifest.json>`).
+# INTERIM (Q9) - not for any image: the tree is release-assets-v2-i6 (batch plan I6); G1 redoes it.
 RECOUNT_SHA256=""
 RECOUNT_IMAGE_ID=""
-ASSETS_V2_STATUS="$("${PYTHON_BIN}" -c 'import sys; from paper1.nvidia_release import workload_assets_v2_status; print(workload_assets_v2_status(sys.argv[1]))' "${STAGE_DIR}/environment/nvidia/release-assets-v2/manifest.json")"
+ASSETS_V2_STATUS="$("${PYTHON_BIN}" -c 'import sys; from paper1.nvidia_release import workload_assets_v2_status; print(workload_assets_v2_status(sys.argv[1]))' "${STAGE_DIR}/environment/nvidia/release-assets-v2-i6/manifest.json")"
 if [[ "${ASSETS_V2_STATUS}" != "AWAITING_SLICE" ]]; then
   # The OCI export above does not load the image into the daemon; load the cached build to run it
   # and require the loaded image to be the exported one (ruling R24).
@@ -153,7 +154,7 @@ if [[ "${ASSETS_V2_STATUS}" != "AWAITING_SLICE" ]]; then
     -e TRANSFORMERS_OFFLINE=1 -e HF_HUB_OFFLINE=1 \
     -v "${OUT_DIR}:/out" \
     "${LOADED_REF}" \
-    sh -c '"${PAPER1_UPSTREAM_PYTHON}" -m paper1.nvidia_commands recount-slice --assets /opt/paper1/environment/nvidia/release-assets-v2 --snapshot /opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer --out /out/recount-manifest.json --image-id "$1"' \
+    sh -c '"${PAPER1_UPSTREAM_PYTHON}" -m paper1.nvidia_commands recount-slice --assets /opt/paper1/environment/nvidia/release-assets-v2-i6 --snapshot /opt/paper1/inputs/upstream/qwen2.5-7b-instruct-a09a3545-tokenizer --out /out/recount-manifest.json --image-id "$1"' \
     sh "${RECOUNT_IMAGE_ID}" || RECOUNT_RC=$?
   if [[ "${RECOUNT_RC}" -ne 0 ]]; then
     case "${RECOUNT_RC}" in

@@ -51,7 +51,8 @@ HF_CACHE = Path(os.environ.get("T3_HF_CACHE", str(_BUILDS / "hf-weights")))
 _RELEASE_SHA8 = hashlib.sha256(RELEASE.read_bytes()).hexdigest()[:8]
 ASSET_ROOT = Path(os.environ.get("T3_ASSET_ROOT", str(_BUILDS / f"assets-{_RELEASE_SHA8}")))
 ASSETS_RECEIPT = ASSET_ROOT / "prepared-assets-receipt.json"
-WORKLOAD_ROOT = PROJECT / "environment" / "nvidia" / "release-assets-v2"
+# The release's workload tree (INTERIM (Q9) re-point to the I6 tree; follows nvidia_release).
+WORKLOAD_ROOT = PROJECT / "environment" / "nvidia" / "release-assets-v2-i6"
 HOURLY_RATE_USD = 2.19
 SIGN_HELPERS = TESTS_ROOT / "docs" / "plans" / "2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh"
 TEST_SIGNER = "T3 chain test (not a researcher signature)"

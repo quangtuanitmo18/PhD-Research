@@ -315,7 +315,7 @@ def test_release_descriptor_read_only_verification() -> None:
     rel_path = REPO_ROOT / "environment" / "nvidia" / "release.json"
     report = verify_release_descriptor(rel_path, repo_root=REPO_ROOT)
     assert report.descriptor_verified is True
-    assert report.verified_file_count == 99  # release re-cut for the signed D4 note (2026-11-30): 99 with budget_writer.py (2026-11-25: 98; 2026-11-20: 93; P5 2026-11-16: 92; R18: 87)
+    assert report.verified_file_count == 104  # INTERIM (Q9) 2026-12-09: 104 = 102 + nvidia_spool.py and nvidia_replacement.py (batch plan Q43 finding 1); was 102: 102 with the replacement and top-up configs and the E3 sizes record (I3 ff639a9, I4 8a08c77); release re-cut for the signed D4 note (2026-11-30): 99 with budget_writer.py (2026-11-25: 98; 2026-11-20: 93; P5 2026-11-16: 92; R18: 87)
     assert len(report.errors) == 0
     assert len(report.missing_files) == 0
     assert len(report.mismatched_files) == 0

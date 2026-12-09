@@ -106,16 +106,23 @@ def test_attempt_counts_follow_the_generation_of_the_shipped_tree(v4_tree: Path)
 
 
 # release cut for the signed uniform-cap amendment (2026-11-25): 93 -> 98, five new modules
-def test_the_release_tracks_99_files_and_the_added_ones_are_named() -> None:
+def test_the_release_tracks_104_files_and_the_added_ones_are_named() -> None:
     """87 -> 92 (signed 2026-11-16, precedent R18): the five v4 configs. 92 -> 93 (signed
     2026-11-20, same procedure): the rehearsal module. 93 -> 98 (release cut for the signed
     uniform-cap amendment, 2026-11-25): the five src/paper1 modules created on that branch,
     which tracked modules import. 98 -> 99 (release re-cut for the signed D4 note, 2026-11-30):
-    the budget writer module, which nvidia_runtime imports. The count is asserted together with the files that were
+    the budget writer module, which nvidia_runtime imports. 99 -> 102 (INTERIM (Q9) re-sync of batch plan (iii),
+    2026-12-09): the replacement config (I3, ff639a9), the top-up config and the signed E3 sizes record (I4, 8a08c77).
+    102 -> 104 (same INTERIM (Q9) re-sync, batch plan Q43 finding 1): nvidia_spool.py and nvidia_replacement.py,
+    which tracked modules import.
+    The count is asserted together with the files that were
     added, so that the number cannot change without naming the files."""
     added = [
         "configs/nvidia-campaign-v4-dev-3b.toml",
+        "configs/nvidia-campaign-v4-dev-replacement.toml",
+        "configs/nvidia-campaign-v4-dev-topup.toml",
         "configs/nvidia-campaign-v4-dev.toml",
+        "configs/nvidia-campaign-v4-e3-final-sizes.json",
         "configs/nvidia-campaign-v4-final.toml",
         "configs/nvidia-campaign-v4-main.toml",
         "configs/nvidia-campaign-v4-pilot.toml",
@@ -131,14 +138,17 @@ def test_the_release_tracks_99_files_and_the_added_ones_are_named() -> None:
     ]
     # release re-cut for the signed D4 note (2026-11-30)
     added_2026_11_30 = ["src/paper1/budget_writer.py"]
+    # INTERIM (Q9) re-sync 2026-12-09 (batch plan Q43 finding 1)
+    added_2026_12_09 = ["src/paper1/nvidia_replacement.py", "src/paper1/nvidia_spool.py"]
     tracked = json.loads(RELEASE_JSON.read_bytes())["file_digests"]
     # release re-cut for the signed D4 note (2026-11-30)
-    assert len(tracked) == len(rel.REQUIRED_RELEASE_SOURCE_FILES) == 99
+    assert len(tracked) == len(rel.REQUIRED_RELEASE_SOURCE_FILES) == 104  # INTERIM (Q9) 2026-12-09: 104 = 102 + nvidia_spool.py and nvidia_replacement.py (batch plan Q43 finding 1); was 102 (was 99)
     assert sorted(set(tracked)) == sorted(rel.REQUIRED_RELEASE_SOURCE_FILES)
     assert sorted(p for p in tracked if "campaign-v4" in p) == added
     assert [p for p in tracked if p in added_2026_11_20] == added_2026_11_20
     assert sorted(p for p in tracked if p in added_2026_11_25) == added_2026_11_25
     assert [p for p in tracked if p in added_2026_11_30] == added_2026_11_30
+    assert sorted(p for p in tracked if p in added_2026_12_09) == added_2026_12_09
     before = [
         p
         for p in rel.REQUIRED_RELEASE_SOURCE_FILES
@@ -146,5 +156,6 @@ def test_the_release_tracks_99_files_and_the_added_ones_are_named() -> None:
         and p not in added_2026_11_20
         and p not in added_2026_11_25
         and p not in added_2026_11_30
+        and p not in added_2026_12_09
     ]
     assert len(before) == 87 and not any("v4" in p for p in before)
