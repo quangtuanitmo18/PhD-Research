@@ -17,6 +17,28 @@ directories, tiny run counts, the T3 fake engine:
 
 Sheet: ``docs/plans/2026-12-07-paper1-three-campaign-rehearsal-sheet-plan.md``.
 
+Contingent stages (post-signature batch plan I3, I4/I4b, F11; reviewer Round-6 ruling Q38: the replacement
+always self-qualifies under the top-up rule), driven only when asked; without the options below the order above
+is unchanged:
+
+    --lose-open-dev-selection-run   fake-hardware switch: the first measured request of the first replaceable
+                                    DEV OPEN-DEV SELECTION run (DEV run-table order) stalls past the client timeout,
+                                    so that run ends PARTIAL CLIENT_TIMEOUT_CONFIRMED_STOP; after DEV and DEV-3B are
+                                    exported, the replacement campaign (nvidia-campaign-v4-dev-replacement) runs:
+                                    name-replacement (once per lost run, the tool picks the order) -> init ->
+                                    preflight -> qualify (A/B/C) -> DEV calibration, source preflights and DEV
+                                    freezes seated -> freeze -> qualify --model main7b -> collect --model main7b ->
+                                    stop-owned -> verify -> replacement-report -> export; all before the gate
+    --topup STAGE/CELL (repeatable) the cells the (Mac-side) pre-FINAL gate failed: after the gate, the top-up
+                                    (nvidia-campaign-v4-dev-topup): manifest/topup-selection.json -> init ->
+                                    preflight -> qualify (A/B/C) -> seated as the replacement -> freeze -> per model
+                                    with topped-up cells: qualify --model -> collect --model -> stop-owned -> verify
+                                    -> export; then FINAL as above
+
+The Mac part's 7B ``fit-dev`` sees the replacement through ``--replacement-campaign-dir/--replacement-config``
+(``fit_dev_argv``; mode ``mac-fit-dev``, which takes the replacement directory beside the DEV copy when it holds a
+replacement selection).
+
 Every step is the production command in its own process (``chain._run``), like ``tests/t3_fake_vllm/chain.py``.
 The seams are the ones the T3 chain already uses, parameterized by campaign:
 
@@ -35,7 +57,9 @@ FINAL is sealed: this driver never reads ``sealed-final/`` content and never cop
 into the evidence; it keeps rc and the ``refused`` lines only.
 
 Usage (inside the container, from the code root; see the sheet):
-    python -m tests.t3_fake_vllm.rehearsal_three_campaigns run <scratch> <out> [--from STEP] [--only STEP,...]
+    python -m tests.t3_fake_vllm.rehearsal_three_campaigns run <scratch> <out> [--only STEP,...]
+        [--lose-open-dev-selection-run] [--topup STAGE/CELL ...]
+    python -m tests.t3_fake_vllm.rehearsal_three_campaigns mac-fit-dev <dev campaign copy> <asset root> <out>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns preflight-seam <root> <release> <campaign>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns collect-tiny <root> <manifest> <release> <campaign>
         <run_id,...> <budget> <target> <spool_dir> [<model>]
@@ -43,6 +67,7 @@ Usage (inside the container, from the code root; see the sheet):
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -50,7 +75,8 @@ import platform
 import shutil
 import sys
 import time
-from collections.abc import Callable
+import tomllib
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +84,12 @@ DEV = "nvidia-campaign-v4-dev"
 DEV_3B = "nvidia-campaign-v4-dev-3b"
 FINAL = "nvidia-campaign-v4-final"
 CAMPAIGNS = (DEV, DEV_3B, FINAL)
+# contingent DEV campaigns (record 1 of 2026-12-07 §6.1 a/b; batch plan I3, I4/I4b)
+REPLACEMENT = "nvidia-campaign-v4-dev-replacement"
+TOPUP = "nvidia-campaign-v4-dev-topup"
+MODELS = ("main7b", "external3b")
+# the forced loss stalls one request this long past the signed client timeout ([limits] request_timeout_s)
+LOSS_STALL_MARGIN_S = 30.0
 TINY_BUDGET = 22
 TINY_TARGET = 20
 # Generous cost approvals so the candidate ETA (fake engine at about 3 rps) never decides the outcome.
@@ -114,6 +146,94 @@ def collect_tiny_main(argv: list[str]) -> int:
     )
 
 
+# ---- contingent stages: pure helpers ---------------------------------------------------------------
+
+def first_replaceable_dev_run() -> str:
+    """The DEV OPEN-DEV SELECTION run the loss switch loses: the first replaceable run in DEV's run-table order
+    (the order the replacement tool names lost runs in; reviewer ruling 2026-12-09 Q35)."""
+    from paper1 import nvidia_commands as cmds
+
+    order = cmds._dev_run_table_order()
+    return min(cmds.replaceable_dev_runs(), key=order.__getitem__)
+
+
+def client_timeout_loss_env(run_id: str, request_timeout_s: float) -> dict[str, str]:
+    """Fake-engine fault that loses ``run_id`` to a client timeout: its first measured request (ids
+    ``<run_id>-req-<k>``; warm-up ids ``warmup-<run_id>-a<k>`` do not match) stops after its first chunk for longer
+    than the signed request timeout, once. The client times out, the engine is confirmed quiescent, and the run ends
+    PARTIAL CLIENT_TIMEOUT_CONFIRMED_STOP (the loss record 1 §6.1 a replaces)."""
+    return {"FAKE_VLLM_STALL_MID_STREAM_MATCH": f"{run_id}-req-", "FAKE_VLLM_STALL_MID_STREAM_COUNT": "1",
+            "FAKE_VLLM_STALL_MID_STREAM_S": str(float(request_timeout_s) + LOSS_STALL_MARGIN_S)}
+
+
+def config_request_timeout_s(config: Path) -> float:
+    with config.open("rb") as fh:
+        return float(tomllib.load(fh)["limits"]["request_timeout_s"])
+
+
+def topup_selection_body(cells: Sequence[tuple[str, str]]) -> dict[str, Any]:
+    """``manifest/topup-selection.json`` for the cells a failed gate names (schema of
+    ``nvidia_commands.v4_topup_selection``; each cell's gate from ``V4_TOPUP_GATE_BY_STAGE``, unknown stage -> the
+    stage itself, so that the collect-side check refuses it by name)."""
+    from paper1 import nvidia_commands as cmds
+    from paper1.nvidia_contract import V4_TOPUP_GATE_BY_STAGE
+
+    return {"schema": cmds.TOPUP_SELECTION_SCHEMA,
+            "cells": [{"stage": st, "cell_id": cell, "gate": V4_TOPUP_GATE_BY_STAGE.get(st, st)} for st, cell in cells]}
+
+
+def fit_dev_argv(python: str, campaign_dir: Path, asset_root: Path, out: Path, *,
+                 replacement_campaign_dir: Path | None = None, rehearsal: bool = True) -> list[str]:
+    """``python -m analysis.main.pipeline_v4 fit-dev`` for main7b on an exported DEV copy; with a replacement
+    campaign, its directory and its config (the campaign's own ``manifest/<id>.toml`` copy) are passed, so the
+    COMPLETE replacement runs take the lost runs' places (batch plan I3, analysis side; signed note of 2026-12-08
+    line 1) and FEWER_SELECTION_RUNS is read from the same chain (F13)."""
+    argv = [python, "-m", "analysis.main.pipeline_v4", "fit-dev", "--model-id", "main7b", "--out", str(out),
+            "--campaign-dir", str(campaign_dir), "--asset-root", str(asset_root),
+            "--config", str(Path(campaign_dir) / "manifest" / f"{DEV}.toml")]
+    if rehearsal:
+        argv.append("--rehearsal")
+    if replacement_campaign_dir is not None:
+        d = Path(replacement_campaign_dir)
+        argv += ["--replacement-campaign-dir", str(d), "--replacement-config", str(d / "manifest" / f"{REPLACEMENT}.toml")]
+    return argv
+
+
+def replacement_dir_beside(campaign_dir: Path) -> Path | None:
+    """The replacement campaign directory next to the DEV copy, when it holds a replacement selection."""
+    from paper1 import nvidia_commands as cmds
+
+    d = Path(campaign_dir).parent / REPLACEMENT
+    return d if (d / cmds.REPLACEMENT_SELECTION_NAME).is_file() else None
+
+
+def mac_fit_dev_main(argv: list[str]) -> int:
+    """Mac part: the 7B ``fit-dev`` on the exported DEV copy (output under ``~/paper1-results/rehearsal/``)."""
+    campaign_dir, asset_root, out = (Path(a) for a in argv)
+    cmd = fit_dev_argv(sys.executable, campaign_dir, asset_root, out,
+                       replacement_campaign_dir=replacement_dir_beside(campaign_dir))
+    print("$ " + " ".join(cmd), flush=True)
+    import subprocess
+
+    return subprocess.run(cmd, cwd=Path(__file__).resolve().parents[2], check=False).returncode
+
+
+def parse_run_options(argv: Sequence[str]) -> dict[str, Any]:
+    """The contingent-stage options of ``run`` (see the module docstring)."""
+
+    def cell(text: str) -> tuple[str, str]:
+        stage, sep, cell_id = text.partition("/")
+        if not sep or not stage or not cell_id:
+            raise argparse.ArgumentTypeError(f"{text!r} is not STAGE/CELL")
+        return stage, cell_id
+
+    p = argparse.ArgumentParser(prog="rehearsal_three_campaigns run <scratch> <out>")
+    p.add_argument("--lose-open-dev-selection-run", action="store_true")
+    p.add_argument("--topup", type=cell, action="append", default=[], metavar="STAGE/CELL")
+    ns = p.parse_args(list(argv))
+    return {"lose_open_dev_selection_run": bool(ns.lose_open_dev_selection_run), "topup_cells": tuple(ns.topup)}
+
+
 # ---- the driver ------------------------------------------------------------------------------
 
 class Rehearsal:
@@ -131,6 +251,13 @@ class Rehearsal:
         self.ctl = str(chain.HARNESS_VENV / "bin" / "paper1ctl")
         self.outcomes = out / "outcomes.jsonl"
         self.stopped: set[str] = set()
+        self.set_options()
+
+    def set_options(self, *, lose_open_dev_selection_run: bool = False,
+                    topup_cells: Sequence[tuple[str, str]] = ()) -> None:
+        """Contingent stages (module docstring); the defaults keep the 2026-12-07 order."""
+        self.lose_run = bool(lose_open_dev_selection_run)
+        self.topup_cells = tuple((str(a), str(b)) for a, b in topup_cells)
 
     # -- bookkeeping
     def camp(self, cid: str) -> Path:
@@ -152,7 +279,7 @@ class Rehearsal:
         return " | ".join(keep[-4:])
 
     def run(self, step: str, campaign: str | None, argv: list[str], *, extra_env: dict[str, str] | None = None,
-            timeout: float = 7200, sealed: bool = False) -> bool:
+            timeout: float = 7200, sealed: bool = False, stdout_to: Path | None = None) -> bool:
         env = {**self.env, **(extra_env or {})}
         log = self.logs / f"{step}.log"
         t0 = time.monotonic()
@@ -162,6 +289,9 @@ class Rehearsal:
             self.record(step, campaign, argv, None, time.monotonic() - t0, "ERROR", f"{type(exc).__name__}: {exc}")
             return False
         wall = time.monotonic() - t0
+        if stdout_to is not None and not sealed:  # a tool's JSON answer kept as evidence (never FINAL content)
+            stdout_to.parent.mkdir(parents=True, exist_ok=True)
+            stdout_to.write_text(proc.stdout, encoding="utf-8")
         reason = self.refusal_lines(proc.stderr + "\n" + proc.stdout)
         if sealed:  # FINAL collect: keep rc and refusal lines only; the log stays in the scratch tree
             log.write_text(f"$ {' '.join(argv)}\nrc={proc.returncode}\n--- refusal lines only (sealed FINAL)\n"
@@ -293,13 +423,14 @@ class Rehearsal:
         return chosen
 
     def collect(self, cid: str, run_ids: list[str], *, step: str | None = None, sealed: bool = False,
-                model_id: str | None = None) -> bool:
+                model_id: str | None = None, fault_env: dict[str, str] | None = None) -> bool:
         c = self.chain
         camp = self.camp(cid)
         spool = self.scratch / "spool" / cid
         spool.parent.mkdir(parents=True, exist_ok=True)
         env = {**c.SERVICE_TIME_ESTIMATE_ENV,
-               "PYTHONPATH": os.pathsep.join([str(c.TESTS_ROOT), *[p for p in [self.env.get("PYTHONPATH")] if p]])}
+               "PYTHONPATH": os.pathsep.join([str(c.TESTS_ROOT), *[p for p in [self.env.get("PYTHONPATH")] if p]]),
+               **(fault_env or {})}
         argv = [self.py, "-m", "tests.t3_fake_vllm.rehearsal_three_campaigns", "collect-tiny", str(self.root),
                 str(camp / "manifest" / "main-authorization.json"), str(c.RELEASE), cid, ",".join(run_ids),
                 str(TINY_BUDGET), str(TINY_TARGET), str(spool), *([model_id] if model_id else [])]
@@ -362,13 +493,14 @@ class Rehearsal:
             argv += ["--source", str(self.camp(s))]
         return self.run(f"{cid}.source-preflights", cid, argv, timeout=600)
 
-    def name_dev_freezes(self) -> bool:
-        """FINAL: copy both DEV scenario freezes into manifest/ and name them in the runtime config."""
-        step = f"{FINAL}.name-dev-scenario-freezes"
-        return self.run(step, FINAL, [self.py, str(self.chain.PREPARE), "name-dev-scenario-freezes",
-                                      "--campaign", FINAL, "--root", str(self.root),
-                                      "--source", str(self.camp(DEV)), "--source", str(self.camp(DEV_3B)),
-                                      "--receipt-out", str(self.receipt(step))], timeout=600)
+    def name_dev_freezes(self, target: str = FINAL) -> bool:
+        """FINAL, the top-up or the replacement: copy both DEV scenario freezes into manifest/ and name them in the
+        runtime config."""
+        step = f"{target}.name-dev-scenario-freezes"
+        return self.run(step, target, [self.py, str(self.chain.PREPARE), "name-dev-scenario-freezes",
+                                       "--campaign", target, "--root", str(self.root),
+                                       "--source", str(self.camp(DEV)), "--source", str(self.camp(DEV_3B)),
+                                       "--receipt-out", str(self.receipt(step))], timeout=600)
 
     def copy_sizes_record(self) -> bool:
         """FINAL: the signed E3 sizes record into ``manifest/`` (``require_final_executable``: the pod has
@@ -391,9 +523,138 @@ class Rehearsal:
         if not (self.campaign_front(DEV) and self.estimate(DEV) and self.freeze(DEV)):
             return False
         runs = self.tiny_run_ids(DEV, [("OPEN-DEV", None), ("CL-MIX1", "K04")])
-        ok = self.collect(DEV, runs)
+        if not self.lose_run:
+            ok = self.collect(DEV, runs)
+            self.stop_verify(DEV)
+            return ok
+        # fake-hardware switch: one OPEN-DEV SELECTION run is lost to a client timeout (record 1 §6.1 a)
+        lost = first_replaceable_dev_run()
+        if lost not in runs:
+            runs = [*runs, lost]
+        fault = client_timeout_loss_env(lost, config_request_timeout_s(self.chain.PROJECT / "configs" / f"{DEV}.toml"))
+        self.collect(DEV, runs, fault_env=fault)  # rc 2 expected: a PARTIAL run leaves the campaign incomplete
+        if self._dev_pending_runs():  # the stop halted the campaign before its other runs: resume once, no fault
+            self.collect(DEV, runs, step=f"{DEV}.collect-resume")
+        ok = self.py_step(f"{DEV}.loss-check", DEV, lambda: self._dev_loss_check(lost))
         self.stop_verify(DEV)
         return ok
+
+    def _dev_ledger_runs(self) -> dict[str, Any]:
+        path = self.camp(DEV) / "manifest" / "campaign-ledger.json"
+        runs = json.loads(path.read_text(encoding="utf-8")).get("runs") if path.is_file() else None
+        return runs if isinstance(runs, dict) else {}
+
+    def _dev_pending_runs(self) -> list[str]:
+        return sorted(k for k, e in self._dev_ledger_runs().items()
+                      if not isinstance(e, dict) or e.get("status") in {"PLANNED_NOT_STARTED", "STARTED"})
+
+    def _dev_loss_check(self, lost: str) -> dict[str, Any]:
+        """DEV ended as the switch asked: ``lost`` PARTIAL CLIENT_TIMEOUT_CONFIRMED_STOP, every other run
+        COMPLETE, DEV complete in the replacement tool's sense. Statuses only (no row content is read)."""
+        from paper1 import nvidia_commands as cmds
+
+        runs = self._dev_ledger_runs()
+        status = {k: (e.get("status"), e.get("reason")) if isinstance(e, dict) else (None, None) for k, e in runs.items()}
+        if status.get(lost) != ("PARTIAL", cmds.REPLACEMENT_LOSS_REASON):
+            raise ValueError(f"LOSS_NOT_AS_FORCED: {lost} is {status.get(lost)}, not "
+                             f"('PARTIAL', '{cmds.REPLACEMENT_LOSS_REASON}')")
+        others = {k: v for k, v in status.items() if k != lost and v[0] != "COMPLETE"}
+        if others:
+            raise ValueError(f"LOSS_CHECK_OTHER_RUNS_NOT_COMPLETE: {others}")
+        refusal = cmds.v4_dev_complete_refusal(runs)
+        if refusal is not None:
+            raise ValueError(refusal)
+        return {"lost_run_id": lost, "dev_statuses": {k: list(v) for k, v in sorted(status.items())}}
+
+    # -- contingent campaigns (record 1 of 2026-12-07 §6.1 a/b; batch plan I3, I4/I4b; ruling 2026-12-09 Q38)
+    def seat_contingent(self, cid: str) -> bool:
+        """Own preflight and A/B/C qualify, then the DEV calibration of both models, both DEV preflights and both
+        DEV scenario freezes, then the freeze (the top-up rule; replacement: reviewer ruling 2026-12-09 Q38)."""
+        return (self.campaign_front(cid) and self.copy_calibration(DEV_3B, cid, MODELS)
+                and self.source_preflights(cid, (DEV, DEV_3B)) and self.name_dev_freezes(cid) and self.freeze(cid))
+
+    def replacement(self) -> bool:
+        """The replacement campaign, after DEV is complete and before the pre-FINAL gate. The tool names every
+        lost run (first three in DEV run-table order); the driver only counts them."""
+        from paper1 import nvidia_commands as cmds
+        from paper1.nvidia_contract import V4_REPLACEMENT_SEEDS
+
+        to_replace, not_replaced = cmds.replacement_plan(self._dev_ledger_runs())
+        if not to_replace:
+            self.not_run(f"{REPLACEMENT}.*", REPLACEMENT, "no DEV OPEN-DEV SELECTION run lost to a client timeout")
+            return True
+        for k in range(1, len(to_replace) + 1):
+            if not self.run(f"{REPLACEMENT}.name-replacement-{k}", REPLACEMENT,
+                            [self.py, str(self.chain.PREPARE), "name-replacement", "--root", str(self.root)],
+                            timeout=600):
+                return False
+        if not self.seat_contingent(REPLACEMENT):
+            return False
+        replaceable = cmds.replaceable_dev_runs()
+        run_ids = [cmds._replacement_run_id(replaceable[lost][0], seed)
+                   for lost, seed in zip(to_replace, V4_REPLACEMENT_SEEDS, strict=False)]
+        ok = self.qualify_model(REPLACEMENT, "main7b")
+        if ok:
+            ok = self.collect(REPLACEMENT, run_ids, step=f"{REPLACEMENT}.collect-main7b", model_id="main7b")
+        else:
+            self.not_run(f"{REPLACEMENT}.collect-main7b", REPLACEMENT,
+                         "qualify --model main7b did not pass: no replacement is collected; each lost run stays lost, "
+                         "its cell accepted with fewer runs and reported (record 1 §6.1 a, §9.4)")
+        self.stop_verify(REPLACEMENT)
+        self.run(f"{REPLACEMENT}.replacement-report", REPLACEMENT,
+                 [self.py, str(self.chain.PREPARE), "replacement-report", "--root", str(self.root)],
+                 timeout=600, stdout_to=self.out / "replacement-report.json")
+        if not_replaced:
+            self.record(f"{REPLACEMENT}.not-replaced", REPLACEMENT, None, None, 0.0, "INFO",
+                        cmds.REPLACEMENT_NOT_REPLACED_REASON, lost_run_ids=not_replaced)
+        return self.export(REPLACEMENT) and ok
+
+    def write_topup_selection(self) -> dict[str, Any]:
+        """``manifest/topup-selection.json`` for the cells the gate failed (an operator file; no tool writes
+        it), checked with the collect-side rules against the top-up config before anything runs."""
+        from paper1 import nvidia_commands as cmds
+        from paper1.nvidia_contract import expand_runs, load_campaign
+
+        camp = self.camp(TOPUP)
+        path = camp / cmds.TOPUP_SELECTION_NAME
+        if path.exists():
+            raise ValueError(f"TARGET_EXISTS: {path}")
+        body = topup_selection_body(self.topup_cells)
+        cfg = load_campaign(self.chain.PROJECT / "configs" / f"{TOPUP}.toml")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        refusal, selected = cmds.v4_topup_selection(camp, list(expand_runs(cfg)), None)
+        if refusal is not None:
+            path.unlink()
+            raise ValueError(refusal)
+        return {"selected_run_ids": [str(r.run_id) for r in selected]}
+
+    def topup(self) -> bool:
+        """The top-up, after the pre-FINAL gate and before FINAL: per model with topped-up cells, qualify --model
+        right before that model's block (reviewer ruling 2026-12-08 Q22 d)."""
+        from paper1 import nvidia_commands as cmds
+        from paper1.nvidia_contract import expand_runs, load_campaign
+
+        if not self.py_step(f"{TOPUP}.topup-selection", TOPUP, self.write_topup_selection):
+            return False
+        if not self.seat_contingent(TOPUP):
+            return False
+        cfg = load_campaign(self.chain.PROJECT / "configs" / f"{TOPUP}.toml")
+        _refusal, selected = cmds.v4_topup_selection(self.camp(TOPUP), list(expand_runs(cfg)), None)
+        ok = True
+        for model_id in MODELS:
+            run_ids = [str(r.run_id) for r in selected if str(r.model_id) == model_id]
+            if not run_ids:
+                continue
+            if not self.qualify_model(TOPUP, model_id):
+                self.not_run(f"{TOPUP}.collect-{model_id}", TOPUP,
+                             f"qualify --model {model_id} did not pass: no top-up of {model_id} is collected, the gate "
+                             "stays failed, reported (ruling 2026-12-08 Q22 d)")
+                ok = False
+                continue
+            ok = self.collect(TOPUP, run_ids, step=f"{TOPUP}.collect-{model_id}", model_id=model_id) and ok
+        self.stop_verify(TOPUP)
+        return self.export(TOPUP) and ok
 
     def dev3b(self) -> bool:
         return self.campaign_front(DEV_3B) and self.dev3b_rest()
@@ -527,7 +788,18 @@ class Rehearsal:
         if dev_ok:
             exports_ok = self.export(DEV)
             exports_ok = (self.export(DEV_3B) if dev3b_ok else False) and exports_ok
+        if self.lose_run:  # record 1 §6.1 (a): during DEV, before the pre-FINAL gate
+            if dev_ok and dev3b_ok:
+                self.replacement()
+            else:
+                self.not_run(f"{REPLACEMENT}.*", REPLACEMENT, "DEV or DEV-3B did not pass (the replacement copies both "
+                             "DEV calibrations)")
         self.not_run("pre-FINAL-gate", None, "Mac-side analysis (sample-size record §6A.4); see the Mac part of the sheet")
+        if self.topup_cells:  # sample-size record §6A.4: top-ups follow the gate, before FINAL collection
+            if dev_ok and dev3b_ok:
+                self.topup()
+            else:
+                self.not_run(f"{TOPUP}.*", TOPUP, "DEV or DEV-3B did not pass (the top-up copies both DEV calibrations)")
         if dev_ok and dev3b_ok:
             self.final()
             self.closing()
@@ -546,6 +818,8 @@ def main(argv: list[str]) -> int:
         return preflight_seam_main(rest)
     if mode == "collect-tiny":
         return collect_tiny_main(rest)
+    if mode == "mac-fit-dev":
+        return mac_fit_dev_main(rest)
     if mode == "run":
         scratch, out = Path(rest[0]), Path(rest[1])
         r = Rehearsal(scratch, out)
@@ -557,6 +831,7 @@ def main(argv: list[str]) -> int:
             return 0
         only = rest[3].split(",") if len(rest) > 3 and rest[2] == "--only" else None
         if only is None:
+            r.set_options(**parse_run_options(rest[2:]))
             r.all()
         else:
             for name in only:  # e.g. "front:nvidia-campaign-v4-dev" (Mac part)
