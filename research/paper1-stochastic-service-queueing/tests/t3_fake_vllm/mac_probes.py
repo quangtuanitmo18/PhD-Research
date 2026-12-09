@@ -12,6 +12,7 @@ container image identity (there is no image on the Mac). Every faked command is 
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -45,8 +46,29 @@ IMAGE_IDENTITY = {
 }
 
 
-def faked_answers(expected: Mapping[str, Any]) -> dict[str, str]:
-    """Answers for the hardware/image probes; ``expected`` carries the release's image identity."""
+# Batch plan (iii) R1 (reviewer requirement (b)): the per-capture probes of the config-digest note §6.2 (GPU
+# temperature in nvidia-smi, free disk, the log tail) vary with the campaign and the capture count, so that the
+# preflights of DEV, DEV-3B, FINAL (and replacement / top-up) on one host have different runtime_sha256 while the
+# STABLE fields stay equal, as on a real pod. Synthetic test answers, not hardware evidence.
+PER_CAPTURE_PROBES: tuple[str, ...] = ("nvidia-smi", "free_disk_gb", "logs", "log-excerpt")
+
+
+def per_capture_answers(campaign_id: str, capture: int) -> dict[str, str]:
+    """Deterministic per-capture answers for ``campaign_id``'s ``capture``-th preflight (1-based)."""
+    h = int(hashlib.sha256(campaign_id.encode("utf-8")).hexdigest()[:12], 16)
+    k = max(int(capture), 1) - 1
+    temperature = 30.0 + (h % 120) / 10.0 + 0.7 * (k % 20)  # 30.0 .. 55.2 C
+    free_disk = 150.0 + ((h >> 16) % 400) / 10.0 - 0.3 * (k % 100)  # 120.3 .. 189.9 GB, above the 100 GB minimum
+    smi = "".join(f"temperature_c={temperature:.1f}\n" if ln.startswith("temperature_c=") else f"{ln}\n"
+                  for ln in NVIDIA_SMI.splitlines())
+    log = f"t3 fake vllm log tail: campaign {campaign_id} capture {k + 1}"
+    return {"nvidia-smi": smi, "free_disk_gb": f"{free_disk:.1f}", "logs": log, "log-excerpt": log}
+
+
+def faked_answers(expected: Mapping[str, Any], *, campaign_id: str | None = None, capture: int = 1) -> dict[str, str]:
+    """Answers for the hardware/image probes; ``expected`` carries the release's image identity. With
+    ``campaign_id``, the per-capture probes vary with the campaign and the capture count (R1)."""
+    per_capture = per_capture_answers(campaign_id, capture) if campaign_id is not None else {}
     return {
         "uname": "Linux", "uname -s": "Linux", "uname -m": "x86_64",
         "vcpu": "27", "ram_gb": "251.0",
@@ -59,6 +81,7 @@ def faked_answers(expected: Mapping[str, Any]) -> dict[str, str]:
         "vllm": "0.25.0", "vllm-version": "0.25.0",  # the Mac's fake installed tree has no metadata
         "nvidia-smi": NVIDIA_SMI,
         **{k: str(v) for k, v in expected.items()},
+        **per_capture,
     }
 
 

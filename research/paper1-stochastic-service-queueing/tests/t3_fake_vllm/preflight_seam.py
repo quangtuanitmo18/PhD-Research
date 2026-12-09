@@ -10,6 +10,7 @@ Usage: python -m tests.t3_fake_vllm.preflight_seam <campaign_root> <release.json
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import sys
@@ -23,6 +24,7 @@ from tests.t3_fake_vllm.mac_probes import (
     VLLM_HELP,
     faked_answers,
     mac_probe_runner,
+    per_capture_answers,
 )
 
 # On Linux: the nvidia-smi answers (the GPU query and the foreign compute-process query). The vLLM
@@ -61,8 +63,14 @@ def _pod_markers_present(proc1_environ: Path = Path("/proc/1/environ")) -> list[
 LOCAL_RUNNER_MARKER = Path("/paper1-local-runner")
 
 
-def linux_answers(proc1_environ: Path = Path("/proc/1/environ"), local_marker: Path = LOCAL_RUNNER_MARKER) -> dict[str, str]:
+def linux_answers(proc1_environ: Path = Path("/proc/1/environ"), local_marker: Path = LOCAL_RUNNER_MARKER, *,
+                  campaign_id: str | None = None, capture: int = 1) -> dict[str, str]:
+    """The faked Linux answers. With ``campaign_id`` (batch plan (iii) R1): the fake nvidia-smi temperature and
+    the log tail vary with the campaign and the capture count, and so does the faked free disk when the local
+    fake-hardware switch is on (vCPU and RAM are stable fields and stay constant)."""
+    per_capture = per_capture_answers(campaign_id, capture) if campaign_id is not None else {}
     answers = {"nvidia-smi": NVIDIA_SMI, "foreign_gpu_pids": "", "foreign-gpu-pids": ""}
+    answers.update({k: v for k, v in per_capture.items() if k != "free_disk_gb"})
     if os.environ.get(LOCAL_FAKE_HARDWARE_ENV) == "1":
         if not local_marker.is_file():
             raise SystemExit(f"{LOCAL_FAKE_HARDWARE_ENV}=1 refused: no local-runner marker at {local_marker}")
@@ -70,7 +78,26 @@ def linux_answers(proc1_environ: Path = Path("/proc/1/environ"), local_marker: P
         if markers:  # reviewer A4 (2026-11-27), kept as a second check
             raise SystemExit(f"{LOCAL_FAKE_HARDWARE_ENV}=1 refused on a pod ({', '.join(markers)} present)")
         answers.update(LOCAL_FAKE_HARDWARE)
+        if "free_disk_gb" in per_capture:
+            answers["free_disk_gb"] = per_capture["free_disk_gb"]
     return answers
+
+
+# R1: the capture count of each campaign, kept across the preflight processes of one rehearsal (one JSON line per
+# capture) in the fake engine's record directory.
+CAPTURE_LOG_NAME = "fake-hardware-captures.jsonl"
+
+
+def next_capture(record_dir: Path, campaign_id: str) -> int:
+    """Append one capture of ``campaign_id`` to ``record_dir/CAPTURE_LOG_NAME``; return its 1-based count."""
+    record_dir = Path(record_dir)
+    record_dir.mkdir(parents=True, exist_ok=True)
+    log = record_dir / CAPTURE_LOG_NAME
+    rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines() if x.strip()] if log.is_file() else []
+    n = 1 + sum(1 for r in rows if r.get("campaign_id") == campaign_id)
+    with log.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"campaign_id": campaign_id, "capture": n}, sort_keys=True) + "\n")
+    return n
 
 
 def main(argv: list[str]) -> int:

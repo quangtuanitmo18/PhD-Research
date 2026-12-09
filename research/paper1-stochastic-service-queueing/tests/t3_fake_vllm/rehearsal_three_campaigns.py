@@ -109,14 +109,18 @@ def preflight_seam_main(argv: list[str]) -> int:
         faked_answers,
         mac_probe_runner,
     )
-    from tests.t3_fake_vllm.preflight_seam import linux_answers
+    from tests.t3_fake_vllm.preflight_seam import linux_answers, next_capture
 
     root, release, campaign = argv
     real_make = q.make_system_probe_runner
+    # R1 (batch plan (iii)): per-capture answers from the campaign id and its capture count
+    record_dir = Path(os.environ.get("FAKE_VLLM_RECORD_DIR") or Path(root).parent / "record")
+    capture = next_capture(record_dir, campaign)
     if platform.system() == "Darwin":
-        answers = faked_answers(IMAGE_IDENTITY)
+        answers = faked_answers(IMAGE_IDENTITY, campaign_id=campaign, capture=capture)
     else:
-        answers = {**linux_answers(), **{k: str(v) for k, v in IMAGE_IDENTITY.items()}}
+        answers = {**linux_answers(campaign_id=campaign, capture=capture),
+                   **{k: str(v) for k, v in IMAGE_IDENTITY.items()}}
 
     def make(**kw: Any) -> Callable[[str], str]:
         return mac_probe_runner(real_make(**kw), answers, VLLM_HELP)
