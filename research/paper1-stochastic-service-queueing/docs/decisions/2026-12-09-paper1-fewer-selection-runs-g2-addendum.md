@@ -1,6 +1,6 @@
 # Paper 1 addendum of 2026-12-09 to the FEWER_SELECTION_RUNS record: how G2 reads a lost, replaced or topped-up OPEN-DEV run
 
-- **Status:** DRAFT, awaiting the researcher's signature. Category B (it fixes which runs gate G2 reads). Content as accepted by the reviewer on 2026-12-09 (answer to Q39 of the post-signature batch plan, relayed by the researcher in chat). The reviewer asked for signature now, before P1, so the code can precede rehearsal (iii) R2 and G1.
+- **Status:** SIGNED by the researcher on 2026-12-09 (version `abef56a`). Category B (it fixes which runs gate G2 reads). Content as accepted by the reviewer on 2026-12-09 (answer to Q39 of the post-signature batch plan, relayed by the researcher in chat). The reviewer asked for signature now, before P1, so the code can precede rehearsal (iii) R2 and G1.
 - **Completes:** the signed record `2026-12-09-paper1-fewer-selection-runs-record.md` (version `0904b7c`, signed in `40adef8`) and WP5 §3 G2. Neither file is edited.
 - **Why:** today `analysis.preregistered.wp5_gates.dev_wp5_inputs` reads only the DEV campaign and sets G2 to NOT_EVALUATED when any expected (cell, seed) of RHO040 / RHO075 / RHO092 × seeds 11 / 29 / 47 / 61 / 79 is missing (`G2_EXPECTED_CELLS`, `G2_EXPECTED_SEEDS`). A single lost OPEN-DEV run, even one with a COMPLETE replacement, therefore leaves the WP5 decision INCOMPLETE: no FROZEN_WP5, hence no M3 and no G5.
 
@@ -60,5 +60,5 @@ Outside G2, no analysis entry point reads the top-up campaign (`fit_dev_v4` read
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | (relayed by the researcher in chat) | 2026-12-09 | content accepted in the answer to Q39 |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Reviewer | (relayed by the researcher in chat) | 2026-12-09 | content accepted in the answer to Q39; version `abef56a` reviewed again and recommended for signature without change (ruling on Q41–Q43) |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-09 | "Nhà nghiên cứu ký phụ lục G2 2026-12-09 (bản abef56a)." (relayed in chat) |
