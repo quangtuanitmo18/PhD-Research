@@ -25,10 +25,11 @@ import pytest
 import analysis.main.service_model as sm
 from analysis.adapter.common import plan_field, run_plans
 from analysis.main import pipeline_v4 as pv4
-from analysis.preregistered import campaign_rows
+from analysis.preregistered import campaign_rows, wp5_contract
 from tests.analysis.test_pipeline_v4_freeze import _contract
 from tests.analysis.test_pipeline_v4_g5 import _add_selection_schedules
 from tests.analysis.v4_dev_tree_fixture import build_dev_tree
+from tests.analysis.v4_wp5_contract_fixture import add_wp5_dev_records
 
 REPO = Path(__file__).resolve().parents[2]
 FINAL_CONFIG = REPO / "configs" / "nvidia-campaign-v4-final.toml"
@@ -75,6 +76,9 @@ def cli(tmp_path_factory):
     root = tmp_path_factory.mktemp("pd11")
     tree = build_dev_tree(root / "tree", sealed_final=True)
     _add_selection_schedules(tree)
+    # reviewer ruling 2026-12-09 WP5 contract writer, rule 2: freeze compares the contract's release_json_sha256 and
+    # capacity_workload_sha256 with the DEV campaign's records, so the tree records them and the contract carries them
+    recorded = add_wp5_dev_records(tree.campaign)
     assert any((tree.campaign / "sealed-final").iterdir())
     hashes = _final_hashes_file(root / "final-schedule-hashes.json")
     mp = pytest.MonkeyPatch()
@@ -84,7 +88,10 @@ def cli(tmp_path_factory):
                              "--config", str(tree.config), "--model-id", "main7b", "--out", str(root / "fit")])
         fit_out = json.loads((root / "fit" / pv4.CLI_RUN_FILE).read_text())
         fit = pv4.load_dev_fit(root / "fit" / pv4.DEV_FIT_FILE, expected_sha256=fit_out["dev_fit_sha256"])
-        (root / "contract.json").write_text(json.dumps(_contract(fit)), encoding="utf-8")
+        contract = _contract(fit)
+        contract["calibration_provenance"].update(recorded)
+        contract["contract_sha256"] = wp5_contract.compute_contract_sha256(contract)
+        (root / "contract.json").write_text(json.dumps(contract), encoding="utf-8")
         code_freeze = pv4.main([
             "freeze", "--dev-fit", str(root / "fit" / pv4.DEV_FIT_FILE), "--dev-fit-sha256", fit_out["dev_fit_sha256"],
             "--wp5-contract", str(root / "contract.json"), "--campaign-dir", str(tree.campaign),
@@ -94,6 +101,7 @@ def cli(tmp_path_factory):
     finally:
         mp.undo()
     return SimpleNamespace(root=root, tree=tree, fit=fit, fit_out=fit_out, hashes=hashes, opened=spy.opened,
+                           contract=contract,
                            code_fit=code_fit, code_freeze=code_freeze,
                            run=json.loads((root / "freeze" / pv4.CLI_RUN_FILE).read_text()))
 
@@ -115,7 +123,7 @@ def test_freeze_follows_the_q7_order_and_writes_a_verified_v2_receipt(cli):
     assert receipt["g5_diagnostic"]["report_sha256"] == g5["sha256"] == pv4.verify_g5_selection_report_v4(
         Path(g5["path"]), g5["sha256"], cli.tree.campaign, cli.tree.assets, cli.tree.config,
         dev_fit_path=cli.root / "fit" / pv4.DEV_FIT_FILE, expected_dev_fit_sha256=cli.fit_out["dev_fit_sha256"],
-        q1_state_contract=_contract(cli.fit))["sha256"]
+        q1_state_contract=cli.contract)["sha256"]
     man, _sha = sm.load_frozen_model_bundle(Path(mf["manifest_path"]), Path(mf["receipt_path"]),
                                             expected_receipt_sha256=mf["receipt_sha256"])
     block = pv4.v4_block(man)

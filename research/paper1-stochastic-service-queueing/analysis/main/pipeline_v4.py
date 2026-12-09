@@ -3781,6 +3781,291 @@ def score_e5_v4(
 
 
 # ------------------------------------------------------------------------------------------------
+# The WP5 contract writer (reviewer ruling 2026-12-09 WP5 contract writer; Category A: implements the signed WP5
+# record docs/decisions/2026-11-11-paper1-wp5-q1-state-contract.md, decision table row "G1–G7 all pass": "Fill
+# F2–F5, F11, F15, F16; compute F17; set status = FROZEN_WP5; re-sign this record with the values and the code
+# commit"). ``wp5-contract`` writes the FROZEN_WP5 contract that ``freeze --wp5-contract`` takes, from four inputs
+# only: the WP5 decision report (``analysis.preregistered.wp5_gates`` output), the DEV fit, the DEV campaign
+# directory (plus the replacement campaign, whose runs are SELECTION runs of the fit) and the re-sign record.
+# Value -> source (each read by ``wp5_contract_values``):
+#   F2  K                          <- decision report gates.G2.K (wp5_gates.g2_k_semantics; G2 (b) rule)
+#   F3  max_supported_c_adm        <- decision report gates.G3.support.max_supported_c_adm (wp5_gates.g3_support on
+#                                     the winning kernel's fit rows, support_basis WINNING_KERNEL_FIT_ROWS)
+#   F4  max_supported_q_adm        <- DEV fit winner.uses_q_adm == False -> null (record 2 of 2026-12-07 §2.3)
+#   F5  state_subset               <- DEV fit winner.uses_q_adm == False -> ["c_adm"] (wp5_contract.STATE_SUBSET_V4)
+#   F11 initial_condition          <- service_model.QueuePolicy().initial_condition, the queue policy the freeze builds
+#                                     (Gap 8B record, option 8B-1, commit ced2b22)
+#   F15 train_split_sha256, selection_split_sha256, selection_run_ids, fitted_model_sha256 <- DEV fit provenance
+#       capacity_workload_sha256   <- DEV campaign qualification/scenario-freeze.json raw_file_inventory
+#                                     ["qualification/capacity-workload-main7b.json"] (= SHA-256 of that file)
+#       admission_receipt_schema   <- schema_version of the admission-receipt.json sidecar of every run of the fit
+#       release_json_sha256        <- SHA-256 of the DEV campaign's manifest/release.json (preflight's canonical copy)
+#       decision_record_sha256     <- SHA-256 of the re-sign record file
+#   F16 k_origin                   <- decision report gates.G2.k_origin; k_sensitivity <- wp5_contract.K_SENSITIVITY
+#   F17 contract_sha256            <- wp5_contract.compute_contract_sha256
+# ``freeze`` compares the contract's release_json_sha256 and capacity_workload_sha256 with the DEV campaign's
+# records (``wp5_contract_dev_check``); a mismatch refuses.
+
+WP5_DECISION_SCHEMA: Final = "paper1-wp5-gates-v1"  # = wp5_gates.main's report schema
+WP5_CONTRACT_FILE: Final = "wp5-contract.json"
+RELEASE_COPY_FILE: Final = "manifest/release.json"  # preflight's copy of the release descriptor (nvidia_commands)
+# = nvidia_commands.CAPACITY_WORKLOAD_INVENTORY_KEY (not imported: nvidia_commands is outside the analysis code hash)
+CAPACITY_WORKLOAD_KEY: Final = "qualification/capacity-workload-{model_id}.json"
+ADMISSION_RECEIPT_SIDECAR: Final = "admission-receipt.json"  # = nvidia_campaign's sidecar name
+WP5_GATE_OUTCOME_KEYS: Final = tuple(f"outcome.{g}" for g in ("G1", "G2", "G3", "G4", "G5", "G6", "G7"))
+# The rows of the re-sign record, in template order: (field id, key). wp5_contract.RESIGN_NOT_IN_RECORD are printed
+# after the contract is written, never read from the record. ``code_commit`` is filled by the operator (format only).
+WP5_RESIGN_ROWS: Final = (
+    ("F2", "K"), ("F3", "max_supported_c_adm"), ("F4", "max_supported_q_adm"), ("F5", "state_subset"),
+    ("F11", "initial_condition"),
+    *(("F15", f"calibration_provenance.{k}") for k in (
+        "train_split_sha256", "selection_split_sha256", "selection_run_ids", "fitted_model_sha256",
+        "capacity_workload_sha256", "admission_receipt_schema", "release_json_sha256", "decision_record_sha256")),
+    ("F16", "k_origin"), ("F16", "k_sensitivity"), ("F17", "contract_sha256"),
+    *((g.split(".")[1], g) for g in WP5_GATE_OUTCOME_KEYS),
+    ("code", "analysis_code_hash"), ("code", "code_commit"),
+)
+_HEX40 = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _sha256_bytes(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
+def _bound_json(path: Path, expected_sha256: str, what: str) -> dict[str, Any]:
+    data = Path(path).read_bytes()
+    if _sha256_bytes(data) != expected_sha256:
+        raise ValueError(f"WP5_DECISION_NOT_BOUND: {what} {path} SHA-256 {_sha256_bytes(data)} is not the expected "
+                         f"{expected_sha256}")
+    body = json.loads(data)
+    if not isinstance(body, dict):
+        raise ValueError(f"WP5_DECISION_NOT_BOUND: {what} {path} is not a JSON object")  # noqa: TRY004
+    return body
+
+
+def release_json_sha256_of_campaign(campaign_dir: Path) -> str:
+    """F15 release_json_sha256 as the DEV campaign recorded it: the SHA-256 of ``manifest/release.json``, the copy
+    preflight writes (``json.dumps(indent=2, sort_keys=True) + "\\n"``, the same form as
+    ``environment/nvidia/release.json``, so the digests agree). A missing or non-canonical copy refuses."""
+    path = Path(campaign_dir) / RELEASE_COPY_FILE
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"WP5_RELEASE_NOT_RECORDED: the DEV campaign has no {RELEASE_COPY_FILE} (written by preflight)")
+    data = path.read_bytes()
+    try:
+        canonical = (json.dumps(json.loads(data), indent=2, sort_keys=True) + "\n").encode("utf-8")
+    except ValueError as exc:
+        raise ValueError(f"WP5_RELEASE_NOT_RECORDED: {path} is not JSON") from exc
+    if canonical != data:
+        raise ValueError(f"WP5_RELEASE_COPY_NOT_CANONICAL: {path} is not preflight's canonical copy")
+    return _sha256_bytes(data)
+
+
+def capacity_workload_sha256_of_campaign(campaign_dir: Path, model_id: str = H3_MODEL_ID) -> str:
+    """F15 capacity_workload_sha256 as the DEV campaign recorded it: its scenario freeze's raw_file_inventory entry
+    for ``qualification/capacity-workload-<model>.json`` (CAP-CAL decision C7), which must equal that file's SHA-256."""
+    from analysis.adapter.common import load_scenario_freeze
+
+    key = CAPACITY_WORKLOAD_KEY.format(model_id=model_id)
+    inventory = dict(getattr(load_scenario_freeze(Path(campaign_dir)), "raw_file_inventory", None) or {})
+    recorded = inventory.get(key)
+    if not _is_hex64_str(recorded):
+        raise ValueError(f"WP5_CAPACITY_WORKLOAD_NOT_RECORDED: the DEV scenario freeze's raw_file_inventory has no {key}")
+    path = Path(campaign_dir) / key
+    if path.is_symlink() or not path.is_file() or _sha256_bytes(path.read_bytes()) != recorded:
+        raise ValueError(f"WP5_CAPACITY_WORKLOAD_NOT_RECORDED: {key} is missing or differs from the scenario freeze's "
+                         "raw_file_inventory")
+    return str(recorded)
+
+
+def _ledger_runs(campaign_dir: Path) -> dict[str, Any]:
+    from analysis.preregistered.campaign_rows import LEDGER
+
+    body = json.loads((Path(campaign_dir) / LEDGER).read_text(encoding="utf-8"))
+    runs = body.get("runs") if isinstance(body, dict) else None
+    if not isinstance(runs, dict):
+        raise ValueError(f"WP5_ADMISSION_RECEIPT_MISSING: {Path(campaign_dir) / LEDGER} has no runs")  # noqa: TRY004
+    return runs
+
+
+def admission_receipt_schema_of_runs(run_ids: Collection[str], campaigns: Sequence[Path]) -> str:
+    """F15 admission_receipt_schema: the one ``schema_version`` of the admission receipts (``admission-receipt.json``
+    sidecar, bound by its SHA-256 in the bundle, the bundle by the ledger) of every given run. Only ``raw/`` is read
+    (``sealed-final/`` never). A run without a receipt, or two schemas, refuses."""
+    from analysis.preregistered.campaign_rows import RAW_DIR, refuse_rehearsal_bundle
+    from paper1.vllm_admission import RECEIPT_SCHEMA_VERSION
+
+    ledgers = [(Path(c), _ledger_runs(Path(c))) for c in campaigns]
+    schemas: dict[str, list[str]] = {}
+    for run_id in sorted(run_ids):
+        where = next(((c, runs[run_id]) for c, runs in ledgers if run_id in runs), None)
+        if where is None:
+            raise ValueError(f"WP5_ADMISSION_RECEIPT_MISSING: {run_id} is in no given campaign ledger")
+        camp, entry = where
+        run_dir = camp / RAW_DIR / run_id
+        data = (run_dir / "bundle.json").read_bytes()
+        if _sha256_bytes(data) != entry.get("bundle_sha256"):
+            raise ValueError(f"WP5_ADMISSION_RECEIPT_MISSING: {run_id}: bundle.json SHA-256 does not match the ledger")
+        bundle = json.loads(data)
+        refuse_rehearsal_bundle(bundle, run_id)
+        raw = (bundle.get("outcome") or {}).get("raw_evidence") or {}
+        sidecar = (raw.get("sidecars") or {}).get(ADMISSION_RECEIPT_SIDECAR) if isinstance(raw, Mapping) else None
+        path = run_dir / "evidence" / ADMISSION_RECEIPT_SIDECAR
+        if not isinstance(sidecar, Mapping) or path.is_symlink() or not path.is_file():
+            raise ValueError(f"WP5_ADMISSION_RECEIPT_MISSING: {run_id} has no {ADMISSION_RECEIPT_SIDECAR} sidecar")
+        receipt = path.read_bytes()
+        if _sha256_bytes(receipt) != sidecar.get("sha256"):
+            raise ValueError(f"WP5_ADMISSION_RECEIPT_MISSING: {run_id}: the receipt does not match its bundle SHA-256")
+        schema = json.loads(receipt).get("schema_version")
+        schemas.setdefault(str(schema), []).append(run_id)
+    if len(schemas) != 1 or next(iter(schemas)) != RECEIPT_SCHEMA_VERSION:
+        raise ValueError(f"WP5_ADMISSION_RECEIPT_SCHEMA: the runs' receipts carry {sorted(schemas)}, expected only "
+                         f"{RECEIPT_SCHEMA_VERSION!r} (WP5 record F15, G1)")
+    return RECEIPT_SCHEMA_VERSION
+
+
+def _flat(contract: Mapping[str, Any]) -> dict[str, Any]:
+    out = {k: v for k, v in contract.items() if k != "calibration_provenance"}
+    out.update({f"calibration_provenance.{k}": v for k, v in contract["calibration_provenance"].items()})
+    return out
+
+
+def wp5_contract_values(
+    decision_path: Path, decision_sha256: str, dev_fit_path: Path, dev_fit_sha256: str, campaign_dir: Path, *,
+    replacement_campaign_dir: Path | None = None, rehearsal: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(the contract without decision_record_sha256 and contract_sha256, the G1-G7 outcomes); every value read from
+    the inputs (sources: the table above this section). Refuses (ValueError with a WP5_* name) when the decision is
+    not ELIGIBLE, the inputs are not bound to one another, or a value is missing."""
+    from analysis.main import service_model as sm
+    from analysis.preregistered import wp5_contract as wc
+    from analysis.preregistered import wp5_gates as wg
+    from analysis.preregistered.campaign_rows import LEDGER
+
+    report = _bound_json(decision_path, decision_sha256, "WP5 decision report")
+    if report.get("schema_version") != WP5_DECISION_SCHEMA:
+        raise ValueError(f"WP5_DECISION_NOT_BOUND: {decision_path} is not a {WP5_DECISION_SCHEMA} report (wp5_gates)")
+    if bool(report.get("rehearsal")) != bool(rehearsal):
+        raise ValueError("WP5_DECISION_NOT_BOUND: the decision report's rehearsal flag is not this command's")
+    decision = (report.get("decision") or {}).get("decision")
+    if decision != wg.ELIGIBLE:
+        raise ValueError(f"WP5_DECISION_NOT_ELIGIBLE: the WP5 decision is {decision!r}, not {wg.ELIGIBLE!r}; "
+                         "no FROZEN_WP5 contract (WP5 record §4)")
+    fit = load_dev_fit(Path(dev_fit_path), expected_sha256=dev_fit_sha256)
+    if fit.model_id != H3_MODEL_ID or fit.selection_report is None:
+        raise ValueError("WP5_DECISION_NOT_BOUND: the DEV fit is not a main7b fit with an eligible kernel")
+    winner = fit.selection_report.winning_model
+    kernel = report.get("eligible_kernel") or {}
+    if (kernel.get("dev_fit_sha256") != dev_fit_sha256 or kernel.get("eligible") is not True
+            or kernel.get("winning_family") != fit.selection_report.winning_family):
+        raise ValueError("WP5_DECISION_NOT_BOUND: the decision report's eligible kernel is not this DEV fit's")
+    ledger_sha = _sha256_bytes((Path(campaign_dir) / LEDGER).read_bytes())
+    if not (report.get("ledger_sha256") == fit.provenance.get("ledger_sha256") == ledger_sha):
+        raise ValueError("WP5_DECISION_NOT_BOUND: the decision report, the DEV fit and the DEV campaign ledger differ")
+    gates = report.get("gates") or {}
+    g2 = gates.get("G2") or {}
+    support = (gates.get("G3") or {}).get("support") or {}
+    if (support.get("support_basis") != wg.G3_WINNER_BASIS or support.get("provisional") is not False
+            or support.get("winning_family") != fit.selection_report.winning_family
+            or support.get("model_id") != H3_MODEL_ID):
+        raise ValueError("WP5_SUPPORT_PROVISIONAL: G3 support is not counted on the winning kernel's fit rows "
+                         "(run wp5_gates with --winning-family; WP5 F3)")
+    if bool(winner.uses_q_adm):
+        raise ValueError("WP5_KERNEL_USES_Q_ADM: the winner uses q_adm; F4 is permanently null and F5 is ['c_adm'] "
+                         "(record 2 of 2026-12-07 §2.3)")
+    prov = fit.provenance
+    campaigns = [Path(campaign_dir), *([Path(replacement_campaign_dir)] if replacement_campaign_dir else [])]
+    fit_runs = {*prov.get("train_run_ids", ()), *prov.get("train_rho_run_ids", ()), *prov.get("selection_run_ids", ())}
+    contract: dict[str, Any] = {
+        "status": "FROZEN_WP5",
+        "K": g2.get("K"),  # F2
+        "max_supported_c_adm": support.get("max_supported_c_adm"),  # F3
+        "max_supported_q_adm": None,  # F4 (winner without q_adm)
+        "state_subset": list(wc.STATE_SUBSET_V4),  # F5 (winner without q_adm)
+        "initial_condition": sm.QueuePolicy().initial_condition,  # F11
+        "k_origin": g2.get("k_origin"),  # F16
+        "k_sensitivity": list(wc.K_SENSITIVITY),  # F16
+        "calibration_provenance": {  # F15
+            "train_split_sha256": prov.get("train_split_sha256"),
+            "selection_split_sha256": prov.get("selection_split_sha256"),
+            "selection_run_ids": list(prov.get("selection_run_ids") or []),
+            "fitted_model_sha256": prov.get("fitted_model_sha256"),
+            "capacity_workload_sha256": capacity_workload_sha256_of_campaign(campaign_dir),
+            "admission_receipt_schema": admission_receipt_schema_of_runs(fit_runs, campaigns),
+            "release_json_sha256": release_json_sha256_of_campaign(campaign_dir),
+        },
+    }
+    if rehearsal:
+        contract[wc.REHEARSAL_KEY] = True
+    missing = [k for k, v in _flat(contract).items() if (v is None and k != "max_supported_q_adm") or v == []]
+    if g2.get("outcome") != wg.PASS:
+        missing.append("G2 outcome PASS")
+    if missing:
+        raise ValueError(f"WP5_VALUE_MISSING: {sorted(missing)} (WP5 record §4: fill F2-F5, F11, F15, F16)")
+    outcomes = {f"outcome.{g}": (report.get("outcomes") or {}).get(g) for g in wg.GATES}
+    return contract, outcomes
+
+
+def wp5_resign_rows(values: Mapping[str, Any]) -> list[str]:
+    """The re-sign record's value rows, filled (the dry run prints them; the template has them empty)."""
+    from analysis.preregistered import wp5_contract as wc
+
+    rows = []
+    for field_id, key in WP5_RESIGN_ROWS:
+        if key in wc.RESIGN_NOT_IN_RECORD:
+            cell = wc.RESIGN_NOT_IN_RECORD_TEXT
+        elif key == "code_commit":
+            cell = ""
+        else:
+            cell = f"`{json.dumps(values[key], ensure_ascii=False, separators=(', ', ': '))}`"
+        rows.append(f"| {field_id} | `{key}` | {cell} |")
+    return rows
+
+
+def check_resign_record(text: str, values: Mapping[str, Any], *, rehearsal: bool = False) -> dict[str, Any]:
+    """The re-sign record is signed (``wp5_contract.resign_signoff``) and its value rows equal the computed values;
+    ``code_commit`` must be a 40-hex commit. WP5_RESIGN_NOT_SIGNED / WP5_RESIGN_VALUE_MISSING / WP5_RESIGN_VALUES_DIFFER."""
+    from analysis.preregistered import wp5_contract as wc
+
+    signoff = wc.resign_signoff(text, rehearsal=rehearsal)
+    keys = [k for _f, k in WP5_RESIGN_ROWS]
+    filled = wc.resign_value_rows(text, keys)
+    if not (isinstance(filled.get("code_commit"), str) and _HEX40.fullmatch(filled["code_commit"])):
+        raise ValueError("WP5_RESIGN_VALUE_MISSING: code_commit must be a JSON string of a 40-hex commit")
+    differ = sorted(k for k in keys if k in values and k in filled and filled[k] != values[k])
+    if differ:
+        raise ValueError(f"WP5_RESIGN_VALUES_DIFFER: the re-sign record's {differ} differ from the values computed now "
+                         "(re-run the dry run; never edit a value by hand)")
+    return {**signoff, "code_commit": filled["code_commit"]}
+
+
+def wp5_contract_dev_check(contract: Mapping[str, Any], campaign_dir: Path, *, rehearsal: bool) -> dict[str, Any]:
+    """``freeze``: the contract's release_json_sha256 and capacity_workload_sha256 against the DEV campaign's records
+    (reviewer ruling 2026-12-09 WP5 contract writer, rule 2). UNSUPPORTED: nothing to compare. A synthetic (S11) or
+    rehearsal contract is refused without --rehearsal; a synthetic one is not compared (it has no source)."""
+    from analysis.preregistered import wp5_contract as wc
+
+    if not isinstance(contract, Mapping) or contract.get("status") != "FROZEN_WP5":
+        return {"status": "NOT_APPLICABLE", "reason": "not a FROZEN_WP5 contract"}
+    labels = [k for k in (wc.SYNTHETIC_KEY, wc.REHEARSAL_KEY) if contract.get(k)]
+    if labels and not rehearsal:
+        raise ValueError(f"WP5_CONTRACT_NOT_PRODUCTION: the contract is labelled {labels}; only a rehearsal freeze "
+                         "takes it")
+    if contract.get(wc.SYNTHETIC_KEY):
+        return {"status": "NOT_COMPARED_SYNTHETIC", "reason": "S11 synthetic contract: no DEV record to compare"}
+    prov = contract.get("calibration_provenance") or {}
+    recorded = {"release_json_sha256": release_json_sha256_of_campaign(campaign_dir),
+                "capacity_workload_sha256": capacity_workload_sha256_of_campaign(campaign_dir)}
+    for key, code in (("release_json_sha256", "WP5_CONTRACT_RELEASE_MISMATCH"),
+                      ("capacity_workload_sha256", "WP5_CONTRACT_CAPACITY_WORKLOAD_MISMATCH")):
+        if prov.get(key) != recorded[key]:
+            raise ValueError(f"{code}: the contract's calibration_provenance.{key} {prov.get(key)!r} is not the DEV "
+                             f"campaign's {recorded[key]}")
+    return {"status": "MATCH", **recorded}
+
+
+# ------------------------------------------------------------------------------------------------
 # Plan D Task 11: ``python -m analysis.main.pipeline_v4`` (fit-dev, freeze, freeze-3b, evaluate). Batch plan
 # A5; record 2 of 2026-12-07 §4; reviewer ruling 2026-12-08 Q7/Q26 (rulings Q27, Q33). Every subcommand
 # refuses an existing ``--out``; ``--rehearsal`` follows ``diagnostics_v4.main`` (``analysis_guard``'s rules on
@@ -3933,6 +4218,9 @@ def _cmd_freeze(args: Any) -> dict[str, Any]:
     if fit.model_id != H3_MODEL_ID:
         raise ValueError(f"freeze freezes {H3_MODEL_ID}; the 3B DEV fit goes to freeze-3b")
     q1, contract_sha = _read_json_file(args.wp5_contract, "WP5 contract")
+    # reviewer ruling 2026-12-09 WP5 contract writer, rule 2: release_json_sha256 and capacity_workload_sha256 of a
+    # FROZEN_WP5 contract are the DEV campaign's recorded values; a mismatch refuses before anything is frozen
+    dev_check = wp5_contract_dev_check(q1, args.campaign_dir, rehearsal=bool(args.rehearsal))
     h1b, h1b_sha = _h1b_of(args.pre_final_gate, fit)
     final_plans = run_plans(args.final_config)
     hashes, hashes_sha = _model_final_hashes(args.final_schedule_hashes, final_plans, fit.model_id)
@@ -3964,11 +4252,48 @@ def _cmd_freeze(args: Any) -> dict[str, Any]:
     _warn_mu_hat(check, fit.model_id)
     run = {"argv": args.argv, "rehearsal": bool(args.rehearsal), "model_id": fit.model_id,
            "dev_fit_sha256": args.dev_fit_sha256, "wp5_contract_file_sha256": contract_sha,
-           "h1b_report_file_sha256": h1b_sha, "final_schedule_hashes_file_sha256": hashes_sha,
+           "wp5_contract_dev_check": dev_check, "h1b_report_file_sha256": h1b_sha, "final_schedule_hashes_file_sha256": hashes_sha,
            "g5_report": g5_report, "g5_outcome": g5["outcome"], "model_freeze": _freeze_info(info),
            "mu_hat_check": check}
     _write_new(out / CLI_RUN_FILE, run)
     return {"out": str(out), "receipt_sha256": info["receipt_sha256"], "mu_hat_check": check["status"]}
+
+
+def _cmd_wp5_contract(args: Any) -> dict[str, Any]:
+    """``wp5-contract`` (reviewer ruling 2026-12-09 WP5 contract writer): ``--dry-run`` prints the values as the
+    re-sign record's rows and writes nothing; otherwise the signed re-sign record is checked and the FROZEN_WP5
+    contract is written once to ``<out>/wp5-contract.json`` (with the run record); only paths and SHA-256 are printed."""
+    from analysis.preregistered import wp5_contract as wc
+
+    rep = _replacement_args(args)
+    contract, outcomes = wp5_contract_values(
+        args.wp5_decision, args.wp5_decision_sha256, args.dev_fit, args.dev_fit_sha256, args.campaign_dir,
+        replacement_campaign_dir=rep["replacement_campaign_dir"], rehearsal=bool(args.rehearsal))
+    values = {**_flat(contract), **outcomes, "analysis_code_hash": analysis_code_hash()}
+    if args.dry_run:
+        if args.resign_record is not None:
+            raise ValueError("--dry-run takes no --resign-record (the record is signed after the dry run)")
+        print("\n".join(wp5_resign_rows(values)))
+        return {"dry_run": True, "written": None}
+    if args.resign_record is None:
+        raise ValueError("WP5_RESIGN_NOT_SIGNED: wp5-contract needs --resign-record (or --dry-run)")
+    record = Path(args.resign_record).read_bytes()
+    signoff = check_resign_record(record.decode("utf-8"), values, rehearsal=bool(args.rehearsal))
+    contract["calibration_provenance"]["decision_record_sha256"] = _sha256_bytes(record)
+    contract["contract_sha256"] = wc.compute_contract_sha256(contract)
+    wc.validate_frozen_wp5_contract(contract, kernel_uses_q_adm=False)
+    out = Path(args.out)
+    out.mkdir(parents=True)
+    contract_sha = _write_new(out / WP5_CONTRACT_FILE, contract)
+    run = {"argv": args.argv, "rehearsal": bool(args.rehearsal), "wp5_decision_sha256": args.wp5_decision_sha256,
+           "dev_fit_sha256": args.dev_fit_sha256, "resign_record": str(args.resign_record),
+           "resign_signoff": signoff, "wp5_contract_path": str(out / WP5_CONTRACT_FILE),
+           "wp5_contract_file_sha256": contract_sha, "contract_sha256": contract["contract_sha256"],
+           "decision_record_sha256": contract["calibration_provenance"]["decision_record_sha256"]}
+    _write_new(out / CLI_RUN_FILE, run)
+    return {"wp5_contract": str(out / WP5_CONTRACT_FILE), "wp5_contract_file_sha256": contract_sha,
+            "contract_sha256": contract["contract_sha256"],
+            "decision_record_sha256": contract["calibration_provenance"]["decision_record_sha256"]}
 
 
 def _cmd_freeze_3b(args: Any) -> dict[str, Any]:
@@ -4199,6 +4524,14 @@ def _parser() -> Any:
     z = sub.add_parser("freeze", parents=[common, dev, repl, frz])
     z.add_argument("--pre-final-gate", type=Path)
     sub.add_parser("freeze-3b", parents=[common, dev, frz, parent])
+    w = sub.add_parser("wp5-contract", parents=[common, repl])
+    w.add_argument("--campaign-dir", type=Path, required=True)
+    w.add_argument("--wp5-decision", type=Path, required=True)
+    w.add_argument("--wp5-decision-sha256", required=True)
+    w.add_argument("--dev-fit", type=Path, required=True)
+    w.add_argument("--dev-fit-sha256", required=True)
+    w.add_argument("--resign-record", type=Path)
+    w.add_argument("--dry-run", action="store_true")
     e = sub.add_parser("evaluate", parents=[common, repl])
     for flag in ("--manifest", "--receipt", "--campaign-dir", "--copy-receipt", "--asset-root", "--final-config",
                  "--opening-log"):
@@ -4214,7 +4547,7 @@ def _parser() -> Any:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """``python -m analysis.main.pipeline_v4 {fit-dev,freeze,freeze-3b,evaluate}``; 0 on success, 2 refused."""
+    """``python -m analysis.main.pipeline_v4 {fit-dev,freeze,freeze-3b,wp5-contract,evaluate}``; 0 on success, 2 refused."""
     import sys
     from contextlib import nullcontext
 
@@ -4232,7 +4565,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     from analysis.preregistered.campaign_rows import allow_rehearsal_data
 
     handler = {"fit-dev": _cmd_fit_dev, "freeze": _cmd_freeze, "freeze-3b": _cmd_freeze_3b,
-               "evaluate": _cmd_evaluate}[args.cmd]
+               "wp5-contract": _cmd_wp5_contract, "evaluate": _cmd_evaluate}[args.cmd]
     try:
         for campaign in _campaigns_read(args):
             _rehearsal_guard(campaign, rehearsal_flag=args.rehearsal, out=args.out)
@@ -4322,6 +4655,9 @@ __all__ = [
     "v4_block",
     "verify_carried_manifest",
     "verify_g5_selection_report_v4",
+    "wp5_contract_dev_check",
+    "wp5_contract_values",
+    "wp5_resign_rows",
     "write_dev_fit",
     "write_v4_freeze_bundle",
 ]

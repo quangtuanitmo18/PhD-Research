@@ -157,7 +157,26 @@ The pre-FINAL gate does not stop on it (inferred from code: no `analysis/preregi
 python -m analysis.main.pipeline_v4 fit-dev --model-id main7b --out "${MR_RESULTS}/fit-dev-main7b" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --config "${MR_COPIES}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml"
 ```
 
-Read the printed `mu_hat_check` (and stderr) before anything else; `COMPLETE` → go on to the FINAL block; `MU_HAT_USED_HAS_NULL` → stop and ask. After FINAL, the freeze prints the same check (it must agree with the fit-dev one; a disagreement is a stop and report):
+Read the printed `mu_hat_check` (and stderr) before anything else; `COMPLETE` → go on to the FINAL block; `MU_HAT_USED_HAS_NULL` → stop and ask.
+
+### C.2 Mac side: the WP5 contract (after the WP5 decision, before the 7B freeze)
+
+Reviewer ruling 2026-12-09 WP5 contract writer; signed WP5 record §4 row "G1–G7 all pass". Inputs: the WP5 decision report of the pre-FINAL gate (`analysis.preregistered.wp5_gates`, run with `--winning-family` and `--dev-fit`; P1 sets `MR_WP5_DECISION` to its `--out` file and `MR_WP5_DECISION_SHA256` to its SHA-256), the 7B DEV fit of C.1, the DEV and replacement copies. Do it right after the WP5 decision, before the FINAL block (the values are DEV values; FINAL is never read). Without a replacement campaign the two replacement flags are left out. If the decision is not eligible, `wp5-contract` refuses `WP5_DECISION_NOT_ELIGIBLE`: the freeze then takes an UNSUPPORTED contract with the decision as its reason (P1).
+
+1. Dry run: prints the value rows of the re-sign template (`docs/plans/2026-12-09-paper1-wp5-resign-template-plan.md`), writes nothing.
+2. Re-sign: the researcher copies the template to `docs/decisions/<date>-paper1-wp5-resign-values.md`, pastes the printed rows unchanged, fills `code_commit`, signs the sign-off row and commits the file; P1 sets `MR_WP5_RESIGN_RECORD` to it. Nobody else signs; an empty row refuses `WP5_RESIGN_NOT_SIGNED`, a changed value `WP5_RESIGN_VALUES_DIFFER`.
+3. Write: the contract goes to `${MR_RESULTS}/wp5-contract/wp5-contract.json` (written once); set `MR_WP5_CONTRACT` to that path. The command prints its SHA-256, `contract_sha256` and `decision_record_sha256`; the researcher records them in the WP5 record's "Values filled (re-sign)" row.
+
+```bash
+python -m analysis.main.pipeline_v4 wp5-contract --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml" --wp5-decision "${MR_WP5_DECISION}" --wp5-decision-sha256 "${MR_WP5_DECISION_SHA256}" --dev-fit "${MR_RESULTS}/fit-dev-main7b/dev-fit.json" --dev-fit-sha256 "${MR_DEV_FIT_SHA256}" --out "${MR_RESULTS}/wp5-contract" --dry-run
+python -m analysis.main.pipeline_v4 wp5-contract --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml" --wp5-decision "${MR_WP5_DECISION}" --wp5-decision-sha256 "${MR_WP5_DECISION_SHA256}" --dev-fit "${MR_RESULTS}/fit-dev-main7b/dev-fit.json" --dev-fit-sha256 "${MR_DEV_FIT_SHA256}" --resign-record "${MR_WP5_RESIGN_RECORD}" --out "${MR_RESULTS}/wp5-contract"
+```
+
+Refusals (each names its cause): `WP5_DECISION_NOT_BOUND` (decision report, DEV fit and DEV ledger are not one chain, or a SHA-256 differs), `WP5_SUPPORT_PROVISIONAL` (G3 support not counted on the winning kernel's rows), `WP5_VALUE_MISSING`, `WP5_RELEASE_NOT_RECORDED` / `WP5_RELEASE_COPY_NOT_CANONICAL` (no preflight copy `manifest/release.json`), `WP5_CAPACITY_WORKLOAD_NOT_RECORDED`, `WP5_ADMISSION_RECEIPT_MISSING` / `WP5_ADMISSION_RECEIPT_SCHEMA`, `WP5_KERNEL_USES_Q_ADM`, `WP5_RESIGN_VALUE_MISSING`. Each is a stop and report; nothing is edited by hand.
+
+### C.3 Mac side: the 7B freeze (after FINAL)
+
+After FINAL, the freeze prints the same μ̂ check (it must agree with the fit-dev one; a disagreement is a stop and report). It compares the contract's `release_json_sha256` and `capacity_workload_sha256` with the DEV campaign's records (`WP5_CONTRACT_RELEASE_MISMATCH`, `WP5_CONTRACT_CAPACITY_WORKLOAD_MISMATCH`) and refuses a synthetic or rehearsal contract (`WP5_CONTRACT_NOT_PRODUCTION`):
 
 ```bash
 python -m analysis.main.pipeline_v4 freeze --out "${MR_RESULTS}/freeze-main7b" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --config "${MR_COPIES}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml" --dev-fit "${MR_RESULTS}/fit-dev-main7b/dev-fit.json" --dev-fit-sha256 "${MR_DEV_FIT_SHA256}" --wp5-contract "${MR_WP5_CONTRACT}" --final-config "${MR_COPIES}/nvidia-campaign-v4-final/manifest/nvidia-campaign-v4-final.toml" --final-schedule-hashes "${MR_FINAL_SCHEDULE_HASHES}" --sealed-final-inventory-sha256 "${MR_SEALED_FINAL_INVENTORY_SHA256}" --pre-final-gate "${MR_PRE_FINAL_GATE}"

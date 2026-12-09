@@ -75,7 +75,7 @@ def test_every_command_line_parses() -> None:
             "name-dev-scenario-freezes", "init-campaign", "stage", "candidate-main"} <= seen["prep"]
     assert {"preflight", "qualify", "freeze", "collect", "stop-owned", "verify", "export",
             "closing-check"} <= seen["paper1ctl"]
-    assert {"fit-dev", "freeze"} <= seen["pipeline_v4"]
+    assert {"fit-dev", "freeze", "wp5-contract"} <= seen["pipeline_v4"]  # reviewer ruling 2026-12-09 WP5 contract writer
 
 
 def test_per_model_order_and_flags() -> None:
