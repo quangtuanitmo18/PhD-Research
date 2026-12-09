@@ -16,6 +16,10 @@ research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v2
 research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v2/snapshots/
 research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v2/source/
 research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v2/workloads/
+research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v2-i6/slice/
+research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v2-i6/snapshots/
+research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v2-i6/source/
+research/paper1-stochastic-service-queueing/environment/nvidia/release-assets-v2-i6/workloads/
 # Paper 1 workload pool: raw/processed Parquet stays local (data/raw/external/ is ignored by the project .gitignore; partition manifests are JSON)
 research/paper1-stochastic-service-queueing/data/raw/external/**/*.parquet
 research/paper1-stochastic-service-queueing/data/processed/pool-v1/**/*.parquet
