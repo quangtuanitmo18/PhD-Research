@@ -9,7 +9,7 @@
 1. The record applies when an OPEN-DEV SELECTION run (main7b, loads RHO040 / RHO075 / RHO092, seeds of the DEV design) is still lost after the replacement rule of record 1 §6.1 (a). That happens when:
    - the replacement is itself lost;
    - the three replacement seeds 127, 131, 137 are used up;
-   - the replacement's 5 % capacity stop applies (reviewer answer to Q34).
+   - the replacement's 5 % capacity stop applies (replacement's own qualification; reviewer answers to Q34 and Q38).
 2. It applies only while **each load keeps at least 2 runs and each seed keeps at least 2 loads**.
 3. Outside this scope the selection step does not run (today's refusal stays), and a new record is needed.
 
