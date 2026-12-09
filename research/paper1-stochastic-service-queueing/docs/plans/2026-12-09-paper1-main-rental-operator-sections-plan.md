@@ -1,0 +1,164 @@
+# Main rental: operator sections for the contingent campaigns and the per-model FINAL order (Paper 1, 2026-12-09)
+
+**Status:** DRAFT for the reviewer. Appendix of P1's main-rental day sheet (P1 itself is not written here). Engineering text only: no figure here is a measurement.
+
+**Authority (signed, read only).** Record 1 of 2026-12-07 §6.1 (a)–(c), §8, §9.4–§9.6; sample-size record 2026-12-04 §6A.4–§6A.6, §6C; pre-DEV note 2026-12-05 §4 (seed 113); signed clarification note 2026-12-08 line 1; FEWER_SELECTION_RUNS record (SIGNED 2026-12-09); reviewer rulings of the post-signature batch plan `docs/plans/2026-12-07-paper1-post-signature-batch-plan.md`: Q17–Q19 and Q28 (per-model FINAL qualify, plain A/B/C once), Q22 (d) (top-up self-qualifies), Q33 (f) (stop-and-ask on `MU_HAT_USED_HAS_NULL`), Q35 (lost runs in DEV run-table order), Round-6 Q38 (the replacement always self-qualifies, option (a)).
+
+**Conventions.** Every collect of a campaign whose id starts with `nvidia-campaign-v4-dev` or `-final` runs with `--spool-dir` (`SPOOL_DIR_REQUIRED`, sample-size record 6D.7), one spool directory per campaign under `MR_SPOOL_ROOT` as in `mr-lib.sh`. Pod commands run from `/opt/paper1` in a shell that sourced `environment/nvidia/session.env` (`PAPER1_REMOTE_CAMPAIGN_ROOT`, `PAPER1_RELEASE_MANIFEST`, `PAPER1_PREPARE_INPUTS_SCRIPT`, `PAPER1_WORKLOAD_ASSET_ROOT_V2`, `PAPER1_MODEL_ASSET_ROOT` as in the pilot-2 scripts). `MR_*` variables are set by P1 (caps, rate, output folders). Stage authorizations (`stage` → `install_active_stage_manifest` → `p1_sign_auth`) and the cost approval / `candidate-main` / `p1_sign_approvals` / `p1_sign_auth` / `freeze` steps are the ones of P1's DEV section; only their campaign id and caps change here. Every command line in the `bash` blocks below is parsed by `tests/test_main_rental_operator_sections.py` with the parser that runs it on the pod or the Mac.
+
+## A. Replacement campaign `nvidia-campaign-v4-dev-replacement` (record 1 §6.1 a)
+
+### A.1 When it is allowed
+
+- Only for a DEV **OPEN-DEV SELECTION** run of main7b (cells RHO040/075/092, seeds 47/61/79) that ended **PARTIAL `CLIENT_TIMEOUT_CONFIRMED_STOP`** (a client timeout after measurement started). Anything else is refused by the tool:
+  - a run lost before measurement (FAILED with a rerun reason, or still planned/started) follows run-limits L5 (`REPLACEMENT_LOST_BEFORE_MEASUREMENT`);
+  - another PARTIAL/FAILED reason (`REPLACEMENT_NOT_A_CLIENT_TIMEOUT_LOSS`);
+  - TRAIN (takes the top-up, §6.1 b), FINAL (never replaced, §6.1 c), a lost replacement (accepted and reported, never replaced) (`REPLACEMENT_RUN_NOT_ELIGIBLE`).
+- **After DEV is complete:** no DEV run planned or started and no L5 rerun still due (`REPLACEMENT_BEFORE_DEV_COMPLETE`).
+- **Before the pre-FINAL gate:** refused once the top-up has a selection or a ledger, or FINAL has a scenario freeze or any FINAL run artefact (`REPLACEMENT_AFTER_PRE_FINAL_GATE`). So the order is: DEV → DEV-3B → DEV exports → **replacement** → pre-FINAL gate (Mac) → top-up (if a gate failed) → FINAL.
+- It always qualifies on itself, as the top-up does (Round-6 Q38, option (a)): own preflight, plain `qualify` (A/B/C), `qualify --model main7b` (two capacity repeats, seeds 1101/1102, ratio against the DEV opening, 5 % stop). DEV's qualification is never copied or referenced.
+
+### A.2 Ordering of the lost runs
+
+The tool, not the operator, picks the order: lost runs are taken in DEV's run-table order (`expand_runs` of the DEV config) and get seeds 127, 131, 137 in that order (Q35). With more than three lost runs, the first three are replaced and the rest are reported as `MORE_LOST_RUNS_THAN_REPLACEMENT_SEEDS` (`REPLACEMENT_NOT_REPLACED` if one of them is named). Run `name-replacement` once per lost run to be replaced, **all before the replacement collect starts** (after that: `REPLACEMENT_SELECTION_CLOSED`; collect and `qualify --model` refuse a selection that leaves one of the first three unnamed: `REPLACEMENT_SELECTION_INCOMPLETE`). `--lost-run <id>` is an optional cross-check: it must be the run the table order names next (`REPLACEMENT_ORDER` otherwise; nothing is written).
+
+### A.3 Commands (pod)
+
+```bash
+# 1. name each lost run (repeat until the tool answers REPLACEMENT_NOTHING_TO_NAME or the three seeds are used)
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" name-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" name-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --lost-run "${MR_LOST_RUN_ID}"
+# 2. the campaign, its own preflight and its own A/B/C qualify
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}" --receipt "${PAPER1_MODEL_ASSET_ROOT}/prepared-assets-receipt.json"
+paper1ctl preflight --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --release "${PAPER1_RELEASE_MANIFEST}"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds "${MR_REPL_QUALIFY_S}" --max-usd "${MR_REPL_QUALIFY_USD}" --hourly-rate-usd "${MR_RATE}" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-replacement/manifest/prepared-qualify"
+paper1ctl qualify --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-replacement/manifest/qualify-authorization.json"
+# 3. the DEV calibration (both models), both DEV preflights, both DEV scenario freezes; then the freeze
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" copy-calibration --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b" --model main7b --model external3b --receipt-out "${MR_RECEIPTS}/replacement-copy-calibration.json"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" source-preflights --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" name-dev-scenario-freezes --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b" --receipt-out "${MR_RECEIPTS}/replacement-dev-freezes.json"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" candidate-main --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --cost-approval "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-replacement/manifest/operator-cost-approval.json" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-replacement/manifest/prepared-main"
+paper1ctl freeze --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --approvals "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-replacement/manifest/human-approvals.json"
+# 4. right before the block: the two capacity repeats of main7b, then the block (nothing that starts a server in between)
+paper1ctl qualify --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-replacement/manifest/qualify-authorization.json" --model main7b --release "${PAPER1_RELEASE_MANIFEST}"
+paper1ctl collect --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-replacement/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-dev-replacement" --model main7b
+# 5. close, report, export
+paper1ctl stop-owned --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+paper1ctl verify --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --measurement-only
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" replacement-report --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+paper1ctl export --campaign nvidia-campaign-v4-dev-replacement --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --destination "${MR_EXPORTS}/nvidia-campaign-v4-dev-replacement"
+```
+
+`estimate` is refused for this campaign (it uses the DEV calibration). The freeze must equal both DEV freezes (refused otherwise).
+
+### A.4 Stops and what they mean
+
+| Answer | Meaning | Operator action |
+|---|---|---|
+| `REPLACEMENT_NOTHING_TO_NAME` at the first `name-replacement` | no replaceable loss | skip section A |
+| any other `name-replacement` refusal (A.1, A.2) | nothing written | do not retry with another id; paste the line and continue with the gate (the run stays lost) |
+| `qualify --model main7b` exit 2, `REPLACEMENT_START_NOT_COLLECTED` (ratio outside 1 ± 0.05) or `START_CHECK_STOPPED` | the replacement is not collected; each lost run stays lost, its cell is accepted with fewer runs and reported (record 1 §6.1 a; FEWER_SELECTION_RUNS) | do not collect; run step 5 (`replacement-report`, export); no retry |
+| collect `QUALIFY_NOT_AFTER_LATEST_RESTART` | a server started after `qualify --model` (another command, a reboot, an interrupted collect) | run `qualify --model main7b` again, then collect (no other command in between) |
+| a replacement run ends PARTIAL/FAILED | `REPLACEMENT_LOST_ACCEPTED_FEWER_RUNS` in the report; never replaced, never rerun (L5) | continue; the report carries it |
+| `replacement-report` lists `not_replaced` | more than three losses | continue; reported |
+
+### A.5 Cost (cost model, not measured; Round-6 ruling Q38)
+
+`cost_model.closed_run` on the pilot-2 run table at 2.19 USD/h, server start and preflight not priced: replacement qualify (A/B/C + two repeats, 7B) 3.46 h / 7.57 USD; one replacement run (n = 2 000) RHO040 1.06 h / 2.31 USD, RHO075 0.57 h / 1.24 USD, RHO092 0.47 h / 1.02 USD; worst case three RHO040 replacements 6.63 h / 14.52 USD. These replace record 1 §6.1 (a)'s "≤ about 1 h". The replacement is not in the §6A.6 stage table; P1 sets its caps (`MR_REPL_*`) and the balance check before step 2.
+
+### A.6 Mac side: the DEV fit sees the replacement
+
+After `verify-copy` of the DEV and replacement exports, the 7B DEV fit and the 7B freeze take both directories; the COMPLETE replacement runs fill the lost runs' places (note of 2026-12-08 line 1) and a lost run without a completed replacement is read under FEWER_SELECTION_RUNS (F13). Without a replacement campaign, the two flags are left out.
+
+```bash
+python -m analysis.main.pipeline_v4 fit-dev --model-id main7b --out "${MR_RESULTS}/fit-dev-main7b" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --config "${MR_COPIES}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml"
+```
+
+The 3B fit takes no replacement (refused with one). The 7B `freeze` and `evaluate` take the same two flags.
+
+## B. Top-up campaign `nvidia-campaign-v4-dev-topup` (record 1 §6.1 b; DR-4 §5; sample-size record §6A.4–§6A.6)
+
+### B.1 When it is allowed
+
+- Only after the pre-FINAL gate names a failed coverage gate, and only before FINAL collection: refused once FINAL has any run artefact (`TOPUP_AFTER_FINAL`; "after FINAL collection there are none", §6A.5). Writing the selection closes the replacement window (A.1).
+- One round, seed 113, at most one extra seed per gate and cell (`MAX_TOP_UPS_PER_GATE_AND_CELL`). Cells and gates (`V4_TOPUP_GATE_BY_STAGE`): `CL-MIX1` K01/K02/K04/K08/K12/K16 → `R2.6`; `OPEN-DEV` RHO020/040/075/092 → `C_ADM`; `CL-MIX1-3B` K01/K02/K04/K08/K12/K16 → `R2.6`; `OPEN-DEV-3B` RHO020/040/075/085 → `C_ADM`.
+- It qualifies on itself (Q22 d), only for the model(s) with topped-up cells: own preflight, plain A/B/C, then per model `qualify --model` right before that model's block. `estimate` is refused; the freeze equals both DEV freezes.
+
+### B.2 The selection file
+
+No tool writes it. The operator writes `manifest/topup-selection.json` with exactly the cells the gate report names (one entry per failed gate and cell), before `init-campaign`; `qualify --model` and `collect` check it (`TOPUP_SELECTION_MISSING`, `_INVALID`, `_EMPTY`, `TOPUP_CELL_UNKNOWN`, `TOPUP_GATE_MISMATCH`, `MAX_TOP_UPS_PER_GATE_AND_CELL`; once the ledger exists, a changed selection is `TOPUP_SELECTION_CHANGED`). Example with one 7B and one 3B cell:
+
+```json
+{"schema": "paper1-v4-topup-selection-v1", "cells": [
+  {"stage": "OPEN-DEV", "cell_id": "RHO040", "gate": "C_ADM"},
+  {"stage": "CL-MIX1-3B", "cell_id": "K04", "gate": "R2.6"}]}
+```
+
+### B.3 Commands (pod)
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}" --receipt "${PAPER1_MODEL_ASSET_ROOT}/prepared-assets-receipt.json"
+paper1ctl preflight --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --release "${PAPER1_RELEASE_MANIFEST}"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds "${MR_TOPUP_QUALIFY_S}" --max-usd "${MR_TOPUP_QUALIFY_USD}" --hourly-rate-usd "${MR_RATE}" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-topup/manifest/prepared-qualify"
+paper1ctl qualify --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-topup/manifest/qualify-authorization.json"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" copy-calibration --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b" --model main7b --model external3b --receipt-out "${MR_RECEIPTS}/topup-copy-calibration.json"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" source-preflights --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" name-dev-scenario-freezes --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b" --receipt-out "${MR_RECEIPTS}/topup-dev-freezes.json"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" candidate-main --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --cost-approval "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-topup/manifest/operator-cost-approval.json" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-topup/manifest/prepared-main"
+paper1ctl freeze --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --approvals "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-topup/manifest/human-approvals.json"
+# per model with topped-up cells (main7b first, then external3b); skip a model that has none (TOPUP_MODEL_HAS_NO_CELLS)
+paper1ctl qualify --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-topup/manifest/qualify-authorization.json" --model main7b --release "${PAPER1_RELEASE_MANIFEST}"
+paper1ctl collect --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-topup/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-dev-topup" --model main7b
+paper1ctl qualify --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-topup/manifest/qualify-authorization.json" --model external3b --release "${PAPER1_RELEASE_MANIFEST}"
+paper1ctl collect --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-topup/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-dev-topup" --model external3b
+paper1ctl stop-owned --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+paper1ctl verify --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --measurement-only
+paper1ctl export --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --destination "${MR_EXPORTS}/nvidia-campaign-v4-dev-topup"
+```
+
+### B.4 Stops
+
+- `qualify --model <m>` exit 2 with `TOPUP_START_NOT_COLLECTED` (ratio outside 1 ± 0.05) or `START_CHECK_STOPPED`: no top-up of that model is collected, the gate stays failed (printed `gate status GATE_STAYS_FAILED`), reported (Q22 d). Go on with the other model's pair if it has cells; no retry.
+- collect `QUALIFY_NOT_AFTER_LATEST_RESTART`: run that model's `qualify --model` again, then its collect.
+- Cap: top-ups 6.0 h in the §6A.6 stage table, qualify included (Q22 d). Cost model (Q28 (a), not measured): top-up including qualify 7B only 3.46 h, 3B only 3.18 h, both models 3.92 h, plus the topped-up runs.
+
+## C. FINAL `nvidia-campaign-v4-final`: per-model order (record 1 §9.4–§9.5; Q17–Q19, Q28)
+
+1. Before candidate-main, once: plain `qualify` runs both models' A/B/C on the labelled capacity set (Q28 (a)). Then the copies (`copy-calibration` from DEV-3B, `source-preflights`, `name-dev-scenario-freezes`, `install-e3-sizes`), candidate-main, signatures, `freeze`, as in P1's FINAL section.
+2. **7B block.** `qualify --model main7b` (its server start is the restart; it runs the two k = 16 repeats, seeds 1101/1102, and writes `qualification/final-start-capacity-main7b.json`), then at once `collect --model main7b` (E3, E6).
+3. **3B block.** `qualify --model external3b`, then at once `collect --model external3b` (E5).
+4. S6 `closing-check`, then `stop-owned`, export, verify-copy (P1).
+
+```bash
+paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json"
+# ... copies, candidate-main, signatures, freeze (P1) ...
+paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json" --model main7b --release "${PAPER1_RELEASE_MANIFEST}"
+paper1ctl collect --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-final" --model main7b
+paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json" --model external3b --release "${PAPER1_RELEASE_MANIFEST}"
+paper1ctl collect --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-final" --model external3b
+paper1ctl closing-check --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/closing-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"
+```
+
+Rules between the steps (no researcher needs to be present, Q19):
+
+- Nothing that starts a server runs between a model's `qualify --model` and its `collect --model` (no preflight, plain `qualify`, `closing-check`, the other model's `qualify --model`); a reboot counts too. Otherwise collect refuses `QUALIFY_NOT_AFTER_LATEST_RESTART`: run that model's `qualify --model` again, then collect. The same holds after an interrupted collect (its start is a server-session line): `qualify --model` again before resuming.
+- `qualify --model <m>` exit 2 with `FINAL_START_STOP` (FINAL-start / DEV-opening ratio outside 1 ± 0.05, record 1 §9.4) or `START_CHECK_STOPPED` (a repeat unresolved, or `CAPACITY_REPLICATES_DISAGREE`, d > 0.05): **that model's** FINAL block is not collected; it is reported. Go on with the other model's pair; do not retry the stopped one. Collect refuses the block anyway (`FINAL_START_STOP` / `START_CHECK_REPORT_MISSING`).
+- One model's block per collect; without `--model` a two-model run set is refused (`PER_MODEL_BLOCK_REQUIRED`). FINAL is never replaced (§6.1 c) and nothing is rerun after measurement starts (L5).
+- `estimate` stays refused for FINAL. The FINAL collect output is sealed; no command here reads it.
+- Cost (Q28 (a), cost model, not measured): FINAL qualify 3.92 h / 8.58 USD (A/B/C once +2.72 h / +5.95 USD over record 1 §8's 1.20 h for the repeats).
+
+### C.1 Stop-and-ask: `MU_HAT_USED_HAS_NULL` (Q33 f)
+
+The pre-FINAL gate does not stop on it (inferred from code: no `analysis/preregistered` gate module reads `mu_hat_used`), and the pod commands cannot see it: it appears only on the Mac, at the analysis freeze, which needs the sealed-FINAL inventory digest and so runs after FINAL collection and export (decision (e): FINAL is collected without the model freeze). The model freeze writes it to its summary (`"mu_hat_check": "MU_HAT_USED_HAS_NULL"`) and prints `WARNING: MU_HAT_USED_HAS_NULL: <model> mu_hat_used is null at c = [...]` on stderr (7B `freeze`, 3B `freeze-3b`).
+
+**If it appears: stop before `evaluate` (the opening of FINAL) and ask the researcher.** With a null, L1 / L1-const are `NOT_EVALUATED_NO_MU_HAT` and H1 / H4 `NOT_EVALUATED`; the decision to open FINAL anyway is the researcher's (the freeze is not refused).
+
+```bash
+python -m analysis.main.pipeline_v4 freeze --out "${MR_RESULTS}/freeze-main7b" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --config "${MR_COPIES}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml" --dev-fit "${MR_RESULTS}/fit-dev-main7b/dev-fit.json" --dev-fit-sha256 "${MR_DEV_FIT_SHA256}" --wp5-contract "${MR_WP5_CONTRACT}" --final-config "${MR_COPIES}/nvidia-campaign-v4-final/manifest/nvidia-campaign-v4-final.toml" --final-schedule-hashes "${MR_FINAL_SCHEDULE_HASHES}" --sealed-final-inventory-sha256 "${MR_SEALED_FINAL_INVENTORY_SHA256}" --pre-final-gate "${MR_PRE_FINAL_GATE}"
+```
+
+Read the printed `mu_hat_check` (and stderr) before anything else; `COMPLETE` → go on to `evaluate`; `MU_HAT_USED_HAS_NULL` → stop and ask.
+
+## D. Rehearsal
+
+The three-campaign rehearsal driver runs sections A and B on the T3 fake engine only when asked: `--lose-open-dev-selection-run` (fake-hardware switch: the first replaceable DEV OPEN-DEV SELECTION run in DEV run-table order loses its first measured request to a stall past the 300 s client timeout, so it ends PARTIAL `CLIENT_TIMEOUT_CONFIRMED_STOP`) and `--topup STAGE/CELL` (repeatable; stands in for the Mac-side gate). Section C is the driver's default FINAL path. Mac part: `mac-fit-dev <DEV copy> <asset root> <out>` passes the replacement directory beside the DEV copy when it holds a selection. Driver: `tests/t3_fake_vllm/rehearsal_three_campaigns.py`; tests: `tests/test_rehearsal_contingent_stages.py`.
