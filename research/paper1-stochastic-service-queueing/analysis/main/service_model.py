@@ -115,6 +115,20 @@ REQUIRED_ANALYSIS_SOURCE_FILES: tuple[str, ...] = (
     "analysis/preregistered/wp5_gates.py",
     "analysis/preregistered/coverage_gates_v4.py",
     "analysis/preregistered/h1b_scv1.py",
+    # Reviewer ruling 2026-12-09 Q42/Q43 (Q42 option (b)): the paper1 modules whose return values or constants
+    # enter a number, conclusion, row filter or hash of the v4 analysis output (COVERED); the exempt and
+    # transitive-only modules and their reasons are in
+    # docs/plans/2026-12-09-paper1-analysis-source-inventory-paper1-table-plan.md and
+    # tests/analysis/test_source_inventory_paper1_v4.py.
+    "src/paper1/nvidia_contract.py",
+    "src/paper1/nvidia_calibration.py",
+    "src/paper1/storage.py",
+    "src/paper1/nvidia_replacement.py",
+    "src/paper1/nvidia_campaign.py",
+    "src/paper1/nvidia_raw_evidence.py",
+    "src/paper1/nvidia_runtime.py",
+    "src/paper1/vllm_admission.py",
+    "src/paper1/nvidia_evidence.py",
 )
 DEPENDENCY_LOCK_RELPATH = "uv.lock"
 
