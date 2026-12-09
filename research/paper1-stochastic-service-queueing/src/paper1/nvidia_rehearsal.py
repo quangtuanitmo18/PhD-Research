@@ -48,6 +48,9 @@ REHEARSAL_CELLS: tuple[tuple[str, str], ...] = (
     ("PILOT-E6", "BURST075"),
     ("CL-MIX1-3B", "K04"),
 )
+# The sealed FINAL subtree of a campaign (``analysis.preregistered.campaign_rows.FINAL_DIR``); the analysis-side
+# rehearsal guard never lists or opens it (reviewer ruling 2026-12-09 Q36).
+SEALED_FINAL_DIRNAME = "sealed-final"
 # Not copied from the pilot: measurement outputs and anything a rehearsal writes itself.
 _NOT_COPIED = ("raw", "sealed-final", "logs", "exports", "kv-sampler")
 MARKER_TEXT = (
@@ -107,11 +110,21 @@ def rehearsal_state(
     return False
 
 
-def flagged_rehearsal_documents(campaign_dir: Path, names: Iterable[str] = ("bundle.json",)) -> list[Path]:
-    """Run manifests (each run's ``bundle.json``) and other key documents under ``campaign_dir`` that carry ``"rehearsal": true``."""
+def flagged_rehearsal_documents(
+    campaign_dir: Path, names: Iterable[str] = ("bundle.json",), *, skip_sealed_final: bool = False
+) -> list[Path]:
+    """Run manifests (each run's ``bundle.json``) and other key documents under ``campaign_dir`` that carry ``"rehearsal": true``.
+
+    ``skip_sealed_final`` (analysis side, reviewer ruling 2026-12-09 Q36): no ``sealed-final/`` directory is
+    listed or opened, at any depth, and nothing is walked when ``campaign_dir`` itself lies inside one. The
+    pod side (``require_real_campaign``) scans everything."""
     hits: list[Path] = []
     wanted = set(names)
-    for dirpath, _dirs, files in os.walk(campaign_dir):
+    if skip_sealed_final and SEALED_FINAL_DIRNAME in Path(os.path.abspath(campaign_dir)).parts:
+        return hits
+    for dirpath, dirs, files in os.walk(campaign_dir):
+        if skip_sealed_final:
+            dirs[:] = [d for d in dirs if d != SEALED_FINAL_DIRNAME]
         for name in files:
             if name not in wanted:
                 continue
@@ -287,8 +300,14 @@ def rehearsal_export_name(name: str) -> str:
 
 
 def is_rehearsal_data(campaign_dir: Path) -> bool:
-    """A campaign directory (on the pod or extracted on the Mac) that holds rehearsal data."""
-    return (Path(campaign_dir) / REHEARSAL_MARKER).exists() or bool(flagged_rehearsal_documents(Path(campaign_dir)))
+    """A campaign directory (on the pod or extracted on the Mac) that holds rehearsal data.
+
+    Reads the marker and the unsealed documents only; ``sealed-final/`` is never listed or opened
+    (reviewer ruling 2026-12-09 Q36). The rehearsal flag of a sealed-final bundle is checked after the
+    sealed gate opens, on the loaded bundles (``campaign_rows.load_rows`` -> ``refuse_rehearsal_bundle``)."""
+    return (Path(campaign_dir) / REHEARSAL_MARKER).exists() or bool(
+        flagged_rehearsal_documents(Path(campaign_dir), skip_sealed_final=True)
+    )
 
 
 def analysis_guard(campaign_dir: Path, *, rehearsal_flag: bool, out: Path, home: Path | None = None) -> None:

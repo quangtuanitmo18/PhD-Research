@@ -3928,29 +3928,12 @@ def _evaluate_pre_opening_checks(
 
 def _rehearsal_guard(campaign_dir: Path, *, rehearsal_flag: bool, out: Path) -> None:
     """``nvidia_rehearsal.analysis_guard`` (``--rehearsal`` exactly when the data is a rehearsal; a rehearsal
-    output only under ``~/paper1-results/rehearsal/``), with the same three refusals, except that the scan for
-    rehearsal-flagged ``bundle.json`` files skips ``sealed-final/``: ``is_rehearsal_data`` parses every
-    ``bundle.json`` under the campaign, FINAL bundles included, before any gate (guardrail 7; found by the
-    Plan D Task 11 spy test). After the sealed gate opens, ``load_rows`` refuses a rehearsal FINAL bundle unless
-    ``allow_rehearsal_data`` is open (``refuse_rehearsal_bundle``)."""
-    from analysis.preregistered.campaign_rows import FINAL_DIR
-    from paper1.nvidia_rehearsal import (
-        REHEARSAL_MARKER,
-        RehearsalError,
-        flagged_rehearsal_documents,
-        results_destination_ok,
-    )
+    output only under ``~/paper1-results/rehearsal/``). One shared guard (F12, reviewer ruling 2026-12-09 Q36):
+    its scan never lists or opens ``sealed-final/``. After the sealed gate opens, ``load_rows`` refuses a
+    rehearsal FINAL bundle unless ``allow_rehearsal_data`` is open (``refuse_rehearsal_bundle``)."""
+    from paper1 import nvidia_rehearsal
 
-    root = Path(campaign_dir)
-    data = (root / REHEARSAL_MARKER).exists() or any(
-        flagged_rehearsal_documents(child) for child in (sorted(root.iterdir()) if root.is_dir() else [])
-        if child.is_dir() and child.name != FINAL_DIR)
-    if data and not rehearsal_flag:
-        raise RehearsalError("REHEARSAL_DATA_WITHOUT_FLAG: this campaign is a rehearsal; pass --rehearsal")
-    if rehearsal_flag and not data:
-        raise RehearsalError("REHEARSAL_FLAG_ON_REAL_DATA: --rehearsal given for a real campaign")
-    if rehearsal_flag and not results_destination_ok(out):
-        raise RehearsalError(f"REHEARSAL_OUTPUT_OUTSIDE_RESULTS: {out} is not under ~/paper1-results/rehearsal/")
+    nvidia_rehearsal.analysis_guard(campaign_dir, rehearsal_flag=rehearsal_flag, out=out)
 
 
 def _campaigns_read(args: Any) -> list[Path]:
