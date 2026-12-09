@@ -9,6 +9,8 @@ depend on ``paper1.nvidia_contract`` and ``paper1.nvidia_campaign``.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -55,11 +57,47 @@ def replaceable_dev_runs() -> dict[str, tuple[str, int]]:
 REPLACEMENT_NOT_REPLACED_REASON = "MORE_LOST_RUNS_THAN_REPLACEMENT_SEEDS"
 
 
-def _dev_run_table_order() -> dict[str, int]:
-    """Run id -> position in the 7B DEV campaign's run table (``expand_runs`` of its config)."""
+# Reviewer ruling 2026-12-09 Q42/Q43 (Q43.3): the DEV config read for the run-table order is checked against the
+# SHA-256 the release descriptor records for it (``file_digests``) before use; the descriptor is the one beside the
+# config, under the same root.
+DEV_CONFIG_RELPATH = f"configs/{V4_DEV_CAMPAIGN_ID}.toml"
+RELEASE_DESCRIPTOR_RELPATH = "environment/nvidia/release.json"
+REPLACEMENT_DEV_CONFIG_DIGEST_MISMATCH = "REPLACEMENT_DEV_CONFIG_DIGEST_MISMATCH"
+REPLACEMENT_DEV_CONFIG_UNBOUND = "REPLACEMENT_DEV_CONFIG_UNBOUND"
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def _recorded_dev_config_sha256(root: Path) -> str:
+    """The SHA-256 ``release.json`` ``file_digests`` records for the DEV config; ValueError(UNBOUND) otherwise."""
+    path = root / RELEASE_DESCRIPTOR_RELPATH
+    try:
+        release = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{REPLACEMENT_DEV_CONFIG_UNBOUND}: {path} is not a readable release descriptor ({exc}); "
+                         f"{DEV_CONFIG_RELPATH} is not used unchecked") from None
+    digests = release.get("file_digests") if isinstance(release, dict) else None
+    expected = digests.get(DEV_CONFIG_RELPATH) if isinstance(digests, dict) else None
+    if not isinstance(expected, str) or len(expected) != 64:
+        raise ValueError(f"{REPLACEMENT_DEV_CONFIG_UNBOUND}: {path} file_digests records no SHA-256 for "
+                         f"{DEV_CONFIG_RELPATH}")
+    return expected
+
+
+def _dev_run_table_order(root: Path | None = None) -> dict[str, int]:
+    """Run id -> position in the 7B DEV campaign's run table (``expand_runs`` of its config), once the config's
+    SHA-256 equals the one the release descriptor records (REPLACEMENT_DEV_CONFIG_DIGEST_MISMATCH otherwise)."""
     from paper1.nvidia_contract import expand_runs, load_campaign
 
-    path = Path(__file__).resolve().parents[2] / "configs" / f"{V4_DEV_CAMPAIGN_ID}.toml"
+    root = _repo_root() if root is None else Path(root)
+    expected = _recorded_dev_config_sha256(root)
+    path = root / DEV_CONFIG_RELPATH
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual != expected:
+        raise ValueError(f"{REPLACEMENT_DEV_CONFIG_DIGEST_MISMATCH}: {DEV_CONFIG_RELPATH} has SHA-256 {actual}, "
+                         f"{RELEASE_DESCRIPTOR_RELPATH} records {expected}")
     return {str(r.run_id): k for k, r in enumerate(expand_runs(load_campaign(path)))}
 
 
