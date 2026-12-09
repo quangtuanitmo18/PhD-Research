@@ -205,6 +205,14 @@ DESIGNS: Final = ("reference", "signed")
 REFERENCE_FINAL_SEEDS: Final = (11, 29, 47, 1001, 1002, 1003)
 SYNTHETIC_DATA_LABEL: Final = "synthetic rehearsal"
 WP5_K: Final = 16  # the world's known K (Plan D Task 15: the FROZEN_WP5 contract is built from it)
+# Reviewer ruling 2026-12-09 WP5 contract writer, rule 5: the world contract is synthetic and labelled so; it is never
+# a rehearsal's (R2) or the rental's contract (those come from ``pipeline_v4 wp5-contract``), and ``pipeline_v4
+# freeze`` takes it only with --rehearsal and does not compare it with DEV records.
+WP5_SYNTHETIC_NOTE: Final = (
+    "S11 synthetic world contract: K = 16 hard-coded (the world's known K), capacity_workload_sha256 = the world's "
+    "asset manifest, synthetic release_json_sha256 / decision_record_sha256; not from pipeline_v4 wp5-contract, "
+    "never used by a rehearsal (R2) or the rental"
+)
 CONTRACT_FILE: Final = "wp5-contract.json"
 FINAL_HASHES_FILE: Final = "final-schedule-hashes.json"
 
@@ -238,8 +246,9 @@ def _synthetic_sha(label: str) -> str:
 def world_wp5_contract(fit: Any, *, asset_manifest_sha256: str) -> dict[str, Any]:
     """The WP5 contract of a world run: FROZEN_WP5 with K = max_supported_c_adm = 16 (the world's known K) when the
     DEV fit has an eligible kernel and a fitted-model digest; otherwise UNSUPPORTED with the reason (record 2
-    §1.1, F6). The provenance digests the world has no source for are labelled synthetic digests."""
-    from analysis.preregistered.wp5_contract import compute_contract_sha256
+    §1.1, F6). The provenance digests the world has no source for are labelled synthetic digests. A FROZEN_WP5 world
+    contract carries ``synthetic: true`` and ``synthetic_note`` (reviewer ruling 2026-12-09 WP5 contract writer)."""
+    from analysis.preregistered.wp5_contract import SYNTHETIC_KEY, compute_contract_sha256
 
     prov = fit.provenance
     if fit.selection_report is None:
@@ -259,6 +268,7 @@ def world_wp5_contract(fit: Any, *, asset_manifest_sha256: str) -> dict[str, Any
             "release_json_sha256": _synthetic_sha("no release.json"),
             "decision_record_sha256": _synthetic_sha("no WP5 decision record"),
         },
+        SYNTHETIC_KEY: True, "synthetic_note": WP5_SYNTHETIC_NOTE,
     }
     body["contract_sha256"] = compute_contract_sha256(body)
     return body
@@ -379,7 +389,8 @@ def run_world(world: Any, root: Path, *, design: str, sizes: Mapping[str, int | 
     contract_path = out / CONTRACT_FILE
     contract_path.write_text(json.dumps(contract, sort_keys=True), encoding="utf-8")
     partial.update(fit_7b=fit7_run, eligible_kernel=fit7.selection_report is not None,
-                   wp5_contract_path=str(contract_path))
+                   wp5_contract_path=str(contract_path),
+                   wp5_contract_synthetic=bool(contract.get("synthetic")), wp5_contract_note=WP5_SYNTHETIC_NOTE)
     hashes = _final_schedule_hashes(final, out / FINAL_HASHES_FILE)
     sealed = final.sealed_final_inventory_sha256
     common_freeze = ["--wp5-contract", contract_path, "--final-config", final.config, "--final-schedule-hashes", hashes,
