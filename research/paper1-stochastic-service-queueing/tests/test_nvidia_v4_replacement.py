@@ -139,18 +139,19 @@ def _dev_ledger(root: Path, runs: dict[str, tuple[str, str | None]], *, extra_at
 TIMEOUT = ("PARTIAL", "CLIENT_TIMEOUT_CONFIRMED_STOP")
 
 
-def test_seed_order_follows_the_order_runs_are_named(tmp_path: Path) -> None:
+def test_seed_order_follows_the_dev_run_table_order(tmp_path: Path) -> None:
+    # reviewer ruling 2026-12-09 Q35: lost runs in DEV run-table order, not in the order the operator types
     _dev_ledger(tmp_path, {_lost("RHO075", 61): TIMEOUT, _lost("RHO040", 47): TIMEOUT, _lost("RHO092", 79): TIMEOUT})
-    first = cmds.name_next_replacement(tmp_path, _lost("RHO075", 61))
-    second = cmds.name_next_replacement(tmp_path, _lost("RHO040", 47))
+    first = cmds.name_next_replacement(tmp_path, _lost("RHO040", 47))
+    second = cmds.name_next_replacement(tmp_path, _lost("RHO075", 61))
     third = cmds.name_next_replacement(tmp_path, _lost("RHO092", 79))
     assert [e["seed"] for e in (first, second, third)] == [127, 131, 137]
-    assert first["replacement_run_id"] == _repl("RHO075", 127)
+    assert first["replacement_run_id"] == _repl("RHO040", 127)
     assert third["replacement_run_id"] == _repl("RHO092", 137)
     body = json.loads((tmp_path / REPL / cmds.REPLACEMENT_SELECTION_NAME).read_text(encoding="utf-8"))
     assert body["schema"] == cmds.REPLACEMENT_SELECTION_SCHEMA
     assert [(e["lost_run_id"], e["seed"]) for e in body["replacements"]] == [
-        (_lost("RHO075", 61), 127), (_lost("RHO040", 47), 131), (_lost("RHO092", 79), 137)]
+        (_lost("RHO040", 47), 127), (_lost("RHO075", 61), 131), (_lost("RHO092", 79), 137)]
 
 
 def test_one_replacement_per_lost_run(tmp_path: Path) -> None:
@@ -233,11 +234,11 @@ def test_refused_after_the_pre_final_gate(tmp_path: Path, marker: str) -> None:
 
 def test_refused_once_the_replacement_collect_has_started(tmp_path: Path) -> None:
     _dev_ledger(tmp_path, {_lost("RHO075", 61): TIMEOUT, _lost("RHO040", 47): TIMEOUT})
-    cmds.name_next_replacement(tmp_path, _lost("RHO075", 61))
+    cmds.name_next_replacement(tmp_path, _lost("RHO040", 47))  # first in DEV run-table order (Q35)
     ledger = tmp_path / REPL / "manifest" / "campaign-ledger.json"
-    ledger.write_text(json.dumps({"runs": {_repl("RHO075", 127): {"status": "COMPLETE"}}}), encoding="utf-8")
+    ledger.write_text(json.dumps({"runs": {_repl("RHO040", 127): {"status": "COMPLETE"}}}), encoding="utf-8")
     with pytest.raises(ValueError, match="REPLACEMENT_SELECTION_CLOSED"):
-        cmds.name_next_replacement(tmp_path, _lost("RHO040", 47))
+        cmds.name_next_replacement(tmp_path, _lost("RHO075", 61))
 
 
 # ---- collect gates ---------------------------------------------------------------------------------------
@@ -249,11 +250,11 @@ def _ordered() -> list:
 
 def test_collect_runs_only_the_named_replacements(tmp_path: Path) -> None:
     _dev_ledger(tmp_path, {_lost("RHO075", 61): TIMEOUT, _lost("RHO092", 47): TIMEOUT})
+    cmds.name_next_replacement(tmp_path, _lost("RHO075", 61))  # DEV run-table order (Q35)
     cmds.name_next_replacement(tmp_path, _lost("RHO092", 47))
-    cmds.name_next_replacement(tmp_path, _lost("RHO075", 61))
     refusal, runs = cmds.v4_replacement_selection(tmp_path / REPL, _ordered(), None)
     assert refusal is None
-    assert sorted(r.run_id for r in runs) == sorted([_repl("RHO092", 127), _repl("RHO075", 131)])
+    assert sorted(r.run_id for r in runs) == sorted([_repl("RHO075", 127), _repl("RHO092", 131)])
 
 
 def test_collect_needs_a_selection(tmp_path: Path) -> None:
@@ -302,12 +303,12 @@ def test_resume_needs_the_same_selection(tmp_path: Path) -> None:
 
 def test_a_lost_replacement_is_accepted_and_reported(tmp_path: Path) -> None:
     _dev_ledger(tmp_path, {_lost("RHO075", 61): TIMEOUT, _lost("RHO040", 47): TIMEOUT})
+    cmds.name_next_replacement(tmp_path, _lost("RHO040", 47))  # DEV run-table order (Q35)
     cmds.name_next_replacement(tmp_path, _lost("RHO075", 61))
-    cmds.name_next_replacement(tmp_path, _lost("RHO040", 47))
     ledger = tmp_path / REPL / "manifest" / "campaign-ledger.json"
     ledger.write_text(json.dumps({"runs": {
-        _repl("RHO075", 127): {"status": "PARTIAL", "reason": "CLIENT_TIMEOUT_CONFIRMED_STOP"},
-        _repl("RHO040", 131): {"status": "COMPLETE", "reason": None},
+        _repl("RHO075", 131): {"status": "PARTIAL", "reason": "CLIENT_TIMEOUT_CONFIRMED_STOP"},
+        _repl("RHO040", 127): {"status": "COMPLETE", "reason": None},
     }}), encoding="utf-8")
     report = cmds.v4_replacement_report(tmp_path)
     by_lost = {e["lost_run_id"]: e for e in report["replacements"]}
@@ -315,10 +316,10 @@ def test_a_lost_replacement_is_accepted_and_reported(tmp_path: Path) -> None:
     assert lost["outcome"] == cmds.REPLACEMENT_LOST_ACCEPTED
     assert lost["cell_runs_present"] == 2 and lost["cell_runs_planned"] == 3
     assert by_lost[_lost("RHO040", 47)]["outcome"] == cmds.REPLACEMENT_COMPLETE
-    assert report["replacement_of"] == {_repl("RHO040", 131): _lost("RHO040", 47)}
+    assert report["replacement_of"] == {_repl("RHO040", 127): _lost("RHO040", 47)}
     # the lost replacement is never replaced itself
     with pytest.raises(ValueError, match="REPLACEMENT_RUN_NOT_ELIGIBLE"):
-        cmds.name_next_replacement(tmp_path, _repl("RHO075", 127))
+        cmds.name_next_replacement(tmp_path, _repl("RHO075", 131))
 
 
 def test_replacement_estimate_is_refused_and_it_uses_the_dev_calibration() -> None:

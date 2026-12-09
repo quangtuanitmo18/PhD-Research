@@ -2298,8 +2298,9 @@ def build_parser() -> argparse.ArgumentParser:
     # Batch plan I3 (record 1 of 2026-12-07 §6.1 a): the run-limits tool of the replacement runs.
     p_nrep = sub.add_parser("name-replacement")
     p_nrep.add_argument("--root", type=Path, required=True)
-    p_nrep.add_argument("--lost-run", type=str, required=True,
-                        help="the DEV OPEN-DEV SELECTION run id lost to a client timeout")
+    p_nrep.add_argument("--lost-run", type=str, default=None,
+                        help="optional check: the DEV OPEN-DEV SELECTION run id expected next; the tool names lost "
+                             "runs in DEV run-table order (reviewer ruling 2026-12-09 Q35)")
 
     p_rrep = sub.add_parser("replacement-report")
     p_rrep.add_argument("--root", type=Path, required=True)

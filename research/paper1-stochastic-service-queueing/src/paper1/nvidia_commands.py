@@ -6347,6 +6347,41 @@ def replaceable_dev_runs() -> dict[str, tuple[str, int]]:
     return out
 
 
+# Reviewer ruling 2026-12-09 Q35 (last paragraph): lost runs are taken in the order of DEV's run table (the DEV
+# config's ``expand_runs`` order), never in the order the operator types them; with more than three lost runs
+# the first three in that order are replaced and the rest are reported as not replaced.
+REPLACEMENT_NOT_REPLACED_REASON = "MORE_LOST_RUNS_THAN_REPLACEMENT_SEEDS"
+
+
+def _dev_run_table_order() -> dict[str, int]:
+    """Run id -> position in the 7B DEV campaign's run table (``expand_runs`` of its config)."""
+    from paper1.nvidia_contract import expand_runs, load_campaign
+
+    path = Path(__file__).resolve().parents[2] / "configs" / f"{V4_DEV_CAMPAIGN_ID}.toml"
+    return {str(r.run_id): k for k, r in enumerate(expand_runs(load_campaign(path)))}
+
+
+def lost_runs_in_dev_table_order(dev_runs: Mapping[str, Any]) -> list[str]:
+    """Every replaceable DEV run (OPEN-DEV SELECTION, lost to a client timeout after measurement) in the order
+    of DEV's run table (reviewer ruling 2026-12-09 Q35)."""
+    order = _dev_run_table_order()
+    lost = [rid for rid in replaceable_dev_runs() if _replacement_eligibility_refusal(rid, dev_runs) is None]
+    missing = [rid for rid in lost if rid not in order]
+    if missing:
+        raise ValueError(f"REPLACEMENT_RUN_NOT_IN_DEV_TABLE: {missing} are not runs of the DEV config")
+    return sorted(lost, key=order.__getitem__)
+
+
+def replacement_plan(dev_runs: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """(lost runs to replace, lost runs not replaced): the first three lost runs in DEV run-table order take
+    the seeds 127, 131, 137 (record 1 §6.1 a); any further lost run is reported as not replaced (Q35)."""
+    from paper1.nvidia_contract import V4_REPLACEMENT_SEEDS
+
+    ordered = lost_runs_in_dev_table_order(dev_runs)
+    k = len(V4_REPLACEMENT_SEEDS)
+    return ordered[:k], ordered[k:]
+
+
 def _read_json_object(path: Path, label: str) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{label}: {path} is missing")
@@ -6456,10 +6491,14 @@ def _read_replacement_selection(campaign_dir: Path) -> list[dict[str, Any]] | st
     return [dict(e) for e in entries]
 
 
-def replacement_selection_refusal(entries: Sequence[Mapping[str, Any]], dev_runs: Mapping[str, Any]) -> str | None:
+def replacement_selection_refusal(
+    entries: Sequence[Mapping[str, Any]], dev_runs: Mapping[str, Any], *, complete: bool = False
+) -> str | None:
     """The rules of record 1 §6.1 (a) on a selection: non-empty; the k-th entry takes the k-th seed of
     127, 131, 137; one replacement per lost run; the replacement's cell is the lost run's; each lost run is a
-    DEV OPEN-DEV SELECTION run lost to a client timeout after measurement."""
+    DEV OPEN-DEV SELECTION run lost to a client timeout after measurement. Reviewer ruling 2026-12-09 Q35: the
+    lost runs are the first ones in DEV run-table order (REPLACEMENT_ORDER); with ``complete`` (collect,
+    qualify) every one of the first three lost runs is named (REPLACEMENT_SELECTION_INCOMPLETE)."""
     from paper1.nvidia_contract import (
         MAX_REPLACEMENTS_PER_LOST_RUN,
         V4_REPLACEMENT_SEEDS,
@@ -6491,6 +6530,15 @@ def replacement_selection_refusal(entries: Sequence[Mapping[str, Any]], dev_runs
                     f"as {_replacement_run_id(cell_id, entry['seed'])} (same cell, same size, record 1 §6.1 a)")
         if entry["lost_reason"] != REPLACEMENT_LOSS_REASON:
             return f"REPLACEMENT_NOT_A_CLIENT_TIMEOUT_LOSS: {lost}: lost_reason {entry['lost_reason']!r}"
+    to_replace, _not_replaced = replacement_plan(dev_runs)
+    named = [str(e["lost_run_id"]) for e in entries]
+    if named != to_replace[: len(named)]:
+        return (f"REPLACEMENT_ORDER: the lost runs are replaced in DEV run-table order, {to_replace}, not {named} "
+                "(reviewer ruling 2026-12-09 Q35)")
+    if complete and len(named) != len(to_replace):
+        return (f"REPLACEMENT_SELECTION_INCOMPLETE: {to_replace[len(named):]} are lost and not yet named; the first "
+                f"{len(to_replace)} lost run(s) in DEV run-table order are all replaced (record 1 §6.1 a; reviewer "
+                "ruling 2026-12-09 Q35)")
     return None
 
 
@@ -6507,7 +6555,7 @@ def v4_replacement_selection(
         dev_runs = _dev_ledger_runs(Path(campaign_dir).parent)
     except ValueError as exc:
         return f"collect refused: {exc}", []
-    refusal = v4_dev_complete_refusal(dev_runs) or replacement_selection_refusal(entries, dev_runs)
+    refusal = v4_dev_complete_refusal(dev_runs) or replacement_selection_refusal(entries, dev_runs, complete=True)
     if refusal is not None:
         return f"collect refused: {refusal}", []
     wanted = {str(e["replacement_run_id"]) for e in entries}
@@ -6520,10 +6568,14 @@ def v4_replacement_selection(
     return None, selected
 
 
-def name_next_replacement(root: Path, lost_run_id: str) -> dict[str, Any]:
-    """The run-limits tool: name the replacement of ``lost_run_id`` with the next seed of 127, 131, 137 and
-    append it to ``<root>/nvidia-campaign-v4-dev-replacement/manifest/replacement-selection.json``.
+def name_next_replacement(root: Path, lost_run_id: str | None = None) -> dict[str, Any]:
+    """The run-limits tool: name the replacement of the next lost run, in DEV run-table order (reviewer ruling
+    2026-12-09 Q35), with the next seed of 127, 131, 137 and append it to
+    ``<root>/nvidia-campaign-v4-dev-replacement/manifest/replacement-selection.json``.
 
+    The lost runs are read from the DEV ledger; ``lost_run_id``, when given, must be the run the table order
+    names next (REPLACEMENT_ORDER otherwise). With more than three lost runs the first three in that order are
+    replaced; naming a later one is refused (REPLACEMENT_NOT_REPLACED, reported by ``replacement-report``).
     Refused (ValueError, nothing written) before DEV is complete, after the pre-FINAL gate, once the
     replacement collect has started (its ledger exists), for a run that is not a DEV OPEN-DEV SELECTION run
     lost to a client timeout (FINAL never; a lost replacement never; a run lost before measurement follows
@@ -6537,8 +6589,9 @@ def name_next_replacement(root: Path, lost_run_id: str) -> dict[str, Any]:
     root = Path(root)
     campaign_dir = resolve_campaign_dir(root, V4_REPLACEMENT_CAMPAIGN_ID)
     dev_runs = _dev_ledger_runs(root)
-    refusal = (v4_dev_complete_refusal(dev_runs) or v4_replacement_window_refusal(campaign_dir)
-               or _replacement_eligibility_refusal(str(lost_run_id), dev_runs))
+    refusal = v4_dev_complete_refusal(dev_runs) or v4_replacement_window_refusal(campaign_dir)
+    if refusal is None and lost_run_id is not None:
+        refusal = _replacement_eligibility_refusal(str(lost_run_id), dev_runs)
     if refusal is None and v4_topup_ledger_run_ids(campaign_dir) is not None:
         refusal = ("REPLACEMENT_SELECTION_CLOSED: the replacement campaign ledger exists; every lost run is known "
                    "once DEV is complete, so all replacements are named before the replacement collect starts")
@@ -6551,15 +6604,29 @@ def name_next_replacement(root: Path, lost_run_id: str) -> dict[str, Any]:
         if isinstance(current, str):
             raise ValueError(current.removeprefix("collect refused: "))
         entries = current
-    if sum(1 for e in entries if e["lost_run_id"] == lost_run_id) >= MAX_REPLACEMENTS_PER_LOST_RUN:
+    to_replace, not_replaced = replacement_plan(dev_runs)
+    named = [str(e["lost_run_id"]) for e in entries]
+    if lost_run_id is not None and sum(1 for x in named if x == lost_run_id) >= MAX_REPLACEMENTS_PER_LOST_RUN:
         raise ValueError(f"MAX_REPLACEMENTS_PER_LOST_RUN: {lost_run_id} already has its replacement (record 1 "
                          "§6.1 a: at most one replacement per lost run)")
-    if len(entries) >= len(V4_REPLACEMENT_SEEDS):
-        raise ValueError(f"REPLACEMENT_SEEDS_EXHAUSTED: seeds {list(V4_REPLACEMENT_SEEDS)} are used; the cell is "
-                         "accepted with fewer runs and reported")
-    cell_id = replaceable_dev_runs()[lost_run_id][0]
+    if lost_run_id is not None and lost_run_id in not_replaced:
+        raise ValueError(f"REPLACEMENT_NOT_REPLACED: {lost_run_id} is lost run {len(to_replace) + 1 + not_replaced.index(lost_run_id)} "
+                         f"in DEV run-table order; only the first {len(V4_REPLACEMENT_SEEDS)} ({to_replace}) are "
+                         "replaced, the rest are reported as not replaced (reviewer ruling 2026-12-09 Q35)")
+    pending = [rid for rid in to_replace if rid not in named]
+    if not pending:
+        if len(entries) >= len(V4_REPLACEMENT_SEEDS):
+            raise ValueError(f"REPLACEMENT_SEEDS_EXHAUSTED: seeds {list(V4_REPLACEMENT_SEEDS)} are used; the cell is "
+                             "accepted with fewer runs and reported")
+        raise ValueError("REPLACEMENT_NOTHING_TO_NAME: no DEV OPEN-DEV SELECTION run lost to a client timeout is "
+                         "left without its replacement")
+    next_lost = pending[0]
+    if lost_run_id is not None and lost_run_id != next_lost:
+        raise ValueError(f"REPLACEMENT_ORDER: {next_lost} is replaced next (DEV run-table order {to_replace}), not "
+                         f"{lost_run_id} (reviewer ruling 2026-12-09 Q35)")
+    cell_id = replaceable_dev_runs()[next_lost][0]
     seed = V4_REPLACEMENT_SEEDS[len(entries)]
-    entry = {"lost_run_id": str(lost_run_id), "lost_reason": REPLACEMENT_LOSS_REASON, "stage": "OPEN-DEV",
+    entry = {"lost_run_id": next_lost, "lost_reason": REPLACEMENT_LOSS_REASON, "stage": "OPEN-DEV",
              "cell_id": cell_id, "seed": seed, "replacement_run_id": _replacement_run_id(cell_id, seed)}
     entries.append(entry)
     refusal = replacement_selection_refusal(entries, dev_runs)
@@ -6606,9 +6673,14 @@ def v4_replacement_report(root: Path) -> dict[str, Any]:
         out.append({**e, "replacement_status": status, "replacement_reason": None if rec is None else rec.get("reason"),
                     "outcome": outcome, "cell_runs_planned": planned,
                     "cell_runs_present": planned - cell_lost + cell_repl_ok})
+    ordered = lost_runs_in_dev_table_order(_dev_ledger_runs(Path(root)))
+    _to_replace, not_replaced = replacement_plan(_dev_ledger_runs(Path(root)))
     return {
         "schema": REPLACEMENT_REPORT_SCHEMA,
         "replacements": out,
+        "lost_runs_in_dev_table_order": ordered,
+        "not_replaced": [{"lost_run_id": rid, "cell_id": replaceable[rid][0], "reason": REPLACEMENT_NOT_REPLACED_REASON}
+                         for rid in not_replaced],
         "replacement_of": {e["replacement_run_id"]: e["lost_run_id"] for e in out if e["outcome"] == REPLACEMENT_COMPLETE},
     }
 
