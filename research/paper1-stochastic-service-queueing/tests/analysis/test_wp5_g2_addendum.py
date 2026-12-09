@@ -27,6 +27,11 @@ from tests.analysis.v4_replacement_tree_fixture import (
     REPLACEMENT_CONFIG,
     build_dev_tree_with_replacement,
 )
+from tests.analysis.v4_topup_tree_fixture import (
+    SELECTION_SCHEMA,
+    start_report_path,
+    write_start_report,
+)
 
 DEV = "nvidia-campaign-v4-dev"
 REPL = "nvidia-campaign-v4-dev-replacement"
@@ -155,6 +160,12 @@ def _world(tmp_path: Path, *, replacement: str | None = None, lost_train: tuple[
         for rid, (c_adm, timing, rho) in sims.items():
             _patch_bundle(top, rid, c_adm, timing, rho=rho, split="TRAIN")
             _g2_ready(top, rid)
+        # a self-qualified top-up campaign (reviewer ruling 2026-12-09 Q41: G2 reads the top-up through the shared
+        # eligibility check): the selection file and the campaign's own start check (note of 2026-12-08 line 7)
+        (top / "manifest" / "topup-selection.json").write_text(json.dumps({
+            "schema": SELECTION_SCHEMA,
+            "cells": [{"stage": "OPEN-DEV", "cell_id": cell, "gate": "C_ADM"} for cell in topup_cells]}))
+        write_start_report(top, "main7b", [("OPEN-DEV", cell) for cell in topup_cells])
         inv = assets / "workloads" / "measurement-closed-inventory.jsonl"
         inv.write_text(inv.read_text() + (top_assets / "workloads" / "measurement-closed-inventory.jsonl").read_text())
         rehash_assets(assets)
@@ -325,6 +336,18 @@ def test_a_top_up_run_that_is_not_seed_113_train_is_refused(tmp_path):
     bpath.write_text(json.dumps(bundle))
     rehash_bundle(top, topup_id("RHO092"))
     with pytest.raises(ValueError, match="seed 113"):
+        _inputs(campaign, assets, top=top)
+
+
+def test_a_top_up_campaign_that_did_not_self_qualify_is_refused(tmp_path):
+    """Reviewer ruling 2026-12-09 Q41 (carry-over from c7e9adb): G2 reads a top-up campaign only through the shared
+    eligibility check; a campaign whose own start check stopped it (note of 2026-12-08 line 7) is refused, named."""
+    campaign, assets, _rep, top, _lost = _world(tmp_path, lost_train=(("RHO040", 29),), topup_cells=("RHO040",))
+    write_start_report(top, "main7b", [("OPEN-DEV", "RHO040")], may_start=False)
+    with pytest.raises(ValueError, match="TOPUP_NOT_SELF_QUALIFIED"):
+        _inputs(campaign, assets, top=top)
+    start_report_path(top, "main7b").unlink()
+    with pytest.raises(ValueError, match="TOPUP_NOT_SELF_QUALIFIED"):
         _inputs(campaign, assets, top=top)
 
 

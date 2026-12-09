@@ -441,11 +441,12 @@ def dev_wp5_inputs(
     ``topup_campaign_dir``, G2 follows the signed G2 addendum of 2026-12-09 (``G2_ADDENDUM``): the COMPLETE
     replacement runs (``pipeline_v4.replacement_rows_v4``, the checks of the DEV fit) and the COMPLETE seed-113
     OPEN-DEV TRAIN top-up runs of main7b enter G2; still-lost runs carry ``fewer_selection_runs``; the lost runs'
-    partial traces are in ``lost_run_traces_descriptive``. G3 support still reads the DEV campaign only (Q41).
-    Without them the output is unchanged.
+    partial traces are in ``lost_run_traces_descriptive``. With ``topup_campaign_dir`` G3 support (7B and, with
+    ``winning_family``, 3B) also counts the COMPLETE top-up TRAIN rows (``g3_support_pooled``; reviewer ruling
+    2026-12-09 Q41); every top-up read goes through the shared eligibility check. Without them the output is
+    unchanged.
     """
     from analysis.preregistered.campaign_rows import load_rows
-    from analysis.preregistered.coverage_gates_v4 import coverage_rows
     from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
 
     if (replacement_campaign_dir is None) != (replacement_campaign_config is None):
@@ -516,10 +517,11 @@ def dev_wp5_inputs(
     g2.update(extra_keys)
     k_cap = g2["K"] if isinstance(g2.get("K"), int) and not isinstance(g2.get("K"), bool) else K_CONFIGURED
     if winning_family is None:
-        support = g3_support(coverage_rows(loaded, model_id=MAIN_MODEL), k=k_cap)
+        support = g3_support_pooled(loaded, asset_root, k=k_cap, model_id=MAIN_MODEL,
+                                    topup_campaign_dir=topup_campaign_dir, with_stage=False)
     else:
-        support = g3_support(coverage_rows(loaded, model_id=MAIN_MODEL, with_stage=True), k=k_cap,
-                             winning_family=winning_family, model_id=MAIN_MODEL)
+        support = g3_support_pooled(loaded, asset_root, k=k_cap, winning_family=winning_family, model_id=MAIN_MODEL,
+                                    topup_campaign_dir=topup_campaign_dir)
     out = {
         "g2": g2,
         "g3_support": support,
@@ -527,10 +529,37 @@ def dev_wp5_inputs(
         "asset_manifest_sha256": loaded.asset_manifest_sha256,
     }
     if winning_family is not None:
-        out["g3_support_external3b"] = g3_support(
-            coverage_rows(loaded, model_id="external3b", with_stage=True), k=K_CONFIGURED,
-            winning_family=winning_family, model_id="external3b")
+        out["g3_support_external3b"] = g3_support_pooled(
+            loaded, asset_root, k=K_CONFIGURED, winning_family=winning_family, model_id="external3b",
+            topup_campaign_dir=topup_campaign_dir)
     return out
+
+
+def g3_support_pooled(
+    loaded: Any, asset_root: Path, *, k: int, model_id: str, winning_family: str | None = None,
+    topup_campaign_dir: Path | None = None, with_stage: bool = True,
+) -> dict[str, Any]:
+    """G3 support (``g3_support``) on the model's DEV TRAIN rows (``loaded``) and, with ``topup_campaign_dir``, the
+    COMPLETE seed-113 TRAIN rows of the self-qualified top-up campaign (reviewer ruling 2026-12-09 Q41; the shared
+    eligibility check ``pipeline_v4.topup_loaded_v4``). The rows counted are the rows the kernel is fitted on
+    (Q41 point 2: ``fit_dev_v4`` / ``fit_3b_v4`` pool the same top-up runs). With a top-up the support carries
+    ``topup``: the campaign, its runs with gate and cell, and ``before_topup`` (the DEV-only support). Without it the
+    output is unchanged."""
+    from analysis.preregistered.coverage_gates_v4 import coverage_rows
+
+    rows = coverage_rows(loaded, model_id=model_id, with_stage=with_stage)
+    kwargs: dict[str, Any] = {} if winning_family is None else {"winning_family": winning_family,
+                                                                 "model_id": model_id}
+    if topup_campaign_dir is None:
+        return g3_support(rows, k=k, **kwargs)
+    from analysis.main.pipeline_v4 import TOPUP_KEY, topup_loaded_v4
+
+    top_loaded, block = topup_loaded_v4(Path(topup_campaign_dir), Path(asset_root), model_id)
+    before = g3_support(rows, k=k, **kwargs)
+    support = g3_support([*rows, *coverage_rows(top_loaded, model_id=model_id, with_stage=with_stage)], k=k, **kwargs)
+    support[TOPUP_KEY] = {**block, "before_topup": {"max_supported_c_adm": before["max_supported_c_adm"],
+                                                    "counts": before["counts"]}}
+    return support
 
 
 def _g2_addendum_runs(
@@ -594,10 +623,17 @@ def _g2_addendum_runs(
             keys["fewer_selection_runs_refusal"] = str(exc)  # outside record §1: today's NOT_EVALUATED path
     # §4.2 / §4.4: a COMPLETE seed-113 TRAIN top-up run stands in a lost TRAIN run of its cell, else it is extra
     if topup_campaign_dir is not None:
-        top_loaded, top_raws = _extra_campaign_runs(topup_campaign_dir, asset_root, split="TRAIN")
+        # reviewer ruling 2026-12-09 Q41 (carry-over): the shared eligibility check (self-qualified top-up campaign,
+        # COMPLETE seed-113 TRAIN runs of selected cells only), the same one every pooling step uses
+        from analysis.main.pipeline_v4 import topup_identity, topup_loaded_v4
+        from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
+
+        top_loaded, top_block = topup_loaded_v4(topup_campaign_dir, asset_root, MAIN_MODEL)
+        top_raws = read_raw_fields(topup_campaign_dir, top_loaded)
         keys["topup_excluded_runs"] = list(top_loaded.excluded)
         sources["topup"] = {"ledger_sha256": top_loaded.ledger_sha256,
-                            "asset_manifest_sha256": top_loaded.asset_manifest_sha256}
+                            "asset_manifest_sha256": top_loaded.asset_manifest_sha256,
+                            "eligibility": topup_identity(top_block)}
         seed_of = {r.run_id: r.seed for r in top_loaded.rows}
         lost_train = sorted((slot[0], slot[1], rid) for rid, slot in lost.items() if slot[2] == "TRAIN")
         for top_id in top_loaded.used_runs:

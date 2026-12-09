@@ -6,7 +6,7 @@ Row keys: ``split``, ``mark`` (the MIX1 mark, e.g. ``"1024x1024"``), ``prompt_id
 ``generation_mode``, ``output_tokens``, ``output_max_tokens``.
 
 CLI (sample-size record 2026-12-04 §6A.4, item 14): ``python -m analysis.preregistered.coverage_gates_v4
---campaign-dir C --asset-root A --out R [--model-id M] [--rehearsal]`` reads TRAIN rows only through
+--campaign-dir C --asset-root A --out R [--model-id M] [--topup-campaign-dir T] [--rehearsal]`` reads TRAIN rows only through
 ``campaign_rows.load_rows`` (``sealed-final/`` is never opened), writes the report once and exits 0 when
 every gate passes, 1 when a gate fails and 2 on refusal.
 """
@@ -155,12 +155,29 @@ def coverage_rows(
     return out
 
 
-def build_coverage_report(campaign_dir: Path, asset_root: Path, *, model_id: str = "main7b") -> dict[str, object]:
-    """The coverage report of a campaign tree's TRAIN rows (FINAL and SELECTION are never read)."""
+def build_coverage_report(campaign_dir: Path, asset_root: Path, *, model_id: str = "main7b",
+                          topup_campaign_dir: Path | None = None) -> dict[str, object]:
+    """The coverage report of a campaign tree's TRAIN rows (FINAL and SELECTION are never read).
+
+    With ``topup_campaign_dir`` (reviewer ruling 2026-12-09 Q41; DR-4 §5) the COMPLETE seed-113 TRAIN runs of the
+    self-qualified top-up campaign (``pipeline_v4.topup_loaded_v4``, the shared eligibility check) join the model's
+    TRAIN rows; the gates are those of the pooled rows and ``topup`` reports the campaign, the runs with the gate and
+    cell each was collected for, and each gate before and after the top-up. Without it the output is unchanged."""
     from analysis.preregistered.campaign_rows import load_rows
 
     loaded = load_rows(Path(campaign_dir), Path(asset_root), splits=["TRAIN"])
     rows = coverage_rows(loaded, model_id=model_id)
+    topup: dict[str, object] | None = None
+    if topup_campaign_dir is not None:
+        from analysis.main.pipeline_v4 import TOPUP_KEY, topup_gate_changes, topup_loaded_v4
+
+        top_loaded, block = topup_loaded_v4(Path(topup_campaign_dir), Path(asset_root), model_id)
+        top_rows = coverage_rows(top_loaded, model_id=model_id)
+        before = coverage_report(rows)
+        rows = [*rows, *top_rows]
+        topup = {**block, "before_topup": {"gates": before["gates"], "all_passed": before["all_passed"],
+                                           "rows_used": len(rows) - len(top_rows)},
+                 "rows_used_topup": len(top_rows)}
     report = coverage_report(rows)
     report.update({
         "ledger_sha256": loaded.ledger_sha256,
@@ -168,6 +185,9 @@ def build_coverage_report(campaign_dir: Path, asset_root: Path, *, model_id: str
         "model_id": model_id,
         "rows_used": len(rows),
     })
+    if topup is not None:
+        topup["gate_changes"] = topup_gate_changes(topup["before_topup"]["gates"], report["gates"])  # type: ignore[index]
+        report[TOPUP_KEY] = topup
     return report
 
 
@@ -177,6 +197,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--asset-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--model-id", default="main7b")
+    parser.add_argument("--topup-campaign-dir", type=Path, default=None,
+                        help="the DR-4 §5 top-up campaign whose COMPLETE TRAIN runs join (reviewer ruling 2026-12-09 Q41)")
     parser.add_argument(
         "--rehearsal", action="store_true",
         help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)",
@@ -195,6 +217,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         analysis_guard(args.campaign_dir, rehearsal_flag=args.rehearsal, out=args.out)
         check_asset_root(args.campaign_dir, args.asset_root)
+        if args.topup_campaign_dir is not None:
+            analysis_guard(args.topup_campaign_dir, rehearsal_flag=args.rehearsal, out=args.out)
     except (RehearsalError, AssetRootMismatchError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
@@ -202,9 +226,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.rehearsal:
             with allow_rehearsal_data():
-                report = build_coverage_report(args.campaign_dir, args.asset_root, model_id=args.model_id)
+                report = build_coverage_report(args.campaign_dir, args.asset_root, model_id=args.model_id,
+                                               topup_campaign_dir=args.topup_campaign_dir)
         else:
-            report = build_coverage_report(args.campaign_dir, args.asset_root, model_id=args.model_id)
+            report = build_coverage_report(args.campaign_dir, args.asset_root, model_id=args.model_id,
+                                           topup_campaign_dir=args.topup_campaign_dir)
     except (ValueError, OSError, KeyError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2

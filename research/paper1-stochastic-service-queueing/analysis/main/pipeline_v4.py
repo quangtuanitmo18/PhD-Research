@@ -824,6 +824,232 @@ def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) 
             "n_runs_present": n_planned - len(out), "lost_runs": out}
 
 
+# ------------------------------------------------------------------------------------------------
+# Reviewer ruling 2026-12-09 Q41 (Category A; DR-4 §5 "one more TRAIN seed", "Each top-up is reported"; signed
+# clarification note of 2026-12-08 lines 2 and 7). The COMPLETE runs of a self-qualified top-up campaign
+# (``nvidia-campaign-v4-dev-topup``, seed 113, TRAIN) join their model's TRAIN rows at every step that reads TRAIN
+# rows of the same stage: coverage gates, G3 support, mu-hat(c), the kernel fit, the length/hazard fit, empPMF,
+# train_rho (G2 per the signed G2 addendum). Never SELECTION; PARTIAL never used. ``topup_eligibility_v4`` is the
+# one eligibility check every pooling step (and G2) uses. Without a top-up campaign nothing changes.
+
+TOPUP_KEY: Final = "topup"
+TOPUP_RULE: Final = (
+    "reviewer ruling 2026-12-09 Q41 (DR-4 §5; signed note of 2026-12-08 lines 2 and 7): COMPLETE seed-113 TRAIN runs "
+    "of the self-qualified top-up campaign join the model's TRAIN rows; never SELECTION; PARTIAL never used"
+)
+TOPUP_SELECTION_FILE: Final = "manifest/topup-selection.json"  # = nvidia_commands.TOPUP_SELECTION_NAME
+TOPUP_SELECTION_SCHEMA: Final = "paper1-v4-topup-selection-v1"  # = nvidia_commands.TOPUP_SELECTION_SCHEMA
+# = nvidia_capacity_qualification.start_check_report_name("TOPUP", model) / TOPUP_START_REPORT_SCHEMA
+TOPUP_START_CHECK_FILE: Final = "qualification/topup-start-capacity-{model}.json"
+TOPUP_START_CHECK_SCHEMA: Final = "paper1-nvidia-topup-start-capacity-v1"
+# the keys that identify one top-up campaign state and its pooled runs (support and fit must agree on them)
+TOPUP_IDENTITY_KEYS: Final = ("campaign_id", "model_id", "ledger_sha256", "selection_sha256", "start_check_sha256",
+                              "run_ids_pooled")
+
+
+def _topup_refusal(code: str, why: str) -> ValueError:
+    return ValueError(f"{code}: {why} ({TOPUP_RULE})")
+
+
+def _read_topup_selection(topup_dir: Path) -> tuple[list[dict[str, str]], str]:
+    """The selection file's entries (``stage``, ``cell_id``, ``gate``), checked as the pod-side
+    ``v4_topup_selection`` checks them (top-up cell table, gate of the stage, at most one per gate and cell)."""
+    import hashlib
+
+    from paper1.nvidia_contract import (
+        MAX_TOP_UPS_PER_GATE_AND_CELL,
+        V4_TOPUP_GATE_BY_STAGE,
+        v4_topup_cell_table,
+    )
+
+    path = Path(topup_dir) / TOPUP_SELECTION_FILE
+    if path.is_symlink() or not path.is_file():
+        raise _topup_refusal("TOPUP_SELECTION_MISSING", f"{path} names the top-up cells and the gate of each")
+    data = path.read_bytes()
+    try:
+        body = json.loads(data)
+    except ValueError as exc:
+        raise _topup_refusal("TOPUP_SELECTION_INVALID", f"{path} is not JSON ({exc})") from exc
+    entries = body.get("cells") if isinstance(body, dict) else None
+    if (not isinstance(body, dict) or body.get("schema") != TOPUP_SELECTION_SCHEMA or set(body) != {"schema", "cells"}
+            or not isinstance(entries, list) or not entries
+            or any(not isinstance(e, dict) or set(e) != {"stage", "cell_id", "gate"}
+                   or not all(type(v) is str for v in e.values()) for e in entries)):
+        raise _topup_refusal("TOPUP_SELECTION_INVALID", f"{path} is not a non-empty {TOPUP_SELECTION_SCHEMA} file")
+    table = v4_topup_cell_table()
+    seen: dict[tuple[str, str, str], int] = {}
+    for e in entries:
+        key = (e["stage"], e["cell_id"])
+        if key not in table:
+            raise _topup_refusal("TOPUP_CELL_UNKNOWN", f"{key[0]}/{key[1]} is not a cell of the top-up table")
+        if e["gate"] != V4_TOPUP_GATE_BY_STAGE[key[0]]:
+            raise _topup_refusal("TOPUP_GATE_MISMATCH", f"{key[0]}/{key[1]} feeds gate "
+                                 f"{V4_TOPUP_GATE_BY_STAGE[key[0]]}, not {e['gate']}")
+        gk = (e["gate"], *key)
+        seen[gk] = seen.get(gk, 0) + 1
+        if seen[gk] > MAX_TOP_UPS_PER_GATE_AND_CELL:
+            raise _topup_refusal("MAX_TOP_UPS_PER_GATE_AND_CELL", f"{e['gate']} {key[0]}/{key[1]} is named twice")
+    return [dict(e) for e in entries], hashlib.sha256(data).hexdigest()
+
+
+def topup_eligibility_v4(topup_campaign_dir: Path, model_id: str) -> dict[str, Any]:
+    """The shared eligibility check of a top-up campaign for one model (reviewer ruling 2026-12-09 Q41 point 1; used
+    by every pooling step and by G2). Returns the report block: the campaign id, ledger, selection and start-check
+    digests, the model's selected cells (gate, stage, cell, run id) and every top-up run of the model with its ledger
+    status and whether it is used (COMPLETE only). Refuses (ValueError ``TOPUP_*``):
+
+    - not the top-up campaign (ledger ``campaign_id``), or no ledger;
+    - a selection file that is missing or not the pod-side schema (cells of the top-up table, the gate of the stage,
+      at most one per gate and cell);
+    - a model with selected cells whose own start check (``qualification/topup-start-capacity-<model>.json``) is
+      missing, not that schema, names other gates, or has ``topup_collect_may_start`` not true
+      (``TOPUP_NOT_SELF_QUALIFIED``; note of 2026-12-08 line 7: the top-up is not collected, the gate stays failed);
+    - a COMPLETE run of the model that is not a selected cell's seed-113 TRAIN run (``TOPUP_RUN_NOT_SELECTED``).
+
+    A model without selected cells gets an empty block (no start check is read; nothing is pooled)."""
+    import hashlib
+
+    from paper1.nvidia_contract import V4_TOPUP_CAMPAIGN_ID, V4_TOPUP_SEED, v4_topup_cell_table
+
+    if model_id not in _STAGES:
+        raise ValueError(f"topup: unknown model_id {model_id!r}")
+    topup_dir = Path(topup_campaign_dir)
+    ledger_path = topup_dir / "manifest" / "campaign-ledger.json"
+    if ledger_path.is_symlink() or not ledger_path.is_file():
+        raise _topup_refusal("TOPUP_LEDGER_MISSING", f"{ledger_path} is missing")
+    ledger_bytes = ledger_path.read_bytes()
+    ledger = json.loads(ledger_bytes)
+    runs = ledger.get("runs") if isinstance(ledger, dict) else None
+    if not isinstance(ledger, dict) or ledger.get("campaign_id") != V4_TOPUP_CAMPAIGN_ID or not isinstance(runs, dict):
+        raise _topup_refusal("TOPUP_NOT_THE_TOPUP_CAMPAIGN", f"{ledger_path} is not the ledger of {V4_TOPUP_CAMPAIGN_ID}")
+    entries, selection_sha = _read_topup_selection(topup_dir)
+    table = v4_topup_cell_table()
+    stages = _STAGES[model_id]
+    cells: list[dict[str, Any]] = []
+    for e in entries:
+        if e["stage"] not in stages:
+            continue
+        cell = table[(e["stage"], e["cell_id"])]
+        for mode in cell.generation_modes:
+            rid = (f"{V4_TOPUP_CAMPAIGN_ID}-{cell.model_id}-{e['stage']}-{e['cell_id']}-"
+                   f"{getattr(mode, 'value', mode)}-seed{V4_TOPUP_SEED}")
+            cells.append({"gate": e["gate"], "stage": e["stage"], "cell_id": e["cell_id"], "run_id": rid})
+    block: dict[str, Any] = {"rule": TOPUP_RULE, "campaign_id": V4_TOPUP_CAMPAIGN_ID, "model_id": model_id,
+                             "ledger_sha256": hashlib.sha256(ledger_bytes).hexdigest(),
+                             "selection_sha256": selection_sha, "start_check_sha256": None, "start_check": None,
+                             "cells": cells, "runs": []}
+    selected = {c["run_id"]: c for c in cells}
+    mine = {rid: e for rid, e in runs.items()
+            if isinstance(e, Mapping) and (e.get("model_id") == model_id or e.get("stage") in stages)}
+    for rid, entry in sorted(mine.items()):
+        if entry.get("status") == "COMPLETE" and (
+                rid not in selected or entry.get("replicate_seed") != V4_TOPUP_SEED
+                or str(entry.get("split", "")).upper() != "TRAIN"):
+            raise _topup_refusal("TOPUP_RUN_NOT_SELECTED", f"{rid} is COMPLETE in the top-up ledger but is not the "
+                                 f"seed {V4_TOPUP_SEED} TRAIN run of a cell named in {TOPUP_SELECTION_FILE}")
+    if not cells:
+        return block
+    name = TOPUP_START_CHECK_FILE.format(model=model_id)
+    path = topup_dir / name
+    if path.is_symlink() or not path.is_file():
+        raise _topup_refusal("TOPUP_NOT_SELF_QUALIFIED", f"no {name}: the top-up of {model_id} qualifies on itself "
+                             "(note of 2026-12-08 line 7)")
+    raw = path.read_bytes()
+    report = json.loads(raw)
+    if not isinstance(report, dict) or report.get("schema") != TOPUP_START_CHECK_SCHEMA or report.get(
+            "model_id") != model_id:
+        raise _topup_refusal("TOPUP_NOT_SELF_QUALIFIED", f"{name} is not the {TOPUP_START_CHECK_SCHEMA} of {model_id}")
+    gates = report.get("gates")
+    named = sorted((c["gate"], c["stage"], c["cell_id"]) for c in cells)
+    if not isinstance(gates, list) or sorted(
+            (str(g.get("gate")), str(g.get("stage")), str(g.get("cell_id"))) for g in gates
+            if isinstance(g, Mapping)) != sorted(set(named)):
+        raise _topup_refusal("TOPUP_NOT_SELF_QUALIFIED", f"{name} names other gates than {TOPUP_SELECTION_FILE}")
+    if report.get("topup_collect_may_start") is not True:
+        raise _topup_refusal("TOPUP_NOT_SELF_QUALIFIED", f"{name} has topup_collect_may_start = "
+                             f"{report.get('topup_collect_may_start')!r} (ratio {report.get('ratio')!r}, 5 % rule): "
+                             f"the top-up of {model_id} is not collected and its gates stay failed (note line 7)")
+    block["start_check_sha256"] = hashlib.sha256(raw).hexdigest()
+    block["start_check"] = {"report": name, "topup_collect_may_start": True, "ratio": report.get("ratio")}
+    for c in cells:
+        entry = runs.get(c["run_id"]) if isinstance(runs.get(c["run_id"]), Mapping) else None
+        status = None if entry is None else entry.get("status")
+        block["runs"].append({**{k: c[k] for k in ("run_id", "gate", "stage", "cell_id")},
+                              "ledger_status": status, "ledger_reason": None if entry is None else entry.get("reason"),
+                              "used": status == "COMPLETE"})
+    return block
+
+
+def topup_identity(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The keys that identify the top-up campaign state and the runs pooled (Q41 point 2: support and fit agree)."""
+    return None if block is None else {k: _jsonable(block.get(k)) for k in TOPUP_IDENTITY_KEYS}
+
+
+def _pooled_check(block: dict[str, Any], present: Collection[str]) -> dict[str, Any]:
+    used = {r["run_id"] for r in block["runs"] if r["used"]}
+    extra = sorted(set(present) - used)
+    if extra:
+        raise _topup_refusal("TOPUP_RUN_NOT_SELECTED", f"rows of top-up runs the eligibility check does not use: {extra}")
+    block["run_ids_pooled"] = sorted(present)
+    block["runs"] = [{**r, "pooled": r["run_id"] in present} for r in block["runs"]]
+    return block
+
+
+def topup_loaded_v4(topup_campaign_dir: Path, asset_root: Path, model_id: str) -> tuple[Any, dict[str, Any]]:
+    """(``load_rows`` TRAIN result restricted to the model's eligible COMPLETE runs, the top-up block with
+    ``run_ids_pooled`` and the asset digest). For the steps that read ``load_rows`` rows (coverage gates, G3 support,
+    mu-hat, G2)."""
+    from analysis.preregistered.campaign_rows import load_rows
+
+    block = topup_eligibility_v4(topup_campaign_dir, model_id)
+    used = {r["run_id"] for r in block["runs"] if r["used"]}
+    loaded = load_rows(Path(topup_campaign_dir), Path(asset_root), splits=["TRAIN"])
+    loaded = dataclasses.replace(
+        loaded, rows=[r for r in loaded.rows if r.run_id in used],
+        used_runs=[r for r in loaded.used_runs if r in used],
+        run_meta={k: v for k, v in loaded.run_meta.items() if k in used})
+    if any(str(r.split).upper() != "TRAIN" for r in loaded.rows):
+        raise _topup_refusal("TOPUP_NOT_TRAIN", "a top-up row is not TRAIN (SELECTION never receives top-up rows)")
+    block["asset_manifest_sha256"] = loaded.asset_manifest_sha256
+    block["excluded_runs"] = [e for e in loaded.excluded if e.get("run_id") in used]
+    return loaded, _pooled_check(block, list(loaded.used_runs))
+
+
+def topup_rows_v4(topup_campaign_dir: Path, topup_campaign_config: Path, asset_root: Path,
+                  model_id: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """(``model_rows_v4`` TRAIN rows of the model's eligible COMPLETE top-up runs, the top-up block) for the DEV fit
+    (kernel, length/hazard, empPMF, train_rho, S0) and its re-reads."""
+    from analysis.adapter.common import run_plans
+    from analysis.adapter.model_rows import model_rows_v4
+
+    block = topup_eligibility_v4(topup_campaign_dir, model_id)
+    used = {r["run_id"] for r in block["runs"] if r["used"]}
+    if not used:
+        block["asset_manifest_sha256"] = None
+        block["excluded_runs"] = []
+        return [], _pooled_check(block, [])
+    rows, report = model_rows_v4(Path(topup_campaign_dir), Path(asset_root), splits=["TRAIN"],
+                                 plans=run_plans(Path(topup_campaign_config)))
+    if report["ledger_sha256"] != block["ledger_sha256"]:
+        raise _topup_refusal("TOPUP_LEDGER_CHANGED", "the top-up ledger changed between the check and the read")
+    mine = [r for r in rows if r.get("model_id") == model_id]
+    if any(str(r.get("split", "")).upper() != "TRAIN" for r in mine):
+        raise _topup_refusal("TOPUP_NOT_TRAIN", "a top-up row is not TRAIN (SELECTION never receives top-up rows)")
+    present = sorted({str(r["run_id"]) for r in mine})
+    block["asset_manifest_sha256"] = report["asset_manifest_sha256"]
+    block["excluded_runs"] = [e for e in report.get("runs_excluded", []) if isinstance(e, Mapping) and e.get("run_id") in used]
+    return mine, _pooled_check(block, present)
+
+
+def topup_gate_changes(before: Sequence[Mapping[str, Any]], after: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Each gate's result before and after the top-up (Q41 point 3)."""
+    prior = {str(g["gate"]): g for g in before}
+    return [{"gate": str(g["gate"]), "passed_before_topup": bool(prior[str(g["gate"])]["passed"]),
+             "passed_after_topup": bool(g["passed"]),
+             "failing_before_topup": list(prior[str(g["gate"])].get("failing") or []),
+             "failing_after_topup": list(g.get("failing") or [])} for g in after]
+
+
 def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, model_id: str = "main7b",
                replacement_campaign_dir: Path | None = None,
                replacement_campaign_config: Path | None = None) -> DevFit:
