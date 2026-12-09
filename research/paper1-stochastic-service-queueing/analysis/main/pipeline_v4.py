@@ -3821,18 +3821,23 @@ def _cmd_evaluate(args: Any) -> dict[str, Any]:
     s7_inputs = None if args.s7_inputs is None else _read_json_file(args.s7_inputs, "S7 inputs")[0]
     m8_inputs = None if args.m8_inputs is None else _read_json_file(args.m8_inputs, "M8 inputs")[0]
     freeze = load_scenario_freeze(args.campaign_dir)
+    plans = run_plans(args.final_config)
+    _evaluate_pre_opening_checks(man7, receipt7, man3, plans=plans, freeze=freeze, asset_root=args.asset_root,
+                                 out=Path(args.out), s7_inputs=s7_inputs, m8_inputs=m8_inputs)
+    # the sealed gate binds each FINAL run to its own model's frozen schedule and checks the ledger before it
+    # logs the opening (F10, reviewer ruling 2026-12-09 Q37)
     gate = cr.open_sealed_final_gate(
         args.campaign_dir, copy_receipt=args.copy_receipt, freeze=freeze,
         main7b=cr.FrozenBinding(Path(args.manifest), Path(args.receipt), args.receipt_sha256),
         external3b=None if man3 is None else cr.FrozenBinding(Path(three[0]), Path(three[1]), str(three[2])),
         external3b_not_frozen=bool(args.external3b_not_frozen), opening_log=args.opening_log,
-        reopen_reason=args.reopen_reason)
-    if gate.manifest_sha256 != man7.manifest_sha256:
+        reopen_reason=args.reopen_reason, final_plans=plans, asset_root=Path(args.asset_root),
+        expected_main7b_manifest_sha256=man7.manifest_sha256)
+    if gate.manifest_sha256 != man7.manifest_sha256:  # checked by the gate before the opening; kept as a repeat
         raise ValueError("the sealed gate opened another 7B manifest than the one verified here")
     # excluded runs are not refused here: score_final_v4 / score_e5_v4 tie them to the ledger (Q33 g)
     bundles, adapter_report = fb.final_bundles(args.campaign_dir, args.asset_root, gate=gate,
-                                               plans=run_plans(args.final_config), freeze=freeze,
-                                               allow_excluded_runs=True)
+                                               plans=plans, freeze=freeze, allow_excluded_runs=True)
     by_model: dict[str, list[dict[str, Any]]] = {H3_MODEL_ID: [], EXTERNAL_MODEL_ID: []}
     for b in bundles:
         if b.get("model_id") not in by_model:
@@ -3859,6 +3864,66 @@ def _cmd_evaluate(args: Any) -> dict[str, Any]:
            "outputs": {FINAL_REPORT_FILE: final_sha, E5_REPORT_FILE: e5_sha}}
     _write_new(out / CLI_RUN_FILE, run)
     return {"out": str(out), "outputs": run["outputs"]}  # digests only: FINAL values are never printed
+
+
+def _evaluate_pre_opening_checks(
+    man7: Any, receipt7: Mapping[str, Any], man3: Any | None, *, plans: Mapping[str, Any], freeze: Any, asset_root: Path, out: Path,
+    s7_inputs: Any, m8_inputs: Any,
+) -> None:
+    """Refusals of ``evaluate`` that need no FINAL content, run before the sealed gate logs its opening (F10,
+    reviewer ruling 2026-12-09 Q37). Each repeats, before the opening, a refusal that otherwise fires after it:
+
+    - the 7B freeze receipt is the v2 receipt of this manifest with its G5 block (``_g5_of_receipt``, otherwise
+      in ``evaluate_final_v4``);
+    - the 3B frozen ``deadlines_s`` are the scenario freeze's external3b grid in seconds (an E5 bundle's
+      ``Deadlines``, ``final_bundles``; otherwise ``_check_deadlines`` in ``evaluate_e5_v4``);
+    - the 7B FINAL open-loop runs share one lambda-hat_cap in the scenario freeze (``final_lambda_cap_v4`` on
+      every planned run: a subset of runs then shares it too);
+    - the S7 / M8 inputs have the keys ``evaluate_final_v4`` reads (``wald``; ``inventory_by_request``,
+      ``repeat_subset``), and the M8 inventory holds every scheduled 7B FINAL request (``_m8_rows``);
+    - ``--out`` can be created (its nearest existing ancestor is a writable directory).
+    The per-model schedule binding and the ledger checks run inside ``open_sealed_final_gate``."""
+    import os
+
+    from analysis.adapter.common import OPEN_LOOP_MODES, plan_field
+
+    _g5_of_receipt(receipt7, man7)
+    if man3 is not None:
+        from analysis.adapter.common import frozen_deadlines_s
+
+        frozen3 = tuple(float(d) for d in man3.freeze_context.evaluation_policy["deadlines_s"])
+        grid3 = frozen_deadlines_s(freeze, EXTERNAL_MODEL_ID)
+        if frozen3 != grid3:
+            raise ValueError(f"the 3B frozen deadlines_s {list(frozen3)} are not the scenario freeze's {EXTERNAL_MODEL_ID} "
+                             f"grid in seconds {list(grid3)} (E5 bundles carry that grid; O2)")
+    final7 = {rid: p for rid, p in sorted(plans.items())
+              if plan_field(p, "split") == "FINAL" and str(plan_field(p, "model_id")) == H3_MODEL_ID}
+    rates = {}
+    for rid, p in final7.items():
+        sched = freeze.concrete_schedules.get(rid)
+        if str(plan_field(p, "arrival_mode")) in OPEN_LOOP_MODES and sched is not None:
+            rates[rid] = {"rho_target": plan_field(p, "rho_nominal"), "planned_rate_rps": float(sched.actual_lambda)}
+    if rates:
+        final_lambda_cap_v4(rates, dev_lambda_cap_rps=None)
+    if s7_inputs is not None and not (isinstance(s7_inputs, Mapping) and "wald" in s7_inputs):
+        raise ValueError("--s7-inputs must be a JSON object with 'wald' (S7 inputs of evaluate_final_v4)")
+    if m8_inputs is not None:
+        if not (isinstance(m8_inputs, Mapping) and isinstance(m8_inputs.get("inventory_by_request"), Mapping)
+                and isinstance(m8_inputs.get("repeat_subset"), Mapping)):
+            raise ValueError("--m8-inputs must be a JSON object with 'inventory_by_request' and 'repeat_subset' "
+                             "objects (M8 inputs of evaluate_final_v4)")
+        from analysis.preregistered.campaign_rows import inventory_rows
+
+        by_run, _ = inventory_rows(Path(asset_root), sorted(final7))
+        absent = sorted(str(r["request_id"]) for rows in by_run.values() for r in rows
+                        if str(r["request_id"]) not in m8_inputs["inventory_by_request"])
+        if absent:
+            raise ValueError(f"M8: scheduled 7B FINAL requests are not in the M8 inventory: {absent[:5]}")
+    anc = Path(out).absolute().parent
+    while not anc.exists():
+        anc = anc.parent
+    if not anc.is_dir() or not os.access(anc, os.W_OK | os.X_OK):
+        raise ValueError(f"--out {out} cannot be created: {anc} is not a writable directory")
 
 
 def _rehearsal_guard(campaign_dir: Path, *, rehearsal_flag: bool, out: Path) -> None:

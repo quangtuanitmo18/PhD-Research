@@ -58,7 +58,7 @@ class FinalGate:
 
     __slots__ = (
         "_ok", "manifest_sha256", "opening_event", "opening_line_sha256", "opening_time_utc",
-        "receipt_sha256", "schedule_hashes", "sealed",
+        "receipt_sha256", "schedule_hashes", "schedule_hashes_by_model", "sealed",
     )
 
     def __init__(
@@ -68,6 +68,7 @@ class FinalGate:
         opening_event: str | None = None,
         opening_time_utc: str | None = None,
         opening_line_sha256: str | None = None,
+        schedule_hashes_by_model: Mapping[str, Mapping[str, str]] | None = None,
     ) -> None:
         self.manifest_sha256 = manifest_sha256
         self.receipt_sha256 = receipt_sha256
@@ -80,6 +81,13 @@ class FinalGate:
         self.opening_event = opening_event
         self.opening_time_utc = opening_time_utc
         self.opening_line_sha256 = opening_line_sha256
+        # sealed gates (F10, reviewer ruling 2026-12-09 Q37): model id -> that model's frozen FINAL schedule
+        # (main7b from the 7B manifest, external3b from the 3B manifest when one is bound); final_bundles binds
+        # each FINAL run to its own model's map. None (v3 gates): the single ``schedule_hashes`` map binds all.
+        self.schedule_hashes_by_model = (
+            None if schedule_hashes_by_model is None
+            else {str(m): dict(h) for m, h in schedule_hashes_by_model.items()}
+        )
 
 
 _GATE_TOKEN: Final = object()
@@ -193,12 +201,22 @@ def open_sealed_final_gate(
     opening_log: Path,
     reopen_reason: str | None = None,
     now: Callable[[], str] = sealed_final.utc_now,
+    final_plans: Mapping[str, Any] | None = None,
+    asset_root: Path | None = None,
+    expected_main7b_manifest_sha256: str | None = None,
 ) -> FinalGate:
     """The v4 sealed FINAL gate (sample-size record 2026-12-04 §6A.2-6A.3, §6D.2 a).
 
     Every check runs before the opening is logged; a refused opening writes no log line. Further
     checks go before the ``record_opening_line`` call, which stays last. The log is the one fixed
     path ``sealed_final.opening_log_path(campaign_dir, campaign_id)``; any other ``opening_log`` is refused.
+
+    F10 (reviewer ruling 2026-12-09 Q37), also before the opening is logged: ``expected_main7b_manifest_sha256`` (the caller's verified 7B manifest) must be the manifest bound here;
+    with ``final_plans`` and ``asset_root`` (design data: the FINAL config's run plans and the measurement
+    inventory), every FINAL run is bound to its own model's frozen schedule (7B runs to the 7B manifest, E5 to
+    the 3B manifest; E5 not bound, and reported by ``final_bundles``, when ``external3b_not_frozen``), and the
+    exported ledger must hold exactly the planned FINAL runs it will open, each COMPLETE one with its bundle
+    SHA-256 (``final_bundles.check_final_ledger_before_opening``). The gate carries the per-model maps.
     """
     campaign_dir = Path(campaign_dir)
     # 1. a v4 campaign and its COPY_VERIFIED receipt
@@ -236,6 +254,7 @@ def open_sealed_final_gate(
     # 6. 3B freeze committed to D, or declared not frozen
     m3_sha: str | None = None
     m3_receipt: str | None = None
+    m3_manifest: Any = None
     if external3b is None:
         if not external3b_not_frozen:
             raise ValueError("no 3B model freeze given and external3b_not_frozen not declared")
@@ -251,6 +270,22 @@ def open_sealed_final_gate(
         m3_receipt = external3b.expected_receipt_sha256
     # 7. the extracted sealed-final tree equals the inventory
     sealed_final.verify_extracted_sealed_tree(campaign_dir, inventory)
+    # 8. F10 (reviewer ruling 2026-12-09 Q37): checks that need no FINAL content, before the opening is logged
+    if expected_main7b_manifest_sha256 is not None and m7_sha != expected_main7b_manifest_sha256:
+        raise ValueError("the 7B frozen manifest bound here is not the one the caller verified")
+    hashes_by_model = {"main7b": _frozen_final_schedule(m7_manifest)}
+    if m3_manifest is not None:
+        hashes_by_model["external3b"] = _frozen_final_schedule(m3_manifest)
+    if (final_plans is None) != (asset_root is None):
+        raise ValueError("final_plans and asset_root go together (per-model FINAL schedule binding)")
+    if final_plans is not None:
+        from analysis.adapter.final_bundles import (
+            bind_final_schedules_by_model,
+            check_final_ledger_before_opening,
+        )
+
+        bind_final_schedules_by_model(hashes_by_model, final_plans, Path(asset_root), freeze)
+        check_final_ledger_before_opening(ledger, final_plans, bound_models=hashes_by_model)
     # (later checks go here, before the opening is logged)
     binding = SealedBinding(
         campaign_id=campaign_id,
@@ -263,15 +298,19 @@ def open_sealed_final_gate(
         external3b_receipt_sha256=m3_receipt,
         external3b_manifest_sha256=m3_sha,
     )
-    # 8. the single logged opening: always last
+    # 9. the single logged opening: always last
     opening = sealed_final.record_opening_line(log_path, asdict(binding), reason=reopen_reason, now=now)
-    policy = (m7_manifest.freeze_context.evaluation_policy or {}) if m7_manifest.freeze_context else {}
-    hashes = (policy.get("queue_policy") or {}).get("final_schedule_sha256_by_run") or {}
     return FinalGate(
-        m7_sha, main7b.expected_receipt_sha256, _GATE_TOKEN, hashes, sealed=binding,
+        m7_sha, main7b.expected_receipt_sha256, _GATE_TOKEN, hashes_by_model["main7b"], sealed=binding,
         opening_event=opening.event, opening_time_utc=opening.time_utc,
-        opening_line_sha256=opening.line_sha256,
+        opening_line_sha256=opening.line_sha256, schedule_hashes_by_model=hashes_by_model,
     )
+
+
+def _frozen_final_schedule(manifest: Any) -> dict[str, str]:
+    """A frozen manifest's ``QueuePolicy.final_schedule_sha256_by_run`` (run id -> schedule SHA-256)."""
+    policy = (manifest.freeze_context.evaluation_policy or {}) if manifest.freeze_context else {}
+    return dict((policy.get("queue_policy") or {}).get("final_schedule_sha256_by_run") or {})
 
 
 @dataclass(frozen=True, slots=True)

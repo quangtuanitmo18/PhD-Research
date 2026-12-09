@@ -118,8 +118,11 @@ def v4_tree(tmp_path):
     )
     plans = _plans()
     # Fixture shortcut: the t8 manifests carry no FINAL schedule hashes for these runs; the gate is
-    # given this campaign's design hashes, as a manifest frozen for this campaign would carry them.
+    # given this campaign's design hashes, as a manifest frozen for this campaign would carry them; per model
+    # since F10 (reviewer ruling 2026-12-09 Q37): each FINAL run binds to its own model's manifest.
     gate.schedule_hashes = _design(plans, assets, freeze)
+    gate.schedule_hashes_by_model = {"main7b": {E3: gate.schedule_hashes[E3]},
+                                     "external3b": {E5: gate.schedule_hashes[E5]}}
     return SimpleNamespace(campaign=campaign, assets=assets, freeze=freeze, gate=gate, plans=plans)
 
 

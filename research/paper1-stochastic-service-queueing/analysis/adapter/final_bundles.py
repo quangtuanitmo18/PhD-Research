@@ -17,8 +17,14 @@ v4 (Plan D Task 8; a campaign opened through the sealed gate, ``gate.sealed`` se
 ``Deadlines`` is the scenario freeze grid of the run's own ``model_id`` (O2; DR-2 R4.6 "the 3B
 DEADLINE-CAL deadline grid"), never the main7b grid for a 3B run, and E5 is ``CALIBRATED``. v3
 keeps the main7b grid for every run and ``ZERO_SHOT`` (old plan Q10). ``models`` restricts the
-conversion to those models' FINAL runs; the other runs are not read. Gate binding by model is
-Plan C's change to ``_bind_gate``.
+conversion to those models' FINAL runs; the other runs are not read.
+
+Gate binding by model (F10, reviewer ruling 2026-12-09 Q37): a sealed gate carries one frozen FINAL schedule
+per model (``FinalGate.schedule_hashes_by_model``: main7b from the 7B manifest, external3b from the 3B
+manifest when one is bound). Each FINAL run binds to its own model's map; E5 runs are not bound, and are
+reported as not opened, when the 3B freeze is declared not frozen. The sealed gate runs the same binding
+(``bind_final_schedules_by_model``) and the ledger check (``check_final_ledger_before_opening``) before it
+logs the opening; ``_bind_gate`` repeats the binding before any FINAL file is read.
 """
 
 from __future__ import annotations
@@ -26,7 +32,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Collection, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from analysis.adapter.common import (
     OPEN_LOOP_MODES,
@@ -66,10 +72,87 @@ def _record(sched: Mapping[str, Any], row: Any | None) -> dict[str, Any]:
     }
 
 
+MAIN_MODEL_ID: Final = "main7b"
+EXTERNAL_MODEL_ID: Final = "external3b"
+_BINDING_MISMATCH: Final = "frozen final_schedule_sha256_by_run does not match this campaign's design schedules"
+
+
+def bind_final_schedules_by_model(
+    hashes_by_model: Mapping[str, Mapping[str, str]], plans: Mapping[str, Any], asset_root: Path, freeze: Any,
+) -> tuple[dict[str, str], list[str]]:
+    """Per-model binding of the FINAL design schedules (F10, reviewer ruling 2026-12-09 Q37; design data only).
+
+    ``hashes_by_model``: model id -> that model's frozen ``final_schedule_sha256_by_run``. Every FINAL plan must
+    be a ``main7b`` or ``external3b`` run; main7b must be frozen. A run of a frozen model binds to its own
+    model's map (keys and values, restricted to that model's FINAL runs of ``plans``); an external3b run without
+    a 3B map is not bound (E5 not opened, sample-size record §6A.5). Returns the design hashes of the bound runs
+    and the run ids not bound."""
+    from analysis.adapter.schedule import final_schedule_hashes
+    from analysis.preregistered.campaign_rows import inventory_rows
+
+    final = {rid: p for rid, p in plans.items() if plan_field(p, "split") == "FINAL"}
+    model_of = {rid: str(plan_field(p, "model_id")) for rid, p in final.items()}
+    unknown = sorted(set(model_of.values()) - {MAIN_MODEL_ID, EXTERNAL_MODEL_ID})
+    if unknown:
+        raise ValueError(f"FINAL runs of models {unknown}: only {MAIN_MODEL_ID} and {EXTERNAL_MODEL_ID} have a "
+                         "frozen FINAL schedule")
+    if MAIN_MODEL_ID not in hashes_by_model:
+        raise ValueError(f"no {MAIN_MODEL_ID} frozen FINAL schedule to bind the 7B FINAL runs to")
+    bound = {rid: p for rid, p in final.items() if model_of[rid] in hashes_by_model}
+    not_bound = sorted(set(final) - set(bound))
+    by_run, _ = inventory_rows(asset_root, sorted(bound))
+    design = final_schedule_hashes(bound, by_run, freeze)
+    for model in sorted(hashes_by_model):
+        ids = {rid for rid in bound if model_of[rid] == model}
+        frozen = {k: v for k, v in hashes_by_model[model].items() if k in ids}
+        want = {k: v for k, v in design.items() if k in ids}
+        if frozen != want:
+            missing = sorted(set(want) - set(frozen))[:3]
+            differ = sorted(k for k in set(want) & set(frozen) if want[k] != frozen[k])[:3]
+            raise ValueError(
+                f"{_BINDING_MISMATCH} for {model} (its own manifest; missing {missing}, different {differ}): the "
+                "frozen bundle is not for this campaign"
+            )
+    return design, not_bound
+
+
+def check_final_ledger_before_opening(
+    ledger: Mapping[str, Any], plans: Mapping[str, Any], *, bound_models: Collection[str],
+) -> None:
+    """Ledger checks of the FINAL opening that need no FINAL file (F10, reviewer ruling 2026-12-09 Q37): the
+    ledger's FINAL runs that the gate would open are runs of the FINAL config; every planned FINAL run of a
+    bound model is in the ledger; every COMPLETE one carries its bundle SHA-256. After the opening the same
+    conditions refuse in ``load_rows`` / ``final_bundles`` / ``final_run_completeness_v4``."""
+    runs = ledger.get("runs")
+    if not isinstance(runs, Mapping):
+        raise ValueError("campaign ledger has no runs mapping")  # noqa: TRY004 (malformed file)
+    bound = {str(m) for m in bound_models}
+    opened = {
+        str(rid): e for rid, e in runs.items()
+        if isinstance(e, Mapping) and str(e.get("split")).upper() == "FINAL"
+        and not (EXTERNAL_MODEL_ID not in bound and e.get("stage") == "E5")  # E5 not opened (§6A.5)
+    }
+    foreign = sorted(rid for rid in opened if rid not in plans or plan_field(plans[rid], "split") != "FINAL")
+    if foreign:
+        raise ValueError(f"the campaign ledger holds FINAL runs that are not FINAL runs of the config: {foreign[:5]}")
+    planned = sorted(rid for rid, p in plans.items()
+                     if plan_field(p, "split") == "FINAL" and str(plan_field(p, "model_id")) in bound)
+    absent = [rid for rid in planned if rid not in opened]
+    if absent:
+        raise ValueError(f"the campaign ledger does not hold planned FINAL runs {absent[:5]}")
+    for rid in planned:
+        sha = opened[rid].get("bundle_sha256")
+        if opened[rid].get("status") == "COMPLETE" and not (isinstance(sha, str) and len(sha) == 64):
+            raise ValueError(f"{rid}: COMPLETE run without a ledger bundle_sha256")
+
+
 def _bind_gate(gate: Any, plans: Mapping[str, Any], asset_root: Path, freeze: Any) -> dict[str, str]:
     from analysis.adapter.schedule import final_schedule_hashes
     from analysis.preregistered.campaign_rows import inventory_rows
 
+    by_model = getattr(gate, "schedule_hashes_by_model", None)
+    if by_model is not None:  # sealed v4 gate: each FINAL run binds to its own model's manifest (F10)
+        return bind_final_schedules_by_model(by_model, plans, asset_root, freeze)[0]
     final_ids = [rid for rid, p in plans.items() if plan_field(p, "split") == "FINAL"]
     by_run, _ = inventory_rows(asset_root, final_ids)
     design = final_schedule_hashes(plans, by_run, freeze)
