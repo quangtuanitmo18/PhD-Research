@@ -368,3 +368,17 @@ def test_cli_passes_the_replacement_and_top_up_campaigns(tmp_path, capsys):
     assert w.main(["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(out2),
                    "--replacement-campaign-dir", str(rep)]) == 2
     assert "go together" in capsys.readouterr().err
+
+
+def test_addendum_4_4_a_rho020_top_up_is_read_like_a_dev_rho020_run_not_refused(tmp_path):
+    """Signed G2 addendum §4.4: a COMPLETE top-up run that stands in for no lost run is read by G2 as an extra run.
+    A RHO020 top-up (valid for the C_ADM gate, note of 2026-12-08 line 2) is read exactly as the DEV RHO020 runs
+    are: present in ``runs``, outside the WP5 §3 G2 cells, so it never changes the G2 outcome."""
+    campaign, assets, _rep, top, _lost = _world(tmp_path, topup_cells=("RHO020",))
+    base = _inputs(campaign, assets)["g2"]
+    g2 = _inputs(campaign, assets, top=top)["g2"]
+    run = g2["runs"][topup_id("RHO020")]
+    assert run["campaign"] == "TOPUP" and run["stands_in_for"] is None and run["cell_id"] == "RHO020"
+    assert g2["extra_runs"] == [topup_id("RHO020")]
+    assert g2["outcome"] == base["outcome"] and g2["missing_cells_or_seeds"] == base["missing_cells_or_seeds"]
+    assert _g2_runs(g2) == 15

@@ -642,9 +642,11 @@ def _g2_addendum_runs(
                 continue
             cell = str(meta.get("cell_id"))
             seed = seed_of.get(top_id)
-            if seed != V4_TOPUP_SEED or cell not in G2_EXPECTED_CELLS:
-                raise ValueError(f"G2: the top-up run {top_id} is not a seed {V4_TOPUP_SEED} TRAIN run of "
-                                 f"{list(G2_EXPECTED_CELLS)} (G2 addendum §4)")
+            # A top-up of an OPEN-DEV cell outside the WP5 §3 G2 cells (RHO020, collected for C_ADM) is read like the
+            # DEV runs of that cell: an extra run that G2 (a)-(c) never count (signed G2 addendum §4.4).
+            if seed != V4_TOPUP_SEED:
+                raise ValueError(f"G2: the top-up run {top_id} is not a seed {V4_TOPUP_SEED} TRAIN run "
+                                 f"(G2 addendum §4)")
             target = next(((c, s, rid) for c, s, rid in lost_train
                            if c == cell and (c, s) not in present), None)
             take(top_id, top_raws[top_id], cell, {"split": "TRAIN", "seed": seed, "campaign": TOPUP_ROLE,
