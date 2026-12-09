@@ -58,7 +58,7 @@ into the evidence; it keeps rc and the ``refused`` lines only.
 
 Usage (inside the container, from the code root; see the sheet):
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns run <scratch> <out> [--only STEP,...]
-        [--lose-open-dev-selection-run] [--topup STAGE/CELL ...]
+        [--lose-open-dev-selection-run] [--topup STAGE/CELL ...] [--all-planned-runs]
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns mac-fit-dev <dev campaign copy> <asset root> <out>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns preflight-seam <root> <release> <campaign>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns collect-tiny <root> <manifest> <release> <campaign>
@@ -95,6 +95,8 @@ TINY_TARGET = 20
 # Generous cost approvals so the candidate ETA (fake engine at about 3 rps) never decides the outcome.
 COST_MAX_SECONDS = 400_000.0
 COST_MAX_USD = 260.0
+# --all-planned-runs (batch plan (iii) R2): one collect names every planned run, so its timeout grows with the count
+COLLECT_TIMEOUT_PER_RUN_S = 900.0
 
 
 # ---- the two in-process seams (run as their own processes by the driver) -----------------------
@@ -187,11 +189,14 @@ def topup_selection_body(cells: Sequence[tuple[str, str]]) -> dict[str, Any]:
 
 
 def fit_dev_argv(python: str, campaign_dir: Path, asset_root: Path, out: Path, *,
-                 replacement_campaign_dir: Path | None = None, rehearsal: bool = True) -> list[str]:
+                 replacement_campaign_dir: Path | None = None, rehearsal: bool = True,
+                 topup_campaign_dir: Path | None = None) -> list[str]:
     """``python -m analysis.main.pipeline_v4 fit-dev`` for main7b on an exported DEV copy; with a replacement
     campaign, its directory and its config (the campaign's own ``manifest/<id>.toml`` copy) are passed, so the
     COMPLETE replacement runs take the lost runs' places (batch plan I3, analysis side; signed note of 2026-12-08
-    line 1) and FEWER_SELECTION_RUNS is read from the same chain (F13)."""
+    line 1) and FEWER_SELECTION_RUNS is read from the same chain (F13). With a top-up campaign, its directory and its
+    config copy are passed too (reviewer ruling 2026-12-09 Q41: the COMPLETE top-up TRAIN runs join the TRAIN rows;
+    q41-report point 4, batch plan (iii) R2)."""
     argv = [python, "-m", "analysis.main.pipeline_v4", "fit-dev", "--model-id", "main7b", "--out", str(out),
             "--campaign-dir", str(campaign_dir), "--asset-root", str(asset_root),
             "--config", str(Path(campaign_dir) / "manifest" / f"{DEV}.toml")]
@@ -200,6 +205,9 @@ def fit_dev_argv(python: str, campaign_dir: Path, asset_root: Path, out: Path, *
     if replacement_campaign_dir is not None:
         d = Path(replacement_campaign_dir)
         argv += ["--replacement-campaign-dir", str(d), "--replacement-config", str(d / "manifest" / f"{REPLACEMENT}.toml")]
+    if topup_campaign_dir is not None:
+        t = Path(topup_campaign_dir)
+        argv += ["--topup-campaign-dir", str(t), "--topup-config", str(t / "manifest" / f"{TOPUP}.toml")]
     return argv
 
 
@@ -211,15 +219,32 @@ def replacement_dir_beside(campaign_dir: Path) -> Path | None:
     return d if (d / cmds.REPLACEMENT_SELECTION_NAME).is_file() else None
 
 
+def topup_dir_beside(campaign_dir: Path) -> Path | None:
+    """The top-up campaign directory next to the DEV copy, when it holds a top-up selection."""
+    from paper1 import nvidia_commands as cmds
+
+    d = Path(campaign_dir).parent / TOPUP
+    return d if (d / cmds.TOPUP_SELECTION_NAME).is_file() else None
+
+
 def mac_fit_dev_main(argv: list[str]) -> int:
     """Mac part: the 7B ``fit-dev`` on the exported DEV copy (output under ``~/paper1-results/rehearsal/``)."""
     campaign_dir, asset_root, out = (Path(a) for a in argv)
     cmd = fit_dev_argv(sys.executable, campaign_dir, asset_root, out,
-                       replacement_campaign_dir=replacement_dir_beside(campaign_dir))
+                       replacement_campaign_dir=replacement_dir_beside(campaign_dir),
+                       topup_campaign_dir=topup_dir_beside(campaign_dir))
     print("$ " + " ".join(cmd), flush=True)
     import subprocess
 
     return subprocess.run(cmd, cwd=Path(__file__).resolve().parents[2], check=False).returncode
+
+
+def split_size_options(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
+    """``--all-planned-runs`` (batch plan (iii) R2): every planned run of DEV, DEV-3B and FINAL at the tiny size,
+    so that the Mac side reaches fit-dev (nine OPEN-DEV SELECTION runs), G2 and S6 closing-check (every planned
+    FINAL run terminal). Returns the option and the remaining ``run`` options."""
+    rest = [a for a in argv if a != "--all-planned-runs"]
+    return {"all_planned_runs": len(rest) != len(argv)}, rest
 
 
 def parse_run_options(argv: Sequence[str]) -> dict[str, Any]:
@@ -256,12 +281,25 @@ class Rehearsal:
         self.outcomes = out / "outcomes.jsonl"
         self.stopped: set[str] = set()
         self.set_options()
+        self.set_sizes()
 
     def set_options(self, *, lose_open_dev_selection_run: bool = False,
                     topup_cells: Sequence[tuple[str, str]] = ()) -> None:
         """Contingent stages (module docstring); the defaults keep the 2026-12-07 order."""
         self.lose_run = bool(lose_open_dev_selection_run)
         self.topup_cells = tuple((str(a), str(b)) for a, b in topup_cells)
+
+    def set_sizes(self, *, all_planned_runs: bool = False) -> None:
+        """``--all-planned-runs`` (``split_size_options``); the default keeps the 2026-12-07 tiny picks."""
+        self.all_planned_runs = bool(all_planned_runs)
+
+    def run_ids_for(self, cid: str, picks: list[tuple[str, str | None]]) -> list[str]:
+        """The tiny picks, or every planned run of ``cid`` (config run-table order) with ``--all-planned-runs``."""
+        if not getattr(self, "all_planned_runs", False):
+            return self.tiny_run_ids(cid, picks)
+        from paper1.nvidia_contract import expand_runs, load_campaign
+
+        return [str(r.run_id) for r in expand_runs(load_campaign(self.chain.PROJECT / "configs" / f"{cid}.toml"))]
 
     # -- bookkeeping
     def camp(self, cid: str) -> Path:
@@ -438,7 +476,8 @@ class Rehearsal:
         argv = [self.py, "-m", "tests.t3_fake_vllm.rehearsal_three_campaigns", "collect-tiny", str(self.root),
                 str(camp / "manifest" / "main-authorization.json"), str(c.RELEASE), cid, ",".join(run_ids),
                 str(TINY_BUDGET), str(TINY_TARGET), str(spool), *([model_id] if model_id else [])]
-        return self.run(step or f"{cid}.collect", cid, argv, extra_env=env, timeout=7200, sealed=sealed)
+        timeout = max(7200.0, COLLECT_TIMEOUT_PER_RUN_S * len(run_ids))
+        return self.run(step or f"{cid}.collect", cid, argv, extra_env=env, timeout=timeout, sealed=sealed)
 
     def stop_verify(self, cid: str, *, verify: bool = True) -> None:
         self.run(f"{cid}.stop-owned", cid, [self.ctl, "stop-owned", "--campaign", cid, "--root", str(self.root)],
@@ -526,7 +565,7 @@ class Rehearsal:
     def dev(self) -> bool:
         if not (self.campaign_front(DEV) and self.estimate(DEV) and self.freeze(DEV)):
             return False
-        runs = self.tiny_run_ids(DEV, [("OPEN-DEV", None), ("CL-MIX1", "K04")])
+        runs = self.run_ids_for(DEV, [("OPEN-DEV", None), ("CL-MIX1", "K04")])
         if not self.lose_run:
             ok = self.collect(DEV, runs)
             self.stop_verify(DEV)
@@ -669,7 +708,7 @@ class Rehearsal:
         if not (self.copy_calibration(DEV, DEV_3B, ("main7b",)) and self.source_preflights(DEV_3B, (DEV,))
                 and self.freeze(DEV_3B)):
             return False
-        runs = self.tiny_run_ids(DEV_3B, [("OPEN-DEV-3B", None), ("CL-MIX1-3B", "K04")])
+        runs = self.run_ids_for(DEV_3B, [("OPEN-DEV-3B", None), ("CL-MIX1-3B", "K04")])
         ok = self.collect(DEV_3B, runs)
         self.stop_verify(DEV_3B)
         return ok
@@ -681,7 +720,7 @@ class Rehearsal:
                 and self.source_preflights(FINAL, (DEV, DEV_3B)) and self.name_dev_freezes()
                 and self.copy_sizes_record() and self.freeze(FINAL)):
             return False
-        runs = self.tiny_run_ids(FINAL, [("E3", None), ("E6", None), ("E5", None)])
+        runs = self.run_ids_for(FINAL, [("E3", None), ("E6", None), ("E5", None)])
         # Record 1 §9.5 (ruling 2026-12-08 Q19): 7B restart -> qualify -> E3, E6; 3B restart -> qualify -> E5.
         # Every tiny run is named in both collects (the ledger registers them all); --model runs one block.
         ok = True
@@ -835,7 +874,9 @@ def main(argv: list[str]) -> int:
             return 0
         only = rest[3].split(",") if len(rest) > 3 and rest[2] == "--only" else None
         if only is None:
-            r.set_options(**parse_run_options(rest[2:]))
+            sizes, opts = split_size_options(rest[2:])
+            r.set_sizes(**sizes)
+            r.set_options(**parse_run_options(opts))
             r.all()
         else:
             for name in only:  # e.g. "front:nvidia-campaign-v4-dev" (Mac part)
