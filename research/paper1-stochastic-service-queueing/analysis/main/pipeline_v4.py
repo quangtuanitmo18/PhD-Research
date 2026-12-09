@@ -1496,6 +1496,18 @@ def _check_no_kernel_fit(fit: DevFit) -> None:
                          "preservation status other than NOT_QUALIFIED; it is not a fit_dev_v4 step-3 fit")
 
 
+def mu_hat_used_of_fit(fit: Any) -> list[float | None]:
+    """The ``mu_hat_used`` values the freeze writes into the v4 block (one per c = 1..K, null where not used)."""
+    estimate = fit.mu_hat.get("estimate") if isinstance(fit.mu_hat, Mapping) else None
+    levels = estimate.get("levels") if isinstance(estimate, Mapping) else None
+    return [None] * MU_HAT_K if not levels else [None if lv.get("used") is None else float(lv["used"]) for lv in levels]
+
+
+def _mu_hat_status_of_fit(fit: Any) -> Any:
+    estimate = fit.mu_hat.get("estimate") if isinstance(fit.mu_hat, Mapping) else None
+    return estimate.get("status") if isinstance(estimate, Mapping) else fit.mu_hat.get("status")
+
+
 def _freeze_fit(
     fit: DevFit, *, contract: Mapping[str, Any], wp5_status: Mapping[str, Any],
     final_schedule_hashes: Mapping[str, str], final_plans: Mapping[str, Any], h1b: Mapping[str, Any] | None,
@@ -1512,12 +1524,9 @@ def _freeze_fit(
         raise ValueError(f"freeze: the DEV fit has no S0 identity ({fit.s0_status})")
     if h1b is not None and (not isinstance(h1b, Mapping) or not h1b):
         raise ValueError("h1b must be the pre-FINAL gate's H1b mapping or None")
-    estimate = fit.mu_hat.get("estimate") if isinstance(fit.mu_hat, Mapping) else None
-    levels = estimate.get("levels") if isinstance(estimate, Mapping) else None
-    mu_used = [None] * MU_HAT_K if not levels else [None if lv.get("used") is None else float(lv["used"]) for lv in levels]
     block = _jsonable({
-        "mu_hat_used": mu_used,
-        "mu_hat_status": estimate.get("status") if isinstance(estimate, Mapping) else fit.mu_hat.get("status"),
+        "mu_hat_used": mu_hat_used_of_fit(fit),
+        "mu_hat_status": _mu_hat_status_of_fit(fit),
         "lambda_cap_rps": fit.lambda_cap_rps,
         "d0_s": fit.d0_s,
         "d0_definition": sm.PRIMARY_DEADLINE_DEFINITION,
@@ -3802,6 +3811,12 @@ def mu_hat_check_v4(block: Mapping[str, Any]) -> dict[str, Any]:
             "mu_hat_status": block.get("mu_hat_status"), "rule": MU_HAT_CHECK_RULE}
 
 
+def mu_hat_check_of_fit(fit: Any) -> dict[str, Any]:
+    """Q33 (f) at ``fit-dev`` (batch plan (iii)): the same check as ``mu_hat_check_v4`` on the values the freeze will
+    freeze, known before FINAL collect (the freeze needs the sealed-FINAL inventory digest, so it comes after)."""
+    return mu_hat_check_v4({"mu_hat_used": mu_hat_used_of_fit(fit), "mu_hat_status": _mu_hat_status_of_fit(fit)})
+
+
 def _read_json_file(path: Path, what: str) -> tuple[Any, str]:
     import hashlib
 
@@ -3897,10 +3912,13 @@ def _cmd_fit_dev(args: Any) -> dict[str, Any]:
         fit = fit_3b_v4(args.campaign_dir, args.asset_root, args.config, parent=parent)
         parent_sha = parent.manifest_sha256
     info = write_dev_fit(fit, args.out)
+    check = mu_hat_check_of_fit(fit)
+    _warn_mu_hat(check, fit.model_id)
     run = {"argv": args.argv, "rehearsal": bool(args.rehearsal), "model_id": fit.model_id,
-           "dev_fit_path": info["path"], "dev_fit_sha256": info["sha256"], "parent_manifest_sha256": parent_sha}
+           "dev_fit_path": info["path"], "dev_fit_sha256": info["sha256"], "parent_manifest_sha256": parent_sha,
+           "mu_hat_check": check}
     _write_new(Path(args.out) / CLI_RUN_FILE, run)
-    return {"out": str(args.out), "dev_fit_sha256": info["sha256"]}
+    return {"out": str(args.out), "dev_fit_sha256": info["sha256"], "mu_hat_check": check["status"]}
 
 
 def _cmd_freeze(args: Any) -> dict[str, Any]:
@@ -4287,7 +4305,9 @@ __all__ = [
     "m8_final_v4",
     "main",
     "measured_run",
+    "mu_hat_check_of_fit",
     "mu_hat_check_v4",
+    "mu_hat_used_of_fit",
     "oracle_scenario",
     "predict_run",
     "q_adm_residual_diagnostic",

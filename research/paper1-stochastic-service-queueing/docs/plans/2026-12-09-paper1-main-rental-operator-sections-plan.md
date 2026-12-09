@@ -147,17 +147,21 @@ Rules between the steps (no researcher needs to be present, Q19):
 - `estimate` stays refused for FINAL. The FINAL collect output is sealed; no command here reads it.
 - Cost (Q28 (a), cost model, not measured): FINAL qualify 3.92 h / 8.58 USD (A/B/C once +2.72 h / +5.95 USD over record 1 §8's 1.20 h for the repeats).
 
-### C.1 Stop-and-ask: `MU_HAT_USED_HAS_NULL` (Q33 f)
+### C.1 Stop-and-ask: `MU_HAT_USED_HAS_NULL` (Q33 f), at the 7B `fit-dev`, before the FINAL block
 
-The pre-FINAL gate does not stop on it (inferred from code: no `analysis/preregistered` gate module reads `mu_hat_used`), and the pod commands cannot see it: it appears only on the Mac, at the analysis freeze, which needs the sealed-FINAL inventory digest and so runs after FINAL collection and export (decision (e): FINAL is collected without the model freeze). The model freeze writes it to its summary (`"mu_hat_check": "MU_HAT_USED_HAS_NULL"`) and prints `WARNING: MU_HAT_USED_HAS_NULL: <model> mu_hat_used is null at c = [...]` on stderr (7B `freeze`, 3B `freeze-3b`).
+The pre-FINAL gate does not stop on it (inferred from code: no `analysis/preregistered` gate module reads `mu_hat_used`), and the pod commands cannot see it. μ̂ is known on the Mac as soon as the 7B DEV fit exists, after DEV export and before any FINAL command (batch plan (iii), reviewer Q33 (f) intent "before the FINAL block"): `fit-dev` computes the values the freeze will freeze, records the check in its run record (`pipeline-v4-run.json` → `mu_hat_check`), prints `"mu_hat_check": "MU_HAT_USED_HAS_NULL"` in its summary and `WARNING: MU_HAT_USED_HAS_NULL: <model> mu_hat_used is null at c = [...]` on stderr. The model freeze (7B `freeze`, 3B `freeze-3b`) repeats the same check later; it needs the sealed-FINAL inventory digest and so runs only after FINAL collection and export (decision (e)).
 
-**If it appears: stop before `evaluate` (the opening of FINAL) and ask the researcher.** With a null, L1 / L1-const are `NOT_EVALUATED_NO_MU_HAT` and H1 / H4 `NOT_EVALUATED`; the decision to open FINAL anyway is the researcher's (the freeze is not refused).
+**If it appears at the 7B `fit-dev` (section A.6 command): stop before the FINAL block (before FINAL `init-campaign` on the pod) and ask the researcher.** With a null, L1 / L1-const are `NOT_EVALUATED_NO_MU_HAT` and H1 / H4 `NOT_EVALUATED`; the decision to collect FINAL anyway is the researcher's (nothing is refused). The 3B `fit-dev` prints the same check for 3B, but it needs the 7B model freeze as its parent and so runs only after FINAL; there the 3B check is reported, as at the freeze.
+
+```bash
+python -m analysis.main.pipeline_v4 fit-dev --model-id main7b --out "${MR_RESULTS}/fit-dev-main7b" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --config "${MR_COPIES}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml"
+```
+
+Read the printed `mu_hat_check` (and stderr) before anything else; `COMPLETE` → go on to the FINAL block; `MU_HAT_USED_HAS_NULL` → stop and ask. After FINAL, the freeze prints the same check (it must agree with the fit-dev one; a disagreement is a stop and report):
 
 ```bash
 python -m analysis.main.pipeline_v4 freeze --out "${MR_RESULTS}/freeze-main7b" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --config "${MR_COPIES}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml" --dev-fit "${MR_RESULTS}/fit-dev-main7b/dev-fit.json" --dev-fit-sha256 "${MR_DEV_FIT_SHA256}" --wp5-contract "${MR_WP5_CONTRACT}" --final-config "${MR_COPIES}/nvidia-campaign-v4-final/manifest/nvidia-campaign-v4-final.toml" --final-schedule-hashes "${MR_FINAL_SCHEDULE_HASHES}" --sealed-final-inventory-sha256 "${MR_SEALED_FINAL_INVENTORY_SHA256}" --pre-final-gate "${MR_PRE_FINAL_GATE}"
 ```
-
-Read the printed `mu_hat_check` (and stderr) before anything else; `COMPLETE` → go on to `evaluate`; `MU_HAT_USED_HAS_NULL` → stop and ask.
 
 ## D. Rehearsal
 
