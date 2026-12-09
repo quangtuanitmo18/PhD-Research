@@ -346,18 +346,111 @@ def g3_support(
             "note": G3_SUPPORT_NOTE}
 
 
+# Signed G2 addendum of 2026-12-09 to the FEWER_SELECTION_RUNS record (Category B; reviewer ruling 2026-12-09 Q39):
+# with the replacement and top-up campaigns G2 reads a COMPLETE replacement run (§1) or a COMPLETE seed-113 top-up run
+# (§4.2) in the place of the lost OPEN-DEV run of its cell; a run still lost is flagged FEWER_SELECTION_RUNS with its
+# split and reason and G2 runs on the runs present while every load keeps a run (§2); the lost run's partial trace is
+# reported apart, never gated (§3); a top-up run that replaces nothing is an extra run (§4.4). Thresholds and K
+# unchanged. Without those campaigns the output is today's.
+G2_ADDENDUM: Final = "docs/decisions/2026-12-09-paper1-fewer-selection-runs-g2-addendum.md (signed 2026-12-09)"
+G2_LOST_TRAIN_NO_TOPUP: Final = "NO_COMPLETE_TOPUP_RUN"
+G2_LOST_STATUSES: Final = ("PARTIAL", "FAILED")  # a lost TRAIN run: ended without being COMPLETE
+G2_LOST_TRACE_NOTE: Final = (
+    "descriptive only, never a gate (G2 addendum §3): the admission trace a lost OPEN-DEV run recorded before it "
+    "stopped; it never enters G2 (a)-(c) and never changes the outcome"
+)
+REPLACEMENT_ROLE: Final = "REPLACEMENT"
+TOPUP_ROLE: Final = "TOPUP"
+
+
+def _g2_entry(raw: Any) -> tuple[dict[str, int] | None, str | None]:
+    """(G2 per-run summary, None) or (None, the reason the run cannot be evaluated)."""
+    if raw.trace_events is None:
+        return None, raw.trace_problem or "no admission trace"
+    if raw.preempted_rows is None:
+        return None, "a request row has no preemption_count"
+    try:
+        summary = k_semantics(raw.trace_events, initial_running_ids=raw.initial_running_ids)
+    except ValueError as exc:
+        return None, f"admission trace: {exc}"
+    return {**summary, "attempts": raw.request_rows, "preempted_attempts": raw.preempted_rows}, None
+
+
+def _g2_dev_slots() -> dict[str, tuple[str, int, str]]:
+    """DEV run id -> (cell, seed, split) of every expected G2 run (WP5 §3 G2), from the signed cell table."""
+    from paper1.nvidia_contract import V4_REPLACEMENT_STAGE, v4_cell_table
+    from paper1.nvidia_replacement import V4_DEV_CAMPAIGN_ID
+
+    table = v4_cell_table()
+    out: dict[str, tuple[str, int, str]] = {}
+    for cell_id in G2_EXPECTED_CELLS:
+        for ss in table[(V4_REPLACEMENT_STAGE, cell_id)].seed_splits:
+            split = str(getattr(ss.split, "value", ss.split))
+            if split in ("TRAIN", "SELECTION"):
+                rid = f"{V4_DEV_CAMPAIGN_ID}-{MAIN_MODEL}-{V4_REPLACEMENT_STAGE}-{cell_id}-NATURAL_EOS-seed{ss.seed}"
+                out[rid] = (cell_id, int(ss.seed), split)
+    if sorted({s for _c, s, _p in out.values()}) != sorted(G2_EXPECTED_SEEDS):
+        raise RuntimeError("G2: the DEV cell table's OPEN-DEV seeds differ from G2_EXPECTED_SEEDS")
+    return out
+
+
+def _lost_run_trace(campaign_dir: Path, run_id: str, entry: Mapping[str, Any]) -> dict[str, Any]:
+    """G2 addendum §3: decisions, blocked decisions, max_running and preempted attempts of the lost run's partial
+    trace, or the reason it cannot be read. Never a gate."""
+    from analysis.preregistered.raw_bundle_fields_v4 import read_run
+
+    sha = entry.get("bundle_sha256")
+    if not (isinstance(sha, str) and len(sha) == 64):
+        return {"read": False, "reason": "the DEV ledger records no bundle_sha256 for the lost run"}
+    try:
+        raw = read_run(campaign_dir, run_id, expected_bundle_sha256=sha)
+    except (OSError, ValueError) as exc:
+        return {"read": False, "reason": f"bundle: {exc}"}
+    if raw.trace_events is None:
+        return {"read": False, "reason": raw.trace_problem or "no admission trace"}
+    try:
+        summary = k_semantics(raw.trace_events, initial_running_ids=raw.initial_running_ids)
+    except ValueError as exc:
+        return {"read": False, "reason": f"admission trace: {exc}"}
+    return {"read": True, **summary, "attempts": raw.request_rows, "preempted_attempts": raw.preempted_rows,
+            "preempted_attempts_note": None if raw.preempted_rows is not None
+            else "a request row has no preemption_count"}
+
+
+def _extra_campaign_runs(
+    campaign_dir: Path, asset_root: Path, *, split: str,
+) -> tuple[Any, dict[str, Any]]:
+    from analysis.preregistered.campaign_rows import load_rows
+    from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
+
+    loaded = load_rows(campaign_dir, asset_root, splits=[split])
+    return loaded, read_raw_fields(campaign_dir, loaded)
+
+
 def dev_wp5_inputs(
-    campaign_dir: Path, asset_root: Path, *, winning_family: str | None = None
+    campaign_dir: Path, asset_root: Path, *, winning_family: str | None = None,
+    replacement_campaign_dir: Path | None = None, replacement_campaign_config: Path | None = None,
+    topup_campaign_dir: Path | None = None,
 ) -> dict[str, Any]:
     """G2 from the main model's OPEN-DEV traces (TRAIN and SELECTION) and G3 support from TRAIN rows.
 
     With ``winning_family`` G3 support is counted on that kernel's fit rows (WP5 F3) for main7b, and
     a 3B count (``g3_support_external3b``) is added; without it the output is unchanged.
+
+    With ``replacement_campaign_dir`` (and its config, as ``pipeline_v4.fit_dev_v4`` takes them) and/or
+    ``topup_campaign_dir``, G2 follows the signed G2 addendum of 2026-12-09 (``G2_ADDENDUM``): the COMPLETE
+    replacement runs (``pipeline_v4.replacement_rows_v4``, the checks of the DEV fit) and the COMPLETE seed-113
+    OPEN-DEV TRAIN top-up runs of main7b enter G2; still-lost runs carry ``fewer_selection_runs``; the lost runs'
+    partial traces are in ``lost_run_traces_descriptive``. G3 support still reads the DEV campaign only (Q41).
+    Without them the output is unchanged.
     """
     from analysis.preregistered.campaign_rows import load_rows
     from analysis.preregistered.coverage_gates_v4 import coverage_rows
     from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
 
+    if (replacement_campaign_dir is None) != (replacement_campaign_config is None):
+        raise ValueError("dev_wp5_inputs: replacement_campaign_dir and replacement_campaign_config go together")
+    addendum = replacement_campaign_dir is not None or topup_campaign_dir is not None
     campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
     loaded = load_rows(campaign_dir, asset_root, splits=["TRAIN", "SELECTION"])
     raws = read_raw_fields(campaign_dir, loaded)
@@ -370,35 +463,43 @@ def dev_wp5_inputs(
     blocked_time: dict[str, dict[str, Any]] = {}
     blocked_time_cells: dict[str, list[dict[str, Any]]] = {}
     blocked_time_rejected: list[dict[str, str]] = []
+
+    def take(run_id: str, raw: Any, cell: str, extra: Mapping[str, Any]) -> None:
+        entry, problem = _g2_entry(raw)
+        if entry is None:
+            rejected.append({"run_id": run_id, "reason": str(problem)})
+            return
+        cells.setdefault(cell, []).append(entry)
+        runs[run_id] = {"cell_id": cell, **extra, **entry}
+        occupancy = blocked_state_time(raw.trace_events)  # never rejects (reviewer ruling 2026-12-05)
+        blocked_time_cells.setdefault(cell, []).append(occupancy)
+        blocked_time[run_id] = {"cell_id": cell, **{k: v for k, v in occupancy.items() if k != "episode_durations_ns"}}
+
     for run_id in loaded.used_runs:
         meta = loaded.run_meta[run_id]
         if meta.get("stage") != OPEN_DEV_STAGE or meta.get("model_id") != MAIN_MODEL:
             continue
-        raw = raws[run_id]
-        if raw.trace_events is None:
-            rejected.append({"run_id": run_id, "reason": raw.trace_problem or "no admission trace"})
-            continue
-        if raw.preempted_rows is None:
-            rejected.append({"run_id": run_id, "reason": "a request row has no preemption_count"})
-            continue
-        try:
-            summary = k_semantics(raw.trace_events, initial_running_ids=raw.initial_running_ids)
-        except ValueError as exc:
-            rejected.append({"run_id": run_id, "reason": f"admission trace: {exc}"})
-            continue
-        entry = {**summary, "attempts": raw.request_rows, "preempted_attempts": raw.preempted_rows}
-        cell = str(meta.get("cell_id"))
-        cells.setdefault(cell, []).append(entry)
-        runs[run_id] = {"cell_id": cell, "split": split_of.get(run_id), "seed": seed_of.get(run_id), **entry}
-        occupancy = blocked_state_time(raw.trace_events)  # never rejects (reviewer ruling 2026-12-05)
-        blocked_time_cells.setdefault(cell, []).append(occupancy)
-        blocked_time[run_id] = {"cell_id": cell, **{k: v for k, v in occupancy.items() if k != "episode_durations_ns"}}
-    g2 = g2_k_semantics(cells)
+        take(run_id, raws[run_id], str(meta.get("cell_id")),
+             {"split": split_of.get(run_id), "seed": seed_of.get(run_id)})
     present = {(r["cell_id"], r["seed"]) for r in runs.values()}
+    extra_keys: dict[str, Any] = {}
+    reason_override: str | None = None
+    if addendum:
+        present, extra_keys, reason_override = _g2_addendum_runs(
+            campaign_dir, asset_root, present, take,
+            replacement_campaign_dir=None if replacement_campaign_dir is None else Path(replacement_campaign_dir),
+            replacement_campaign_config=(None if replacement_campaign_config is None
+                                         else Path(replacement_campaign_config)),
+            topup_campaign_dir=None if topup_campaign_dir is None else Path(topup_campaign_dir),
+            runs=runs)
+    g2 = g2_k_semantics(cells)
     missing = [f"{c}|{s}" for c in G2_EXPECTED_CELLS for s in G2_EXPECTED_SEEDS if (c, s) not in present]
+    accepted = set(extra_keys.pop("_accepted_missing", ()))
     if rejected:
         g2 = {**g2, "outcome": NOT_EVALUATED, "reason": "an OPEN-DEV run could not be evaluated"}
-    elif missing:
+    elif reason_override is not None:
+        g2 = {**g2, "outcome": NOT_EVALUATED, "reason": reason_override}
+    elif [m for m in missing if m not in accepted]:
         g2 = {**g2, "outcome": NOT_EVALUATED, "reason": "an expected OPEN-DEV cell/seed is not evaluated (WP5 §3 G2)"}
     g2["runs"] = runs
     g2["rejected_runs"] = rejected
@@ -412,6 +513,7 @@ def dev_wp5_inputs(
         "all_cells": pool_blocked_state_time([s for v in blocked_time_cells.values() for s in v]),
         "rejected_runs": blocked_time_rejected,  # always empty: the statistic never rejects a run
     }
+    g2.update(extra_keys)
     k_cap = g2["K"] if isinstance(g2.get("K"), int) and not isinstance(g2.get("K"), bool) else K_CONFIGURED
     if winning_family is None:
         support = g3_support(coverage_rows(loaded, model_id=MAIN_MODEL), k=k_cap)
@@ -429,6 +531,135 @@ def dev_wp5_inputs(
             coverage_rows(loaded, model_id="external3b", with_stage=True), k=K_CONFIGURED,
             winning_family=winning_family, model_id="external3b")
     return out
+
+
+def _g2_addendum_runs(
+    campaign_dir: Path, asset_root: Path, present: set[tuple[str, Any]], take: Any, *,
+    replacement_campaign_dir: Path | None, replacement_campaign_config: Path | None,
+    topup_campaign_dir: Path | None, runs: Mapping[str, Mapping[str, Any]],
+) -> tuple[set[tuple[str, Any]], dict[str, Any], str | None]:
+    """The G2 addendum's runs (§1, §4), the still-lost runs (§2) and the lost runs' traces (§3).
+
+    Returns (present (cell, seed) slots, keys added to the G2 report, a NOT_EVALUATED reason or None). The key
+    ``_accepted_missing`` (popped by the caller) lists the slots G2 may miss under §2."""
+    from analysis.main.pipeline_v4 import (
+        FEWER_SELECTION_RUNS,
+        FEWER_SELECTION_RUNS_RECORD,
+        fewer_selection_runs_v4,
+        replacement_rows_v4,
+    )
+    from paper1.nvidia_contract import V4_TOPUP_SEED
+
+    slots = _g2_dev_slots()
+    ledger = json.loads((campaign_dir / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
+    dev_runs = ledger.get("runs") if isinstance(ledger, dict) else None
+    if not isinstance(dev_runs, dict):
+        raise ValueError("G2: the DEV ledger has no runs")  # noqa: TRY004 (malformed file)
+    lost = {rid: slot for rid, slot in slots.items()
+            if not (isinstance(dev_runs.get(rid), Mapping) and dev_runs[rid].get("status") == "COMPLETE")}
+    present = set(present)
+    keys: dict[str, Any] = {"g2_addendum": G2_ADDENDUM}
+    stand_ins: list[dict[str, Any]] = []
+    extra_runs: list[str] = []
+    fewer: dict[str, Any] | None = None
+    sources: dict[str, Any] = {}
+    # §1: a COMPLETE replacement run stands in its lost run's slot (the replacement checks of the DEV fit)
+    if replacement_campaign_dir is not None and replacement_campaign_config is not None:
+        _rows, _adm, replacement_of, block = replacement_rows_v4(
+            campaign_dir, replacement_campaign_dir, replacement_campaign_config, asset_root)
+        sources["replacement"] = block
+        if (replacement_campaign_dir / "manifest" / "campaign-ledger.json").is_file():
+            rep_loaded, rep_raws = _extra_campaign_runs(replacement_campaign_dir, asset_root, split="SELECTION")
+            keys["replacement_excluded_runs"] = list(rep_loaded.excluded)
+        else:
+            rep_loaded, rep_raws = None, {}
+            keys["replacement_excluded_runs"] = []
+        for rep_id, lost_id in sorted(replacement_of.items()):
+            meta = rep_loaded.run_meta[rep_id] if rep_loaded is not None else {}
+            if lost_id not in lost or meta.get("stage") != OPEN_DEV_STAGE or meta.get("model_id") != MAIN_MODEL:
+                raise ValueError(f"G2: the replacement {rep_id} does not stand in a lost OPEN-DEV run of {MAIN_MODEL}")
+            cell, slot_seed, split = lost[lost_id]
+            seed = next(r.seed for r in rep_loaded.rows if r.run_id == rep_id)
+            take(rep_id, rep_raws[rep_id], cell, {"split": split, "seed": seed, "campaign": REPLACEMENT_ROLE,
+                                                  "stands_in_for": lost_id, "slot_seed": slot_seed})
+            if rep_id in runs:
+                present.add((cell, slot_seed))
+                stand_ins.append({"run_id": rep_id, "campaign": REPLACEMENT_ROLE, "stands_in_for": lost_id,
+                                  "cell_id": cell, "slot_seed": slot_seed, "seed": seed, "split": split})
+        try:
+            fewer = fewer_selection_runs_v4(campaign_dir, replacement_campaign_dir)
+        except ValueError as exc:
+            if not str(exc).startswith("FEWER_SELECTION_RUNS_OUT_OF_SCOPE"):
+                raise
+            keys["fewer_selection_runs_refusal"] = str(exc)  # outside record §1: today's NOT_EVALUATED path
+    # §4.2 / §4.4: a COMPLETE seed-113 TRAIN top-up run stands in a lost TRAIN run of its cell, else it is extra
+    if topup_campaign_dir is not None:
+        top_loaded, top_raws = _extra_campaign_runs(topup_campaign_dir, asset_root, split="TRAIN")
+        keys["topup_excluded_runs"] = list(top_loaded.excluded)
+        sources["topup"] = {"ledger_sha256": top_loaded.ledger_sha256,
+                            "asset_manifest_sha256": top_loaded.asset_manifest_sha256}
+        seed_of = {r.run_id: r.seed for r in top_loaded.rows}
+        lost_train = sorted((slot[0], slot[1], rid) for rid, slot in lost.items() if slot[2] == "TRAIN")
+        for top_id in top_loaded.used_runs:
+            meta = top_loaded.run_meta[top_id]
+            if meta.get("stage") != OPEN_DEV_STAGE or meta.get("model_id") != MAIN_MODEL:
+                continue
+            cell = str(meta.get("cell_id"))
+            seed = seed_of.get(top_id)
+            if seed != V4_TOPUP_SEED or cell not in G2_EXPECTED_CELLS:
+                raise ValueError(f"G2: the top-up run {top_id} is not a seed {V4_TOPUP_SEED} TRAIN run of "
+                                 f"{list(G2_EXPECTED_CELLS)} (G2 addendum §4)")
+            target = next(((c, s, rid) for c, s, rid in lost_train
+                           if c == cell and (c, s) not in present), None)
+            take(top_id, top_raws[top_id], cell, {"split": "TRAIN", "seed": seed, "campaign": TOPUP_ROLE,
+                                                  "stands_in_for": None if target is None else target[2],
+                                                  "slot_seed": None if target is None else target[1]})
+            if top_id not in runs:
+                continue
+            if target is None:
+                extra_runs.append(top_id)
+            else:
+                present.add((cell, target[1]))
+                stand_ins.append({"run_id": top_id, "campaign": TOPUP_ROLE, "stands_in_for": target[2],
+                                  "cell_id": cell, "slot_seed": target[1], "seed": seed, "split": "TRAIN"})
+    # §2: the runs still lost, each with its split and reason
+    still: list[dict[str, Any]] = []
+    unaccepted = False
+    fewer_lost = {str(e["lost_run_id"]): e for e in (fewer or {}).get("lost_runs", [])}
+    for rid, (cell, seed, split) in sorted(lost.items()):
+        if (cell, seed) in present:
+            continue
+        dev_entry = dev_runs.get(rid) if isinstance(dev_runs.get(rid), Mapping) else {}
+        base = {"lost_run_id": rid, "split": split, "cell_id": cell, "seed": seed,
+                "dev_status": dev_entry.get("status"), "dev_reason": dev_entry.get("reason")}
+        if split == "SELECTION" and rid in fewer_lost:
+            still.append({**fewer_lost[rid], **base})
+        elif split == "TRAIN" and dev_entry.get("status") in G2_LOST_STATUSES:
+            still.append({**base, "reason": G2_LOST_TRAIN_NO_TOPUP, "topup_campaign_read": topup_campaign_dir is not None})
+        else:
+            unaccepted = True
+    by_cell = {c: sum(1 for r in runs.values() if r["cell_id"] == c) for c in G2_EXPECTED_CELLS}
+    empty = [c for c, n in by_cell.items() if n == 0]
+    reason = None
+    if empty:
+        reason = f"a load keeps no OPEN-DEV run: {empty} (G2 addendum §2.2)"
+    if still and not unaccepted:
+        keys[FEWER_SELECTION_RUNS_KEY] = {
+            "flag": FEWER_SELECTION_RUNS, "record": FEWER_SELECTION_RUNS_RECORD, "addendum": G2_ADDENDUM,
+            "lost_runs": still}
+        keys["_accepted_missing"] = [f"{e['cell_id']}|{e['seed']}" for e in still]
+    keys["stand_ins"] = stand_ins
+    keys["extra_runs"] = sorted(extra_runs)
+    keys["sources"] = sources
+    keys["lost_run_traces_descriptive"] = {
+        "gate": False, "note": G2_LOST_TRACE_NOTE,
+        "runs": {rid: {"cell_id": cell, "seed": seed, "split": split,
+                       "dev_status": (dev_runs.get(rid) or {}).get("status"),
+                       "dev_reason": (dev_runs.get(rid) or {}).get("reason"),
+                       **_lost_run_trace(campaign_dir, rid, dev_runs.get(rid) or {})}
+                 for rid, (cell, seed, split) in sorted(lost.items()) if isinstance(dev_runs.get(rid), Mapping)},
+    }
+    return present, keys, reason
 
 
 # --- G1-G7 evaluation entry point and the §4 decision (WP5 record §3-§4; item 14) -------------
@@ -644,6 +875,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--expected-dev-fit-sha256", default=None)
     for flag in ("--g1", "--g3-dry-run", "--g4", "--g6", "--g7"):
         parser.add_argument(flag, type=Path, default=None)
+    # signed G2 addendum of 2026-12-09 (§1, §4): the replacement campaign (with its config, as fit_dev_v4 takes it)
+    # and the top-up campaign whose COMPLETE runs G2 reads; without them G2 reads the DEV campaign only, as before
+    parser.add_argument("--replacement-campaign-dir", type=Path, default=None)
+    parser.add_argument("--replacement-campaign-config", type=Path, default=None)
+    parser.add_argument("--topup-campaign-dir", type=Path, default=None)
     parser.add_argument(
         "--rehearsal", action="store_true",
         help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)",
@@ -663,6 +899,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         analysis_guard(args.campaign_dir, rehearsal_flag=args.rehearsal, out=args.out)
         check_asset_root(args.campaign_dir, args.asset_root)
+        if (args.replacement_campaign_dir is None) != (args.replacement_campaign_config is None):
+            raise ValueError("--replacement-campaign-dir and --replacement-campaign-config go together")
+        for extra in (args.replacement_campaign_dir, args.topup_campaign_dir):
+            if extra is not None:
+                analysis_guard(extra, rehearsal_flag=args.rehearsal, out=args.out)
         if (args.selection_adequacy_report is None) != (args.expected_selection_adequacy_sha256 is None):
             raise ValueError("--selection-adequacy-report and --expected-selection-adequacy-sha256 go together")
         if (args.dev_fit is None) != (args.expected_dev_fit_sha256 is None):
@@ -680,12 +921,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
     # a load or integrity refusal after the guards is exit 2, never a decision (review I-2)
+    extra_campaigns = {"replacement_campaign_dir": args.replacement_campaign_dir,
+                       "replacement_campaign_config": args.replacement_campaign_config,
+                       "topup_campaign_dir": args.topup_campaign_dir}
     try:
         if args.rehearsal:
             with allow_rehearsal_data():
-                dev = dev_wp5_inputs(args.campaign_dir, args.asset_root, winning_family=args.winning_family)
+                dev = dev_wp5_inputs(args.campaign_dir, args.asset_root, winning_family=args.winning_family,
+                                     **extra_campaigns)
         else:
-            dev = dev_wp5_inputs(args.campaign_dir, args.asset_root, winning_family=args.winning_family)
+            dev = dev_wp5_inputs(args.campaign_dir, args.asset_root, winning_family=args.winning_family,
+                                 **extra_campaigns)
     except (ValueError, OSError, KeyError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
