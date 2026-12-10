@@ -363,6 +363,14 @@ REPLACEMENT_ROLE: Final = "REPLACEMENT"
 TOPUP_ROLE: Final = "TOPUP"
 
 
+def _train_run_lost(entry: object) -> bool:
+    """A DEV TRAIN run is lost when it ended PARTIAL or FAILED (``G2_LOST_STATUSES``) and no run-limits L5 rerun is
+    still due (reviewer ruling 2026-12-10 Q45 (d): I3's "DEV complete" definition, reused by symbol)."""
+    from paper1.nvidia_replacement import l5_rerun_still_due
+
+    return isinstance(entry, Mapping) and entry.get("status") in G2_LOST_STATUSES and not l5_rerun_still_due(entry)
+
+
 def _g2_entry(raw: Any) -> tuple[dict[str, int] | None, str | None]:
     """(G2 per-run summary, None) or (None, the reason the run cannot be evaluated)."""
     if raw.trace_events is None:
@@ -635,7 +643,10 @@ def _g2_addendum_runs(
                             "asset_manifest_sha256": top_loaded.asset_manifest_sha256,
                             "eligibility": topup_identity(top_block)}
         seed_of = {r.run_id: r.seed for r in top_loaded.rows}
-        lost_train = sorted((slot[0], slot[1], rid) for rid, slot in lost.items() if slot[2] == "TRAIN")
+        # reviewer ruling 2026-12-10 Q45 (d): only a lost TRAIN run (no L5 rerun still due) takes a top-up; with two
+        # lost runs in a cell the lower seed (11) is filled first, the other stays lost (§2)
+        lost_train = sorted((slot[0], slot[1], rid) for rid, slot in lost.items()
+                            if slot[2] == "TRAIN" and _train_run_lost(dev_runs.get(rid)))
         for top_id in top_loaded.used_runs:
             meta = top_loaded.run_meta[top_id]
             if meta.get("stage") != OPEN_DEV_STAGE or meta.get("model_id") != MAIN_MODEL:
@@ -672,7 +683,7 @@ def _g2_addendum_runs(
                 "dev_status": dev_entry.get("status"), "dev_reason": dev_entry.get("reason")}
         if split == "SELECTION" and rid in fewer_lost:
             still.append({**fewer_lost[rid], **base})
-        elif split == "TRAIN" and dev_entry.get("status") in G2_LOST_STATUSES:
+        elif split == "TRAIN" and _train_run_lost(dev_entry):
             still.append({**base, "reason": G2_LOST_TRAIN_NO_TOPUP, "topup_campaign_read": topup_campaign_dir is not None})
         else:
             unaccepted = True

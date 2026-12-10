@@ -47,6 +47,7 @@ from paper1.nvidia_replacement import (  # noqa: F401 (re-exported names)
     lost_runs_in_dev_table_order,
     replaceable_dev_runs,
     replacement_plan,
+    v4_dev_complete_refusal,
 )
 
 
@@ -6350,24 +6351,6 @@ def _dev_ledger_runs(root: Path) -> dict[str, Any]:
     if not isinstance(runs, dict):
         raise ValueError(f"REPLACEMENT_BEFORE_DEV_COMPLETE: {path} has no runs")  # noqa: TRY004
     return runs
-
-
-def v4_dev_complete_refusal(dev_runs: Mapping[str, Any]) -> str | None:
-    """None when the DEV campaign is complete: no run planned or started, and no run-limits L5 rerun still due
-    (a FAILED run whose reason is rerun automatically with fewer than MAX_ATTEMPTS attempts)."""
-    from paper1.nvidia_campaign import MAX_ATTEMPTS, RERUN_AUTOMATIC_REASONS
-
-    pending = sorted(str(k) for k, e in dev_runs.items() if not isinstance(e, Mapping) or e.get("status") in _DEV_RUN_PENDING)
-    rerun_due = sorted(
-        str(k) for k, e in dev_runs.items()
-        if isinstance(e, Mapping) and e.get("status") == "FAILED" and e.get("reason") in RERUN_AUTOMATIC_REASONS
-        and (len(e["attempts"]) if isinstance(e.get("attempts"), list) else 1) < MAX_ATTEMPTS
-    )
-    if pending or rerun_due:
-        return (f"REPLACEMENT_BEFORE_DEV_COMPLETE: DEV is not complete ({len(pending)} run(s) not run, "
-                f"{len(rerun_due)} L5 rerun(s) due: {(pending + rerun_due)[:3]}); a replacement runs after DEV "
-                "(record 1 of 2026-12-07 §6.1 a)")
-    return None
 
 
 def v4_replacement_window_refusal(campaign_dir: Path) -> str | None:

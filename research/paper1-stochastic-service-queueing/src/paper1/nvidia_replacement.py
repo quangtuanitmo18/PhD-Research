@@ -23,6 +23,31 @@ REPLACEMENT_LOST_ACCEPTED = "REPLACEMENT_LOST_ACCEPTED_FEWER_RUNS"
 _DEV_RUN_PENDING = frozenset({"PLANNED_NOT_STARTED", "STARTED"})
 
 
+def l5_rerun_still_due(entry: object) -> bool:
+    """Run-limits record L5 (signed 2026-11-25): a DEV ledger entry whose rerun is still due, i.e. a FAILED run whose
+    reason is rerun automatically (``RERUN_AUTOMATIC_REASONS``) with fewer than ``MAX_ATTEMPTS`` attempts (a run
+    without ``attempts`` has one). The predicate of I3's "DEV complete" rule (``v4_dev_complete_refusal``); the WP5
+    G2 reads it too (reviewer ruling 2026-12-10 Q45 (d): a TRAIN run is lost only when no L5 rerun is still due)."""
+    from paper1.nvidia_campaign import MAX_ATTEMPTS, RERUN_AUTOMATIC_REASONS
+
+    return (isinstance(entry, Mapping) and entry.get("status") == "FAILED"
+            and entry.get("reason") in RERUN_AUTOMATIC_REASONS
+            and (len(entry["attempts"]) if isinstance(entry.get("attempts"), list) else 1) < MAX_ATTEMPTS)
+
+
+def v4_dev_complete_refusal(dev_runs: Mapping[str, Any]) -> str | None:
+    """None when the DEV campaign is complete: no run planned or started, and no run-limits L5 rerun still due
+    (``l5_rerun_still_due``). Moved from ``nvidia_commands`` (re-imported there) by reviewer ruling 2026-12-10 Q45 (d),
+    as Q42/Q43 moved the rest of the replacement rule, so the analysis code hash covers the definition G2 reuses."""
+    pending = sorted(str(k) for k, e in dev_runs.items() if not isinstance(e, Mapping) or e.get("status") in _DEV_RUN_PENDING)
+    rerun_due = sorted(str(k) for k, e in dev_runs.items() if l5_rerun_still_due(e))
+    if pending or rerun_due:
+        return (f"REPLACEMENT_BEFORE_DEV_COMPLETE: DEV is not complete ({len(pending)} run(s) not run, "
+                f"{len(rerun_due)} L5 rerun(s) due: {(pending + rerun_due)[:3]}); a replacement runs after DEV "
+                "(record 1 of 2026-12-07 §6.1 a)")
+    return None
+
+
 def is_v4_replacement_campaign(campaign_id: object, cfg: Any | None = None) -> bool:
     """True for the replacement campaign (record 1 §6.1 a), by its id or by the id of its resolved config."""
     from paper1.nvidia_contract import V4_REPLACEMENT_CAMPAIGN_ID
