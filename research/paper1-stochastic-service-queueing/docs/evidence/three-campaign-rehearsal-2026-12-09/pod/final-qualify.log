@@ -1,0 +1,6 @@
+$ <scratchpad>/t3-harness-venv-iii/bin/paper1ctl qualify --campaign nvidia-campaign-v4-final --root <scratchpad>/r2run1/scratch/campaigns --authorization <scratchpad>/r2run1/scratch/campaigns/nvidia-campaign-v4-final/manifest/qualify-authorization.json
+rc=2
+--- stdout
+
+--- stderr
+qualify failed: QUALIFY_EXCEPTION_ValueError

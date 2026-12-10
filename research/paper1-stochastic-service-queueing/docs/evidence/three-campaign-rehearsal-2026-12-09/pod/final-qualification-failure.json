@@ -1,0 +1,11 @@
+{
+  "detail": "workload asset manifest schema 2.2.0 must carry exactly the v4 field set",
+  "main_allowed": false,
+  "reasons": [
+    "QUALIFY_EXCEPTION_ValueError"
+  ],
+  "reported_status": "FAILED",
+  "schema_version": "paper1-nvidia-qualification-failure-v1",
+  "status": "FAILED",
+  "superseded_reports": []
+}

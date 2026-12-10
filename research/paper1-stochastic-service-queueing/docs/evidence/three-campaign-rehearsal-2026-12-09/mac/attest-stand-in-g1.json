@@ -1,0 +1,8 @@
+{
+  "evidence": [
+    "REHEARSAL stand-in on fake-engine data (batch plan (iii) R2); not an attestation"
+  ],
+  "gate": "G1",
+  "note": "REHEARSAL_NOT_AN_ATTESTATION",
+  "outcome": "PASS"
+}

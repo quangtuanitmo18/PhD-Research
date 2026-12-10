@@ -1,0 +1,95 @@
+{
+  "all_passed": false,
+  "asset_manifest_sha256": "6fd1cf25552edabd7d213195468494a136883c3d486d3fd2682b08e60160f7c2",
+  "gates": [
+    {
+      "action": "limitation stated; no top-up possible",
+      "counts": {
+        "1024x1024": 9,
+        "256x1024": 9,
+        "4096x1024": 32,
+        "64x1024": 9
+      },
+      "failing": [
+        "64x1024",
+        "256x1024",
+        "1024x1024",
+        "4096x1024"
+      ],
+      "gate": "DISTINCT_PROMPTS_PER_MARK",
+      "passed": false,
+      "threshold": 200
+    },
+    {
+      "action": "one more TRAIN seed for the OPEN-DEV cell nearest (in mean running count) to each missing level; at most one per gate and cell",
+      "counts": {
+        "1": 58,
+        "2": 57,
+        "3": 28,
+        "4": 70,
+        "5": 25,
+        "6": 13,
+        "7": 16,
+        "8": 53,
+        "9": 12,
+        "10": 13,
+        "11": 9,
+        "12": 36,
+        "13": 8,
+        "14": 3,
+        "15": 5,
+        "16": 34
+      },
+      "failing": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "gate": "C_ADM_LEVELS",
+      "passed": false,
+      "threshold": 100
+    },
+    {
+      "action": "limitation of the N model stated for the mark; no data added",
+      "cap_hits": {
+        "1024x1024": 0,
+        "256x1024": 0,
+        "4096x1024": 0,
+        "64x1024": 0
+      },
+      "failing": [
+        "64x1024",
+        "256x1024",
+        "1024x1024",
+        "4096x1024"
+      ],
+      "gate": "HAZARD_SUPPORT",
+      "natural_stops": {
+        "1024x1024": 102,
+        "256x1024": 108,
+        "4096x1024": 111,
+        "64x1024": 119
+      },
+      "passed": false
+    }
+  ],
+  "ledger_sha256": "5628103a5435f970214e8c47cb91c6c4fbbe107173bd18cba77fa24856de20b9",
+  "max_top_ups_per_gate_and_cell": 1,
+  "model_id": "main7b",
+  "rows_used": 528,
+  "schema": "p1-coverage-gates-v4",
+  "split": "TRAIN"
+}
