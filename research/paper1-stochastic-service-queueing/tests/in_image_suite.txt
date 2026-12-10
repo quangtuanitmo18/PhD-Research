@@ -30,3 +30,7 @@ tests/test_signal_controlled_stop.py | signal_mid_command or sigkill or holding_
 tests/test_lifecycle_server_stop.py | signal_mid_command or sigkill or holding_the_port or handler_raises
 # t9-mac.sh, cgroup and mount probes
 tests/test_nvidia_preflight_pass2d.py | cgroup_cpu_accounting or workspace_disk_probe or listening_sockets or default_mounts
+# == added after the 2026-11-30 T9 scripts (reviewer ruling 2026-12-10 Q44, Q46) ==
+# Entries below this marker line are in-image tests the 2026-11-30 T9 scripts do not run; the next T9 sheet runs
+# them (with --gate). tests/test_in_image_suite.py compares only the entries above the marker with the scripts.
+tests/test_t3_final_qualify_v4.py

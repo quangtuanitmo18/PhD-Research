@@ -6021,20 +6021,18 @@ def _load_verified_asset_manifest(
                     f"production workload asset snapshot for {model_id!r} has invalid local "
                     "tokenizer adapter_provenance"
                 )
-    if raw.get("schema_version") == "2.1.0":
-        from paper1.nvidia_workload import _MANIFEST_FIELDS_V2
+    # Reviewer ruling 2026-12-10 Q46 (D5): the one shared field-set check of nvidia_workload, for 2.1.0 and 2.2.0
+    # (2.2.0: FINAL-only trees carry capacity_measurement, every other tree must not).
+    from paper1 import nvidia_workload as _nw
 
-        if set(raw) != _MANIFEST_FIELDS_V2:
-            raise ValueError(
-                "workload asset manifest schema 2.1.0 must carry exactly the v2 field set"
-            )
-    if raw.get("schema_version") == "2.2.0":
-        from paper1.nvidia_workload import _MANIFEST_FIELDS_V4
-
-        if set(raw) != _MANIFEST_FIELDS_V4:
-            raise ValueError(
-                "workload asset manifest schema 2.2.0 must carry exactly the v4 field set"
-            )
+    field_set_errors = _nw.manifest_field_set_errors_for_tree(asset_root, raw)
+    if field_set_errors:
+        schema = raw.get("schema_version")
+        label = "v2" if schema == "2.1.0" else "v4"
+        raise ValueError(
+            f"workload asset manifest schema {schema} must carry exactly the {label} field set: "
+            f"{'; '.join(field_set_errors)}"
+        )
     _verify_tokenizer_receipt(asset_root, raw)
     inv_errors: list[str] = []
     _verify_file_inventory(asset_root, dict(manifest.file_hashes), inv_errors)

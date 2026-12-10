@@ -22,6 +22,8 @@ SUITE = TESTS / "in_image_suite.txt"
 T9_SCRIPTS = ROOT / "docs" / "evidence" / "t9-2k-dryrun-2026-11-30" / "scripts"
 SCRIPT_NAMES = ("run-t9.sh", "after-t9.sh", "t9-mac.sh")
 ALWAYS_CHECKED_HELPERS = ("tests/conftest.py", "tests/basetemp_disk.py")
+# Reviewer ruling 2026-12-10 Q44/Q46: in-image tests added after the 2026-11-30 T9 scripts follow this marker line.
+POST_T9_MARKER = "# == added after the 2026-11-30 T9 scripts"
 
 _PYTEST_CALL = re.compile(r"/bin/pytest\s")
 _COMMAND_END = re.compile(r"\s(?:\d?>|\||;|&&)")
@@ -39,6 +41,13 @@ def parse_suite(text: str) -> list[tuple[str, str | None]]:
             raise ValueError(f"empty -k expression in {raw!r}")
         entries.append((path.strip(), k_expr.strip() if sep else None))
     return entries
+
+
+def split_suite(text: str) -> tuple[list[tuple[str, str | None]], list[tuple[str, str | None]]]:
+    """(entries the 2026-11-30 T9 scripts run, entries added after them): split at the ``POST_T9_MARKER`` line."""
+    lines = text.splitlines()
+    at = next((i for i, line in enumerate(lines) if line.strip().startswith(POST_T9_MARKER)), len(lines))
+    return parse_suite("\n".join(lines[:at])), parse_suite("\n".join(lines[at + 1:]))
 
 
 def pytest_calls_of(script_text: str) -> list[tuple[list[str], str | None]]:
@@ -126,13 +135,27 @@ def git_uses(path: Path, root: Path = ROOT) -> list[str]:
 
 
 def test_suite_list_equals_what_the_t9_scripts_run() -> None:
-    listed = parse_suite(SUITE.read_text(encoding="utf-8"))
+    listed, _added = split_suite(SUITE.read_text(encoding="utf-8"))
     from_scripts = script_suite()
     assert len(set(listed)) == len(listed), "duplicate entries in tests/in_image_suite.txt"
     assert sorted(listed, key=str) == sorted(from_scripts, key=str)
     assert len(listed) == 16 and sum(1 for _, k in listed if k is not None) == 3
     for rel, _k in listed:
         assert (ROOT / rel).is_file(), rel
+
+
+def test_entries_added_after_t9_are_new_files_and_listed_once() -> None:
+    """Reviewer ruling 2026-12-10 Q44/Q46: the added section names existing test files that the T9 scripts do not
+    run yet, each once; the whole list (both sections) is what the no-git check below reads."""
+    text = SUITE.read_text(encoding="utf-8")
+    t9, added = split_suite(text)
+    assert added, "no entry after the POST_T9_MARKER line"
+    assert len(set(added)) == len(added)
+    assert not {rel for rel, _k in added} & {rel for rel, _k in script_suite()}
+    assert parse_suite(text) == t9 + added
+    for rel, _k in added:
+        assert (ROOT / rel).is_file(), rel
+    assert ("tests/test_t3_final_qualify_v4.py", None) in added
 
 
 def test_listed_files_and_their_tests_helpers_do_not_use_git() -> None:

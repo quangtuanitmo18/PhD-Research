@@ -2419,15 +2419,13 @@ def workload_assets_v2_status(manifest_path: Path) -> str:
         ):
             return WORKLOAD_ASSETS_V2_AWAITING
         return "INVALID"
-    if schema == "2.1.0":
-        from paper1.nvidia_workload import _MANIFEST_FIELDS_V2
+    if schema in ("2.1.0", "2.2.0"):
+        # 2.2.0: campaign v4 tree built from a label-free slice (schema 1.3.0 config). Reviewer ruling 2026-12-10
+        # Q46: the shared field-set check of nvidia_workload (a FINAL-only tree carries capacity_measurement).
+        from paper1.nvidia_workload import manifest_field_set_errors_for_tree
 
-        return WORKLOAD_ASSETS_V2_BUILT if set(raw) == _MANIFEST_FIELDS_V2 else "INVALID"
-    if schema == "2.2.0":
-        # Campaign v4 tree built from a label-free slice (schema 1.3.0 config).
-        from paper1.nvidia_workload import _MANIFEST_FIELDS_V4
-
-        return WORKLOAD_ASSETS_V2_BUILT if set(raw) == _MANIFEST_FIELDS_V4 else "INVALID"
+        errors = manifest_field_set_errors_for_tree(Path(manifest_path).parent, raw)
+        return "INVALID" if errors else WORKLOAD_ASSETS_V2_BUILT
     return "INVALID"
 
 

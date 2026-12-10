@@ -1799,12 +1799,7 @@ def _v2_step(errors: list[str], label: str, function, *args):
 
 
 def _check_manifest_header_v2(raw: Mapping[str, object], errors: list[str]) -> None:
-    missing = sorted(_MANIFEST_FIELDS_V2 - set(raw))
-    unexpected = sorted(set(raw) - _MANIFEST_FIELDS_V2)
-    if missing or unexpected:
-        errors.append(
-            f"v2 manifest field set mismatch: missing {missing}, unexpected {unexpected}"
-        )
+    errors.extend(manifest_field_set_errors(raw))  # dispatched on schema 2.1.0
     if raw.get("full_weights_verified") is not False:
         errors.append("Task2 must never claim full model weights verified")
     if raw.get("production_main_assets") is not False:
@@ -4172,12 +4167,49 @@ def _build_assets_v4(
     return _load_manifest(destination)
 
 
-def _check_manifest_header_v4(raw: Mapping[str, object], errors: list[str]) -> None:
-    missing = sorted(_MANIFEST_FIELDS_V4 - set(raw))
-    # record 1 of 2026-12-07 §9.1: a FINAL-only tree carries the capacity_measurement block in addition
-    unexpected = sorted(set(raw) - _MANIFEST_FIELDS_V4 - {CAPACITY_MEASUREMENT_MANIFEST_KEY})
+def manifest_field_set_errors(raw: Mapping[str, object], *, final_only: bool | None = None) -> list[str]:
+    """The one field-set check of a built workload manifest (reviewer ruling 2026-12-10 Q46; D5).
+
+    Schema 2.1.0: exactly ``_MANIFEST_FIELDS_V2``. Schema 2.2.0: exactly ``_MANIFEST_FIELDS_V4``, plus the
+    ``capacity_measurement`` block (record 1 of 2026-12-07 §9.1) when the campaign is FINAL-only (the builder's own
+    predicate, ``is_final_only_campaign``) and never otherwise. ``final_only=None`` (the campaign could not be read;
+    its own check reports why) leaves the block optional. Other schemas: no field-set rule here ([]).
+    """
+    schema = raw.get("schema_version")
+    if schema == "2.1.0":
+        expected, optional, label = _MANIFEST_FIELDS_V2, frozenset(), "v2"
+    elif schema == "2.2.0":
+        block = frozenset({CAPACITY_MEASUREMENT_MANIFEST_KEY})
+        expected = _MANIFEST_FIELDS_V4 | (block if final_only else frozenset())
+        optional, label = (block if final_only is None else frozenset()), "v4"
+    else:
+        return []
+    missing = sorted(expected - set(raw))
+    unexpected = sorted(set(raw) - expected - optional)
     if missing or unexpected:
-        errors.append(f"v4 manifest field set mismatch: missing {missing}, unexpected {unexpected}")
+        return [f"{label} manifest field set mismatch: missing {missing}, unexpected {unexpected}"]
+    return []
+
+
+def manifest_is_final_only(root: Path) -> bool | None:
+    """Whether the tree's campaign (``workloads/campaign.json``) is FINAL-only; None when it cannot be read."""
+    try:
+        campaign = _campaign_from_json(_read_json(Path(root) / "workloads" / "campaign.json"))
+        return is_final_only_campaign(expand_runs(campaign))
+    except Exception:  # noqa: BLE001 - the campaign's own verification reports why
+        return None
+
+
+def manifest_field_set_errors_for_tree(root: Path, raw: Mapping[str, object]) -> list[str]:
+    """``manifest_field_set_errors`` for the manifest of the tree at ``root`` (its campaign decides the block)."""
+    final_only = manifest_is_final_only(root) if raw.get("schema_version") == "2.2.0" else None
+    return manifest_field_set_errors(raw, final_only=final_only)
+
+
+def _check_manifest_header_v4(
+    raw: Mapping[str, object], errors: list[str], *, final_only: bool | None = None
+) -> None:
+    errors.extend(manifest_field_set_errors(raw, final_only=final_only))
     if raw.get("full_weights_verified") is not False:
         errors.append("Task2 must never claim full model weights verified")
     if raw.get("production_main_assets") is not False:
@@ -4431,7 +4463,7 @@ def _verify_assets_v4(
     errors: list[str],
 ) -> None:
     """Manifest schema 2.2.0 (v4, label-free): every check runs and every failure is collected."""
-    _check_manifest_header_v4(raw, errors)
+    _check_manifest_header_v4(raw, errors, final_only=manifest_is_final_only(root))
     _v2_step(errors, "file inventory", _verify_file_inventory, root, raw.get("files"), errors)
     campaign = _v2_step(errors, "campaign", _load_campaign_v4, root, raw, errors)
     bank_rows = _v2_step(errors, "prompt bank", _read_bank_v4, root, raw, errors)
