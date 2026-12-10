@@ -73,6 +73,12 @@ OPEN_LOOP_MODES: Final = frozenset({"POISSON_RHO", "PERIODIC_POISSON", "GAMMA_RE
 SYNTHETIC_ARCHIVE_LABEL: Final = b"paper1-v4-world-tree: no archive; synthetic COPY_VERIFIED receipt\n"
 EXPORT_INVENTORY_SCHEMA: Final = "paper1-nvidia-export-inventory-v1"
 COPY_RECEIPT_SCHEMA: Final = "paper1-nvidia-copy-receipt-v2"
+# ``wp5_records=True`` (reviewer ruling 2026-12-10 Q47 (2)): the three DEV records ``pipeline_v4 wp5-contract`` and
+# ``freeze`` read, written as labelled world stand-ins (no preflight, no capacity workload, no vLLM collector ran).
+WP5_RECORDS_LABEL: Final = "REHEARSAL_NOT_A_RECORD: synthetic world tree stand-in (reviewer ruling 2026-12-10 Q47 (2))"
+RELEASE_COPY: Final = "manifest/release.json"  # = pipeline_v4.RELEASE_COPY_FILE (preflight's canonical copy)
+CAPACITY_WORKLOAD: Final = "qualification/capacity-workload-{model_id}.json"  # = pipeline_v4.CAPACITY_WORKLOAD_KEY
+ADMISSION_RECEIPT: Final = "admission-receipt.json"  # = nvidia_campaign's sidecar name
 
 
 @dataclass(frozen=True)
@@ -175,10 +181,13 @@ def _capacity_report(model_id: str, cap: float) -> Any:
     return dataclasses.replace(rep, evidence_sha256=canonical_sha256(capacity_report_payload(rep)))
 
 
-def _trace(wr: WorldRun, engine_ids: Sequence[str], dec_prefix: str) -> tuple[list[dict[str, Any]], dict[int, dict[str, int]]]:
+def _trace(wr: WorldRun, engine_ids: Sequence[str], dec_prefix: str, *,
+           waiting_ids: bool = False) -> tuple[list[dict[str, Any]], dict[int, dict[str, int]]]:
     """Admission-trace events of a world run (QUEUED / FIRST_SCHEDULED / COMPLETED, one clock domain, the
-    running set after each event) and the engine ns of each request."""
+    running set after each event) and the engine ns of each request. ``waiting_ids``: each event also carries the
+    waiting set after it (queued, not yet scheduled), the post-step snapshot WP5 G2 (b) reads."""
     running: set[str] = set()
+    waiting: set[str] = set()
     events: list[dict[str, Any]] = []
     ns_of: dict[int, dict[str, int]] = {}
     for t_ns, kind, i in wr.events:
@@ -189,8 +198,10 @@ def _trace(wr: WorldRun, engine_ids: Sequence[str], dec_prefix: str) -> tuple[li
         if kind == QUEUED:
             body.update(native_queued_ns=ns, decision_id=None)
             ns_of.setdefault(i, {})["queued"] = ns
+            waiting.add(eng)
         elif kind == FIRST_SCHEDULED:
             running.add(eng)
+            waiting.discard(eng)
             body.update(native_scheduled_ns=ns, decision_id=f"{dec_prefix}-{i}")
             ns_of.setdefault(i, {})["scheduled"] = ns
         elif kind == COMPLETED:
@@ -198,13 +209,18 @@ def _trace(wr: WorldRun, engine_ids: Sequence[str], dec_prefix: str) -> tuple[li
             body.update(native_output_envelope_ns=ns, decision_id=None)
             ns_of.setdefault(i, {})["finished"] = ns
         body["running_ids"] = sorted(running)
+        if waiting_ids:
+            body["waiting_ids"] = sorted(waiting)
         events.append(body)
     return events, ns_of
 
 
 def _run_bundle(campaign_dir: Path, campaign_id: str, plan: Any, world: World, requests: Sequence[Request],
-                offsets: Sequence[float] | None, seed: int, cap: float, *, rehearsal: bool) -> str:
-    """Simulate one run in ``world`` and write it with ``write_run_bundle``; returns the bundle digest."""
+                offsets: Sequence[float] | None, seed: int, cap: float, *, rehearsal: bool,
+                admission_receipt: bool = False) -> str:
+    """Simulate one run in ``world`` and write it with ``write_run_bundle``; returns the bundle digest. With
+    ``admission_receipt`` the run also gets an ``admission-receipt.json`` sidecar (``_admission_receipt``) and its
+    trace events carry ``waiting_ids`` (``_trace``), the two collector outputs the WP5 gate and writer read."""
     from paper1.nvidia_campaign import adapter_kind_for_run, plan_cell_warmup, write_run_bundle
     from paper1.nvidia_runtime import request_row_to_dict
     from paper1.vllm_admission import GenerationMode, RequestStatus
@@ -215,7 +231,7 @@ def _run_bundle(campaign_dir: Path, campaign_id: str, plan: Any, world: World, r
     else:
         wr = world.simulate(requests, seed, closed_k=int(plan.client_concurrency or 1), record_events=True)
     engine_ids = [f"eng-{plan.run_id}-{i:05d}" for i in range(len(requests))]
-    events, ns_of = _trace(wr, engine_ids, plan.run_id[-24:])
+    events, ns_of = _trace(wr, engine_ids, plan.run_id[-24:], waiting_ids=admission_receipt)
     gen = GenerationMode(str(_value(plan.generation_mode)))
     observations, rows = [], []
     for i, req in enumerate(requests):
@@ -249,6 +265,8 @@ def _run_bundle(campaign_dir: Path, campaign_id: str, plan: Any, world: World, r
         "observations": observations, "request_rows": rows,
         "_raw_evidence_blobs": {"admission-trace.jsonl": trace},
     }
+    if admission_receipt:
+        outcome["_raw_evidence_blobs"][ADMISSION_RECEIPT] = _admission_receipt(trace, len(events))
     if mode in OPEN_LOOP_MODES:
         outcome["measurement_origin_ns"] = CLIENT_ORIGIN_NS  # decision D1: the client clock at the origin
     sub = "sealed-final" if str(_value(plan.split)) == "FINAL" else "raw"
@@ -257,6 +275,24 @@ def _run_bundle(campaign_dir: Path, campaign_id: str, plan: Any, world: World, r
         warmup_plan=plan_cell_warmup(plan, lambda_cap=cap),
         drain_evidence={"drained": True, "active_after_drain": 0, "waiting_after_drain": 0}, rehearsal=rehearsal,
     )
+
+
+def _admission_receipt(trace: bytes, events: int) -> bytes:
+    """The collector receipt of a world run's trace: ``paper1.vllm_admission.CollectorReceipt`` serialised as the
+    collector does (``to_dict``, sorted keys, compact), COMPLETE and successful; ``log_path`` carries the stand-in
+    label (no collector ran)."""
+    from paper1.vllm_admission import (
+        INSTRUMENTATION_VERSION,
+        RECEIPT_SCHEMA_VERSION,
+        CollectorReceipt,
+    )
+
+    receipt = CollectorReceipt(
+        schema_version=RECEIPT_SCHEMA_VERSION, instrumentation_version=INSTRUMENTATION_VERSION,
+        clock_domain_id=CLOCK_DOMAIN, enabled=True, captured_count=events, persisted_count=events, dropped_count=0,
+        overflowed=False, healthy=True, complete=True, success=True, flush_status="COMPLETE",
+        trace_sha256=_sha(trace), log_path=WP5_RECORDS_LABEL)
+    return (json.dumps(receipt.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
 
 
 def _inventory_row(plan: Any, i: int, req: Request, unit: tuple[float, ...] | None, prev: float) -> dict[str, Any]:
@@ -285,7 +321,7 @@ def _write_json(path: Path, body: Any) -> bytes:
 def write_world_tree(
     root: Path, world: World, *, config: Path, sizes: Mapping[str, int | None],
     seeds_override: Mapping[str, Sequence[int]] | None = None, worlds: Mapping[str, World] | None = None,
-    rehearsal: bool = True,
+    rehearsal: bool = True, wp5_records: bool = False,
 ) -> WorldTree:
     """Write every run of ``config`` as a collected campaign v4 tree of ``world`` under ``root``.
 
@@ -295,6 +331,12 @@ def write_world_tree(
     scenario freeze binds the calibrations of main7b and of every model of the config (the v4 two-model freeze).
     FINAL runs are written under ``sealed-final/``; a tree with FINAL runs also gets its export inventory, the
     COPY_VERIFIED receipt and the sealed-final digest.
+
+    ``wp5_records`` (default False: the tree is byte-for-byte what it was before; reviewer ruling 2026-12-10 Q47 (2)):
+    the tree also holds the DEV records ``pipeline_v4 wp5-contract`` and ``freeze`` read, as labelled stand-ins
+    (``WP5_RECORDS_LABEL``): ``manifest/release.json`` in preflight's canonical form, one
+    ``qualification/capacity-workload-<model>.json`` per model bound in the scenario freeze's ``raw_file_inventory``,
+    and an ``admission-receipt.json`` sidecar on every run; and every trace event carries ``waiting_ids`` (G2 (b)).
     """
     from analysis.adapter.common import run_plans
     from analysis.preregistered.sealed_final import sealed_final_inventory_sha256
@@ -366,6 +408,13 @@ def write_world_tree(
     reports = {m: _capacity_report(m, caps[m]) for m in models}
     for m in models:
         _write_json(campaign / "qualification" / f"capacity-{m}.json", capacity_report_to_dict(reports[m]))
+    raw_inventory = {"workload/manifest.json": _sha(asset_manifest)}
+    if wp5_records:
+        _write_json(campaign / RELEASE_COPY, {"release_id": WP5_RECORDS_LABEL, "synthetic_world": world.name})
+        for m in models:
+            key = CAPACITY_WORKLOAD.format(model_id=m)
+            raw_inventory[key] = _sha(_write_json(campaign / key, {"model_id": m, "note": WP5_RECORDS_LABEL,
+                                                                    "synthetic_world": by_model[m].name}))
     skeletons = [
         SkeletonSchedule(run_id=rid, model_id=plans[rid].model_id, stage=plans[rid].stage,
                          rho_nominal=plans[rid].rho_nominal, unit_arrival_offsets_s=design[rid][1],
@@ -374,7 +423,7 @@ def write_world_tree(
     ]
     freeze = freeze_rates_and_deadlines(reports, cal, skeletons, operator_cost_approved=True,
                                         include_deadline_quantiles=True,
-                                        raw_file_inventory={"workload/manifest.json": _sha(asset_manifest)})
+                                        raw_file_inventory=raw_inventory)
     _write_json(campaign / "qualification" / "scenario-freeze.json", scenario_freeze_to_dict(freeze))
 
     # runs
@@ -384,7 +433,7 @@ def write_world_tree(
         reqs, unit, seed = design[rid]
         offsets = None if unit is None else tuple(freeze.concrete_schedules[rid].arrival_offsets_s)
         digest = _run_bundle(campaign, campaign_id, plan, by_model[plan.model_id], reqs, offsets, seed,
-                             caps[plan.model_id], rehearsal=rehearsal)
+                             caps[plan.model_id], rehearsal=rehearsal, admission_receipt=wp5_records)
         ledger["runs"][rid] = {"run_id": rid, "model_id": plan.model_id, "replicate_seed": plan.replicate_seed,
                                "stage": plan.stage, "cell_id": plan.cell_id, "split": str(_value(plan.split)),
                                "status": "COMPLETE", "reason": None, "bundle_sha256": digest}

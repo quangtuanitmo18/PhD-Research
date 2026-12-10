@@ -215,6 +215,17 @@ WP5_SYNTHETIC_NOTE: Final = (
 )
 CONTRACT_FILE: Final = "wp5-contract.json"
 FINAL_HASHES_FILE: Final = "final-schedule-hashes.json"
+# run_world's WP5 modes. "synthetic" (default; S11 planning runs): the labelled synthetic contract
+# (``world_wp5_contract``). "gates" (reviewer ruling 2026-12-10 Q47 (2), the ELIGIBLE branch): the real
+# ``wp5_gates`` CLI on the world DEV tree (G2, G3 support from the tree; G1, the G3 dry run, G4, G6, G7 from
+# stand-in files labelled ``REHEARSAL_NOT_AN_ATTESTATION`` as R2 run 1 did), then ``pipeline_v4 wp5-contract
+# --rehearsal`` (dry run, a re-sign record with the stand-in signer REHEARSAL_NOT_A_SIGNATURE, write).
+WP5_MODES: Final = ("synthetic", "gates")
+ATTESTED_STANDINS: Final = (("--g1", "G1"), ("--g3-dry-run", "G3"), ("--g4", "G4"), ("--g6", "G6"), ("--g7", "G7"))
+STANDIN_NOTE: Final = "REHEARSAL_NOT_AN_ATTESTATION"
+STANDIN_EVIDENCE: Final = ("REHEARSAL stand-in on synthetic world data (reviewer ruling 2026-12-10 Q47 (2)); "
+                           "not an attestation")
+RESIGN_TEMPLATE: Final = Path(__file__).resolve().parents[2] / "docs/plans/2026-12-09-paper1-wp5-resign-template-plan.md"
 
 
 def design_sizes(design: str) -> dict[str, int | None]:
@@ -333,8 +344,120 @@ def _tree_info(tree: Any) -> dict[str, Any]:
             "lambda_cap_rps": tree.lambda_cap_rps, "deadline_grid_ms": {k: list(v) for k, v in tree.deadline_grid_ms.items()}}
 
 
+def write_standin_attestation(path: Path, gate: str) -> Path:
+    """One attested-gate file as ``wp5_gates.attested_gate`` reads it: outcome PASS, labelled exactly as R2 run 1's
+    stand-ins (``note`` = REHEARSAL_NOT_AN_ATTESTATION). Never an attestation."""
+    path.write_text(json.dumps({"gate": gate, "outcome": "PASS", "evidence": [STANDIN_EVIDENCE], "note": STANDIN_NOTE},
+                               indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return path
+
+
+def rehearsal_resign_record(dry_run_stdout: str, *, code_commit: str, date: str) -> str:
+    """The re-sign template (``RESIGN_TEMPLATE``) with the dry run's printed rows in place of its value rows,
+    ``code_commit`` filled and the stand-in signer row ``REHEARSAL_NOT_A_SIGNATURE`` (accepted only with
+    ``--rehearsal``; written outside docs/decisions). As R2 run 1's ``make_resign_record``; never a signature."""
+    from analysis.preregistered.wp5_contract import REHEARSAL_SIGNER
+
+    printed = {}
+    for ln in dry_run_stdout.splitlines():
+        if ln.startswith("|") and ln.count("|") >= 4:
+            cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+            if len(cells) >= 3 and cells[1].startswith("`"):
+                printed[cells[1]] = ln.rstrip()
+    lines = []
+    for ln in RESIGN_TEMPLATE.read_text(encoding="utf-8").splitlines():
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")] if ln.startswith("|") else []
+        if len(cells) >= 3 and cells[1] == "`code_commit`":
+            lines.append(f'| code | `code_commit` | `"{code_commit}"` |')
+        elif len(cells) >= 3 and cells[1] in printed:
+            lines.append(printed[cells[1]])
+        elif ln.startswith("| Researcher | | | |"):
+            lines.append(f'| Researcher | {REHEARSAL_SIGNER} | {date} | "rehearsal, not a signature" |')
+        else:
+            lines.append(ln)
+    return "\n".join(lines) + "\n"
+
+
+def _code_commit() -> str:
+    import subprocess
+
+    done = subprocess.run(["git", "rev-parse", "HEAD"], cwd=RESIGN_TEMPLATE.parent, capture_output=True, text=True,
+                          check=False)
+    commit = done.stdout.strip()
+    if done.returncode != 0 or len(commit) != 40:
+        raise ValueError("run_world wp5='gates': no git commit for the re-sign record's code_commit; pass code_commit")
+    return commit
+
+
+def _pv4_out(argv: Sequence[Any]) -> tuple[int, str, str]:
+    """``pipeline_v4.main`` as on the command line; (exit code, stdout, stderr)."""
+    import contextlib
+    import io
+
+    from analysis.main import pipeline_v4 as pv4
+
+    err, out = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+        code = pv4.main([str(a) for a in argv])
+    return code, out.getvalue(), err.getvalue()
+
+
+def _world_wp5_gates(partial: dict[str, Any], dev: Any, fit_run: Mapping[str, Any], out: Path, *,
+                     code_commit: str | None) -> Path:
+    """The ELIGIBLE branch (reviewer ruling 2026-12-10 Q47 (2)): ``wp5_gates`` CLI -> ``wp5-contract --rehearsal``
+    dry run -> rehearsal re-sign record -> ``wp5-contract --rehearsal`` write. Returns the written contract's path.
+    A decision that is not ELIGIBLE, or a refused step, raises ``WorldRunRefused``."""
+    import contextlib
+    import io
+
+    from analysis.preregistered import wp5_gates as wg
+
+    fit_path = Path(fit_run["dev_fit_path"])
+    fit_sha = str(fit_run["dev_fit_sha256"])
+    winner = (json.loads(fit_path.read_text(encoding="utf-8")).get("selection_report") or {}).get("winning_family")
+    att = out / "attest"
+    att.mkdir()
+    standins = [x for flag, gate in ATTESTED_STANDINS
+                for x in (flag, write_standin_attestation(att / f"{gate.lower()}.json", gate))]
+    decision = out / "wp5-decision.json"
+    argv = ["--rehearsal", "--campaign-dir", dev.campaign_dir, "--asset-root", dev.asset_root,
+            *(["--winning-family", winner] if winner else []), "--dev-fit", fit_path,
+            "--expected-dev-fit-sha256", fit_sha, *standins, "--out", decision]
+    t0 = time.perf_counter()
+    err, sout = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(sout):
+        code = wg.main([str(a) for a in argv])
+    partial["steps"].append({"cmd": "wp5-gates", "argv": [str(a) for a in argv], "exit_code": code,
+                             "out": str(decision), "seconds": time.perf_counter() - t0})
+    report = json.loads(decision.read_text(encoding="utf-8")) if decision.is_file() else None
+    partial["wp5_decision_path"] = str(decision)
+    partial["wp5_decision"] = None if report is None else report["decision"]["decision"]
+    if code != 0:
+        raise WorldRunRefused(f"wp5_gates: decision {partial['wp5_decision']} (exit {code}); the 'gates' mode needs "
+                              f"{wg.ELIGIBLE}: {err.getvalue().strip()[-2000:]}", partial=partial, stderr=err.getvalue())
+    dsha = hashlib.sha256(decision.read_bytes()).hexdigest()
+    partial["wp5_decision_sha256"] = dsha
+    common = ["wp5-contract", "--rehearsal", "--campaign-dir", dev.campaign_dir, "--wp5-decision", decision,
+              "--wp5-decision-sha256", dsha, "--dev-fit", fit_path, "--dev-fit-sha256", fit_sha]
+    dry_argv = [*common, "--out", out / "wp5-contract-dry", "--dry-run"]
+    t0 = time.perf_counter()
+    code, dry_out, dry_err = _pv4_out(dry_argv)
+    partial["steps"].append({"cmd": "wp5-contract --dry-run", "argv": [str(a) for a in dry_argv], "exit_code": code,
+                             "out": None, "seconds": time.perf_counter() - t0})
+    if code != 0:
+        raise WorldRunRefused(f"pipeline_v4 wp5-contract --dry-run refused (exit {code}): {dry_err.strip()[-2000:]}",
+                              partial=partial, stderr=dry_err)
+    record = out / "wp5-resign-values.md"
+    record.write_text(rehearsal_resign_record(dry_out, code_commit=code_commit or _code_commit(),
+                                              date=time.strftime("%Y-%m-%d")), encoding="utf-8")
+    partial["wp5_resign_record"] = str(record)
+    written = _step(partial, [*common, "--resign-record", record, "--out", out / "wp5-contract"])
+    partial["wp5_contract_run"] = written
+    return Path(written["wp5_contract_path"])
+
+
 def run_world(world: Any, root: Path, *, design: str, sizes: Mapping[str, int | None] | None = None,
-              world_3b: Any | None = None) -> dict[str, Any]:
+              world_3b: Any | None = None, wp5: str = "synthetic", code_commit: str | None = None) -> dict[str, Any]:
     """One S11 world run on the production chain (Plan D Task 15), driven through ``pipeline_v4.main`` with
     ``--rehearsal`` as on real data:
 
@@ -347,6 +470,11 @@ def run_world(world: Any, root: Path, *, design: str, sizes: Mapping[str, int | 
        ``score_final_v4`` / ``score_e5_v4``;
     5. ``display_v4.render_all`` with ``data_label = "synthetic rehearsal"``.
 
+    ``wp5`` (``WP5_MODES``): ``"synthetic"`` (default, the S11 planning runs) writes the labelled synthetic contract of
+    step 2; ``"gates"`` (reviewer ruling 2026-12-10 Q47 (2)) writes the DEV tree with the WP5 records
+    (``write_world_tree(wp5_records=True)``) and replaces it by the real ``wp5_gates`` CLI and ``pipeline_v4
+    wp5-contract --rehearsal`` (``_world_wp5_gates``; ``code_commit`` default ``git rev-parse HEAD``).
+
     ``root`` must lie under ``~/paper1-results/rehearsal/`` (the CLI's rehearsal rule) and must not exist. Returns
     the paths, the step records and the CLI run files; FINAL values stay in the written reports (never printed).
     A refused step raises ``WorldRunRefused`` with everything that ran before it.
@@ -357,6 +485,8 @@ def run_world(world: Any, root: Path, *, design: str, sizes: Mapping[str, int | 
     from analysis.rehearsal import v4_tree as vt
     from paper1.nvidia_rehearsal import results_destination_ok
 
+    if wp5 not in WP5_MODES:
+        raise ValueError(f"run_world: wp5 must be one of {list(WP5_MODES)}, got {wp5!r}")
     design_sz = design_sizes(design)
     seeds = design_seeds(design)
     root = Path(root)
@@ -370,13 +500,14 @@ def run_world(world: Any, root: Path, *, design: str, sizes: Mapping[str, int | 
     out.mkdir(parents=True)
     worlds = {"main7b": world, "external3b": world_3b if world_3b is not None else world}
     dev = vt.write_world_tree(trees_dir, world, config=vt.WORLD_CONFIGS["dev"], sizes=sz, seeds_override=seeds,
-                              worlds=worlds)
+                              worlds=worlds, **({"wp5_records": True} if wp5 == "gates" else {}))
     dev3 = vt.write_world_tree(trees_dir, world, config=vt.WORLD_CONFIGS["dev-3b"], sizes=sz, seeds_override=seeds,
                                worlds=worlds)
     final = vt.write_world_tree(trees_dir, world, config=vt.WORLD_CONFIGS["final"], sizes=sz, seeds_override=seeds,
                                 worlds=worlds)
     partial: dict[str, Any] = {
         "world": world.name, "design": design, "sizes": sz, "seeds_override": seeds,
+        **({"wp5_mode": wp5} if wp5 != "synthetic" else {}),
         "trees": {"dev": _tree_info(dev), "dev-3b": _tree_info(dev3), "final": _tree_info(final)},
         "steps": [], "opening_log": str(sf.opening_log_path(final.campaign_dir, final.campaign_id)),
         "seconds": {"trees": time.perf_counter() - t0},
@@ -384,13 +515,19 @@ def run_world(world: Any, root: Path, *, design: str, sizes: Mapping[str, int | 
     fit7_run = _step(partial, ["fit-dev", "--campaign-dir", dev.campaign_dir, "--asset-root", dev.asset_root,
                              "--config", dev.config, "--model-id", "main7b", "--rehearsal", "--out", out / "fit-7b"])
     fit7 = pv4.load_dev_fit(Path(fit7_run["dev_fit_path"]), expected_sha256=fit7_run["dev_fit_sha256"])
-    contract = world_wp5_contract(fit7, asset_manifest_sha256=hashlib.sha256(
-        (dev.asset_root / "manifest.json").read_bytes()).hexdigest())
-    contract_path = out / CONTRACT_FILE
-    contract_path.write_text(json.dumps(contract, sort_keys=True), encoding="utf-8")
-    partial.update(fit_7b=fit7_run, eligible_kernel=fit7.selection_report is not None,
-                   wp5_contract_path=str(contract_path),
-                   wp5_contract_synthetic=bool(contract.get("synthetic")), wp5_contract_note=WP5_SYNTHETIC_NOTE)
+    partial.update(fit_7b=fit7_run, eligible_kernel=fit7.selection_report is not None)
+    if wp5 == "gates":
+        contract_path = _world_wp5_gates(partial, dev, fit7_run, out, code_commit=code_commit)
+        contract = json.loads(contract_path.read_text(encoding="utf-8"))
+        partial.update(wp5_contract_path=str(contract_path), wp5_contract_synthetic=bool(contract.get("synthetic")),
+                       wp5_contract_rehearsal=bool(contract.get("rehearsal")))
+    else:
+        contract = world_wp5_contract(fit7, asset_manifest_sha256=hashlib.sha256(
+            (dev.asset_root / "manifest.json").read_bytes()).hexdigest())
+        contract_path = out / CONTRACT_FILE
+        contract_path.write_text(json.dumps(contract, sort_keys=True), encoding="utf-8")
+        partial.update(wp5_contract_path=str(contract_path),
+                       wp5_contract_synthetic=bool(contract.get("synthetic")), wp5_contract_note=WP5_SYNTHETIC_NOTE)
     hashes = _final_schedule_hashes(final, out / FINAL_HASHES_FILE)
     sealed = final.sealed_final_inventory_sha256
     common_freeze = ["--wp5-contract", contract_path, "--final-config", final.config, "--final-schedule-hashes", hashes,
