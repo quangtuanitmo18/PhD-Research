@@ -156,6 +156,7 @@ def test_entries_added_after_t9_are_new_files_and_listed_once() -> None:
     for rel, _k in added:
         assert (ROOT / rel).is_file(), rel
     assert ("tests/test_t3_final_qualify_v4.py", None) in added
+    assert ("tests/test_q44_replacement_installed_layout.py", None) in added
 
 
 def test_listed_files_and_their_tests_helpers_do_not_use_git() -> None:

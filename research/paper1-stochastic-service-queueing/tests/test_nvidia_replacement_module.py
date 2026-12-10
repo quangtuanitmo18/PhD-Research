@@ -48,7 +48,10 @@ def test_the_replacement_module_never_imports_nvidia_commands() -> None:
     imports = _project_imports("src/paper1/nvidia_replacement.py")
     assert not {n for n in imports if n == "paper1.nvidia_commands" or n.startswith("paper1.nvidia_commands.")}
     assert "paper1.nvidia_commands" not in imports  # ``from paper1 import nvidia_commands`` too
-    assert {n for n in imports if n.count(".") == 1} <= {"paper1.nvidia_contract", "paper1.nvidia_campaign"}
+    # reviewer ruling 2026-12-10 Q44: + nvidia_release, for its release-root finder (``release_root`` only)
+    assert {n for n in imports if n.count(".") == 1} <= {"paper1.nvidia_contract", "paper1.nvidia_campaign",
+                                                          "paper1.nvidia_release"}
+    assert {n for n in imports if n.startswith("paper1.nvidia_release.")} == {"paper1.nvidia_release.release_root"}
 
 
 def test_loading_and_running_the_replacement_rule_never_loads_nvidia_commands() -> None:

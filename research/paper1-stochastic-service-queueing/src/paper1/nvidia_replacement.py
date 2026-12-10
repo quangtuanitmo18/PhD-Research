@@ -5,7 +5,8 @@ Pure functions and constants shared by the pod-side commands (``paper1.nvidia_co
 here) and the v4 analysis (``analysis/main/pipeline_v4.py``, F13). Moved out of ``nvidia_commands`` by reviewer
 ruling 2026-12-09 Q42/Q43 so the analysis code hash can cover this rule without covering the pod-side command
 module. This module must never import ``paper1.nvidia_commands`` (top level, lazily or transitively); it may
-depend on ``paper1.nvidia_contract`` and ``paper1.nvidia_campaign``.
+depend on ``paper1.nvidia_contract`` and ``paper1.nvidia_campaign``, and (reviewer ruling 2026-12-10 Q44) on
+``paper1.nvidia_release.release_root`` for the release tree.
 """
 from __future__ import annotations
 
@@ -67,7 +68,13 @@ REPLACEMENT_DEV_CONFIG_UNBOUND = "REPLACEMENT_DEV_CONFIG_UNBOUND"
 
 
 def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+    """The release tree that holds the DEV config and its descriptor: nvidia_release's release-root finder
+    (``PAPER1_RELEASE_ROOT``, set to ``/opt/paper1`` in the image, else the source checkout; RELEASE_ROOT_NOT_FOUND
+    otherwise). Reviewer ruling 2026-12-10 Q44: never ``Path(__file__).parents[2]``, which in the image's installed
+    (non-editable) layout is ``<venv>/lib/python3.12``."""
+    from paper1.nvidia_release import release_root
+
+    return release_root()
 
 
 def _recorded_dev_config_sha256(root: Path) -> str:

@@ -34,3 +34,4 @@ tests/test_nvidia_preflight_pass2d.py | cgroup_cpu_accounting or workspace_disk_
 # Entries below this marker line are in-image tests the 2026-11-30 T9 scripts do not run; the next T9 sheet runs
 # them (with --gate). tests/test_in_image_suite.py compares only the entries above the marker with the scripts.
 tests/test_t3_final_qualify_v4.py
+tests/test_q44_replacement_installed_layout.py
