@@ -59,6 +59,7 @@ into the evidence; it keeps rc and the ``refused`` lines only.
 Usage (inside the container, from the code root; see the sheet):
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns run <scratch> <out> [--only STEP,...]
         [--lose-open-dev-selection-run [--loss-request-infix measurement]] [--topup STAGE/CELL ...] [--all-planned-runs]
+        [--resume-after-dev]
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns mac-fit-dev <dev campaign copy> <asset root> <out>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns preflight-seam <root> <release> <campaign>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns collect-tiny <root> <manifest> <release> <campaign>
@@ -857,14 +858,49 @@ class Rehearsal:
         finally:
             self.root = main_root
 
-    def all(self) -> None:
-        start = time.monotonic()
+    def _environment_row(self) -> None:
         self.record("environment", None, None, 0, 0.0, "INFO", "",
                     paper1_file=self.chain.venv_paper1_file(self.env),
                     release_sha256=hashlib.sha256(self.chain.RELEASE.read_bytes()).hexdigest(),
                     asset_receipt=str(self.chain.ASSETS_RECEIPT), on_linux=self.chain.ON_LINUX,
                     paper1_release_root=self.env.get("PAPER1_RELEASE_ROOT"))
-        dev_ok = self.dev()
+
+    def _dev_reuse_check(self) -> dict[str, Any]:
+        """A finished DEV tree the rest of the order may build on (``resume_after_dev``): its preflight copy of the
+        release descriptor is the code root's, every planned DEV run is COMPLETE in its ledger, and DEV is complete in
+        the replacement tool's sense. Statuses and digests only."""
+        from paper1 import nvidia_commands as cmds
+        from paper1.nvidia_contract import expand_runs, load_campaign
+
+        copy = self.camp(DEV) / "manifest" / "release.json"
+        if not copy.is_file() or copy.read_bytes() != self.chain.RELEASE.read_bytes():
+            raise ValueError(f"DEV_REUSE_RELEASE_DIFFERS: {copy} is not the code root's release descriptor")
+        planned = [str(r.run_id) for r in expand_runs(load_campaign(self.chain.PROJECT / "configs" / f"{DEV}.toml"))]
+        runs = self._dev_ledger_runs()
+        bad = {k: (runs.get(k) or {}).get("status") for k in planned
+               if not isinstance(runs.get(k), dict) or runs[k].get("status") != "COMPLETE"}
+        if bad:
+            raise ValueError(f"DEV_REUSE_NOT_COMPLETE: {dict(sorted(bad.items())[:5])}")
+        refusal = cmds.v4_dev_complete_refusal(runs)
+        if refusal is not None:
+            raise ValueError(refusal)
+        return {"complete_runs": len(planned),
+                "release_sha256": hashlib.sha256(copy.read_bytes()).hexdigest()}
+
+    def resume_after_dev(self) -> None:
+        """``run ... --resume-after-dev``: the order of ``all`` after a DEV that already ran to the end in this
+        scratch tree (DEV collect, stop-owned and verify passed), checked by ``_dev_reuse_check``; nothing after DEV
+        is skipped (R2 run 2, batch plan (iii))."""
+        start = time.monotonic()
+        self._environment_row()
+        self._after_dev(self.py_step(f"{DEV}.reuse-check", DEV, self._dev_reuse_check), start)
+
+    def all(self) -> None:
+        start = time.monotonic()
+        self._environment_row()
+        self._after_dev(self.dev(), start)
+
+    def _after_dev(self, dev_ok: bool, start: float) -> None:
         dev3b_ok = self.dev3b() if dev_ok else False
         if not dev_ok:
             self.not_run(f"{DEV_3B}.*", DEV_3B, "DEV did not pass (DEV-3B copies DEV's frozen 7B calibration)")
@@ -912,6 +948,13 @@ def main(argv: list[str]) -> int:
             return 0
         if len(rest) > 2 and rest[2] == "--resume-after-dev3b-qualify":
             r.resume_after_dev3b_qualify()
+            return 0
+        if "--resume-after-dev" in rest[2:]:
+            sizes, opts = split_size_options([a for a in rest[2:] if a != "--resume-after-dev"])
+            infix, opts = split_loss_infix_option(opts)
+            r.set_sizes(**sizes)
+            r.set_options(**parse_run_options(opts), **infix)
+            r.resume_after_dev()
             return 0
         only = rest[3].split(",") if len(rest) > 3 and rest[2] == "--only" else None
         if only is None:
