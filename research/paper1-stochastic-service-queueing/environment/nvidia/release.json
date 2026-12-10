@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "43f012a8dbb4415bd251747f57c2095bdb26476c7b7ce0869b6103629963c80c",
+  "build_code_sha256": "bbc7f6ba2f4cbe50306e18e44440733e792d6d028375ed57c432417b8c8cdaef",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -96,7 +96,7 @@
     "src/paper1/nvidia_campaign.py": "7697a133530c26ecee352cb8d31def3198eca34acf23112dff85b255aeb86512",
     "src/paper1/nvidia_capacity_cl.py": "a5d16358a5b08b482686f871b1309ebde538c8e59daec0afddca4ad88497a416",
     "src/paper1/nvidia_capacity_qualification.py": "794983bb9db54100ba0ab525dafdbc59e7bf8ddfe081e61ebf8c9c88488cc126",
-    "src/paper1/nvidia_commands.py": "e8fc478dcbca05df9b65b454534020283ecbad4505746ba77d4055437705fb86",
+    "src/paper1/nvidia_commands.py": "79fd055d4857c95f245296d97861aeb46d54d15ec819a72e8c5338b02ffed87c",
     "src/paper1/nvidia_contract.py": "b15c46810c815c1f6131f5bf22142f7a54ee374cc7cf4433f30c9ddf3bfab09c",
     "src/paper1/nvidia_evidence.py": "f9fb04eb8906e921865e5011db0d55bb21e200ce2441b8a8c8f902f0163839a0",
     "src/paper1/nvidia_feasibility.py": "7ebe2f713f1a1ba284cc4ecdf67ea7f956132735595e39db437a39faea28f603",
@@ -104,7 +104,7 @@
     "src/paper1/nvidia_raw_evidence.py": "1931ab374b6ba25d628c37f3addbe16cc14550a1ea7535c334ca14492c9dfeec",
     "src/paper1/nvidia_rehearsal.py": "11ea0726e1831d4421c389fd60e7967398af2c7ee6a87cb47f8f5a5dae768f6c",
     "src/paper1/nvidia_release.py": "9fe034a88933cf1d04038895fcd736e711678f43286d563cdad67c655a4e9667",
-    "src/paper1/nvidia_replacement.py": "a19cf175133d40c4351ea4e2a58a8d227feb3706554bb5eea4dad2c7afa452aa",
+    "src/paper1/nvidia_replacement.py": "9912d6959893520c813227177a3d6c0167d846541908021cbb774bb84b997833",
     "src/paper1/nvidia_runtime.py": "a496abebe58e89dddb0fdc3a6cb92c6f988689b037ca0404e00436ba487d450c",
     "src/paper1/nvidia_spool.py": "fa8580c99ccdefd4008f1719866613fee83ebb5fa28e73164024db2e013b6311",
     "src/paper1/nvidia_timing_prior.py": "63d3eb9c19086f7585d2b1e667e3bea05d08ec9828d056689ad102be07f6e8d2",
