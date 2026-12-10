@@ -148,3 +148,16 @@ def test_refusal_names_cited_exist_in_the_code() -> None:
     assert len(names) >= 20
     missing = sorted(n for n in names if n not in code)
     assert not missing
+
+
+def test_the_unsupported_branch_line_parses_and_comes_before_the_freeze() -> None:
+    """Reviewer ruling 2026-12-10 Q47 (1): the sheet's UNSUPPORTED branch runs ``wp5-contract --unsupported`` to the
+    same ``--out`` as the FROZEN write, before the 7B freeze, without a re-sign record."""
+    lines = [ln for ln in _command_lines() if ln.startswith("python -m analysis.main.pipeline_v4 ")]
+    parsed = [_parse(ln)[1] for ln in lines]
+    unsupported = [k for k, a in enumerate(parsed) if a.cmd == "wp5-contract" and a.unsupported]
+    assert len(unsupported) == 1
+    args = parsed[unsupported[0]]
+    assert args.resign_record is None and not args.dry_run
+    assert '--out "${MR_RESULTS}/wp5-contract"' in lines[unsupported[0]]
+    assert unsupported[0] < next(k for k, a in enumerate(parsed) if a.cmd == "freeze")

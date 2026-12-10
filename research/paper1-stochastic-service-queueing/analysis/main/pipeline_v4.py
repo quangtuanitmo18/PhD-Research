@@ -4396,6 +4396,105 @@ def wp5_contract_dev_check(contract: Mapping[str, Any], campaign_dir: Path, *, r
     return {"status": "MATCH", **recorded}
 
 
+def release_json_check(campaign_dir: Path) -> dict[str, Any]:
+    """Reviewer ruling 2026-12-10 Q45 (b), report only (never refuses): does the DEV campaign's preflight copy of the
+    release descriptor (``release_json_sha256_of_campaign``) equal the running checkout's
+    ``environment/nvidia/release.json``? The checkout is found by nvidia_release's release-root finder, through
+    ``nvidia_replacement._repo_root`` (the call F13 already makes, reviewer ruling 2026-12-10 Q44)."""
+    from paper1.nvidia_replacement import RELEASE_DESCRIPTOR_RELPATH, _repo_root
+
+    out: dict[str, Any] = {"rule": "reviewer ruling 2026-12-10 Q45 (b): reported, never refused",
+                           "campaign_copy_sha256": None, "checkout_path": None, "checkout_sha256": None}
+    try:
+        out["campaign_copy_sha256"] = release_json_sha256_of_campaign(campaign_dir)
+        path = Path(_repo_root()) / RELEASE_DESCRIPTOR_RELPATH
+        out["checkout_path"] = str(path)
+        out["checkout_sha256"] = _sha256_bytes(path.read_bytes())
+    except (ValueError, OSError) as exc:
+        return {**out, "status": "NOT_COMPARED", "reason": str(exc)}
+    out["status"] = "MATCH" if out["campaign_copy_sha256"] == out["checkout_sha256"] else "DIFFERS"
+    return out
+
+
+def _report_release_check(check: Mapping[str, Any]) -> None:
+    import sys
+
+    print(f"release_json_check: {json.dumps(check, sort_keys=True)}", file=sys.stderr)
+
+
+# Reviewer ruling 2026-12-10 Q47 (1): the UNSUPPORTED contract is written by ``wp5-contract --unsupported`` from the WP5
+# decision report, never by hand. The signed WP5 record keeps status UNSUPPORTED on every row but "G1–G7 all pass"
+# (§4 :124-125; header :9-10) and re-signs only that row (§4 :123), so no re-sign record is read here. The contract is
+# exactly {"status", "reason"} (``_unsupported_q1``, the check freeze / freeze-3b apply), so the bindings (the decision
+# report's SHA-256, and the DEV fit / DEV ledger / release copy / capacity workload digests the FROZEN path binds,
+# where the campaign records them) are written into the reason text and into the run record.
+WP5_UNSUPPORTED_DECISIONS: Final = (
+    "UNSUPPORTED_SUPPORT_OR_TELEMETRY", "UNSUPPORTED_NO_ELIGIBLE_KERNEL", "NOT_FROZEN_G6", "NOT_FROZEN_G4_OR_G7",
+    "NOT_FROZEN_GATE_INCONCLUSIVE",
+)  # = wp5_gates' decisions other than ELIGIBLE and INCOMPLETE
+WP5_NOT_RECORDED: Final = "NOT_RECORDED"
+WP5_REHEARSAL_REASON_PREFIX: Final = "REHEARSAL_NOT_EVIDENCE"
+
+
+def wp5_unsupported_contract(
+    decision_path: Path, decision_sha256: str, dev_fit_path: Path, dev_fit_sha256: str, campaign_dir: Path, *,
+    rehearsal: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """(the UNSUPPORTED contract, its bindings, the decision code). Refuses (ValueError with a WP5_* name) a missing or
+    unreadable report (WP5_DECISION_UNREADABLE), an ELIGIBLE decision (WP5_DECISION_ELIGIBLE: use the FROZEN path),
+    an INCOMPLETE one (WP5_DECISION_INCOMPLETE: no decision yet), and inputs not bound to one another
+    (WP5_DECISION_NOT_BOUND)."""
+    from analysis.preregistered import wp5_gates as wg
+    from analysis.preregistered.campaign_rows import LEDGER
+
+    try:
+        data = Path(decision_path).read_bytes()
+        report = json.loads(data)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"WP5_DECISION_UNREADABLE: the WP5 decision report {decision_path} cannot be read: {exc}") from None
+    if _sha256_bytes(data) != decision_sha256:
+        raise ValueError(f"WP5_DECISION_NOT_BOUND: WP5 decision report {decision_path} SHA-256 {_sha256_bytes(data)} "
+                         f"is not the expected {decision_sha256}")
+    if not isinstance(report, dict) or report.get("schema_version") != WP5_DECISION_SCHEMA:
+        raise ValueError(f"WP5_DECISION_UNREADABLE: {decision_path} is not a {WP5_DECISION_SCHEMA} report (wp5_gates)")
+    if bool(report.get("rehearsal")) != bool(rehearsal):
+        raise ValueError("WP5_DECISION_NOT_BOUND: the decision report's rehearsal flag is not this command's")
+    decision = report.get("decision") if isinstance(report.get("decision"), dict) else {}
+    code, action = decision.get("decision"), decision.get("action")
+    if code == wg.ELIGIBLE:
+        raise ValueError(f"WP5_DECISION_ELIGIBLE: the WP5 decision is {code}; write the FROZEN_WP5 contract "
+                         "(wp5-contract without --unsupported, after the re-sign)")
+    if code == wg.INCOMPLETE:
+        raise ValueError("WP5_DECISION_INCOMPLETE: the WP5 decision is INCOMPLETE (a TSV gate or the eligible-kernel "
+                         "step has no outcome); evaluate it first, there is no decision to write")
+    if code not in WP5_UNSUPPORTED_DECISIONS or not isinstance(action, str) or not action.strip():
+        raise ValueError(f"WP5_DECISION_UNREADABLE: decision {code!r} with action {action!r} is not a wp5_gates "
+                         "decision that keeps the status UNSUPPORTED")
+    fit = load_dev_fit(Path(dev_fit_path), expected_sha256=dev_fit_sha256)
+    kernel = report.get("eligible_kernel") if isinstance(report.get("eligible_kernel"), dict) else {}
+    if (fit.model_id != H3_MODEL_ID or kernel.get("dev_fit_sha256") != dev_fit_sha256
+            or kernel.get("eligible") is not (fit.selection_report is not None)):
+        raise ValueError("WP5_DECISION_NOT_BOUND: the decision report's eligible-kernel step is not this main7b DEV fit")
+    ledger_sha = _sha256_bytes((Path(campaign_dir) / LEDGER).read_bytes())
+    if not (report.get("ledger_sha256") == fit.provenance.get("ledger_sha256") == ledger_sha):
+        raise ValueError("WP5_DECISION_NOT_BOUND: the decision report, the DEV fit and the DEV campaign ledger differ")
+    bindings: dict[str, Any] = {"wp5_decision_sha256": decision_sha256, "dev_fit_sha256": dev_fit_sha256,
+                                "ledger_sha256": ledger_sha}
+    for key, reader in (("release_json_sha256", release_json_sha256_of_campaign),
+                        ("capacity_workload_sha256", capacity_workload_sha256_of_campaign)):
+        try:
+            bindings[key] = reader(Path(campaign_dir))
+        except ValueError:
+            bindings[key] = WP5_NOT_RECORDED  # where the campaign records them (Q47 (1)); never invented
+    bound = ", ".join(f"{k}={v}" for k, v in bindings.items())
+    reason = f"{code}: {action.strip()} [bound: {bound}]"
+    if rehearsal:
+        reason = f"{WP5_REHEARSAL_REASON_PREFIX}: {reason}"
+    contract = {"status": "UNSUPPORTED", "reason": reason}
+    _unsupported_q1(contract)
+    return contract, bindings, str(code)
+
+
 # ------------------------------------------------------------------------------------------------
 # Plan D Task 11: ``python -m analysis.main.pipeline_v4`` (fit-dev, freeze, freeze-3b, evaluate). Batch plan
 # A5; record 2 of 2026-12-07 §4; reviewer ruling 2026-12-08 Q7/Q26 (rulings Q27, Q33). Every subcommand
@@ -4605,12 +4704,16 @@ def _cmd_wp5_contract(args: Any) -> dict[str, Any]:
     contract is written once to ``<out>/wp5-contract.json`` (with the run record); only paths and SHA-256 are printed."""
     from analysis.preregistered import wp5_contract as wc
 
+    if args.unsupported:
+        return _cmd_wp5_unsupported(args)
     rep = _replacement_args(args)
     contract, outcomes = wp5_contract_values(
         args.wp5_decision, args.wp5_decision_sha256, args.dev_fit, args.dev_fit_sha256, args.campaign_dir,
         replacement_campaign_dir=rep["replacement_campaign_dir"],
         topup_campaign_dir=getattr(args, "topup_campaign_dir", None), rehearsal=bool(args.rehearsal))
     values = {**_flat(contract), **outcomes, "analysis_code_hash": analysis_code_hash()}
+    release_check = release_json_check(args.campaign_dir)  # reviewer ruling 2026-12-10 Q45 (b): report only
+    _report_release_check(release_check)
     if args.dry_run:
         if args.resign_record is not None:
             raise ValueError("--dry-run takes no --resign-record (the record is signed after the dry run)")
@@ -4630,11 +4733,39 @@ def _cmd_wp5_contract(args: Any) -> dict[str, Any]:
            "dev_fit_sha256": args.dev_fit_sha256, "resign_record": str(args.resign_record),
            "resign_signoff": signoff, "wp5_contract_path": str(out / WP5_CONTRACT_FILE),
            "wp5_contract_file_sha256": contract_sha, "contract_sha256": contract["contract_sha256"],
-           "decision_record_sha256": contract["calibration_provenance"]["decision_record_sha256"]}
+           "decision_record_sha256": contract["calibration_provenance"]["decision_record_sha256"],
+           "release_json_check": release_check}
     _write_new(out / CLI_RUN_FILE, run)
     return {"wp5_contract": str(out / WP5_CONTRACT_FILE), "wp5_contract_file_sha256": contract_sha,
             "contract_sha256": contract["contract_sha256"],
             "decision_record_sha256": contract["calibration_provenance"]["decision_record_sha256"]}
+
+
+def _cmd_wp5_unsupported(args: Any) -> dict[str, Any]:
+    """``wp5-contract --unsupported`` (reviewer ruling 2026-12-10 Q47 (1)): the UNSUPPORTED contract from the WP5
+    decision report (``wp5_unsupported_contract``), written once to ``<out>/wp5-contract.json`` with the run record;
+    ``--dry-run`` prints it and writes nothing."""
+    if args.resign_record is not None:
+        raise ValueError("--unsupported takes no --resign-record (the WP5 record is re-signed only for FROZEN_WP5, "
+                         "§4 :123)")
+    contract, bindings, code = wp5_unsupported_contract(
+        args.wp5_decision, args.wp5_decision_sha256, args.dev_fit, args.dev_fit_sha256, args.campaign_dir,
+        rehearsal=bool(args.rehearsal))
+    release_check = release_json_check(args.campaign_dir)  # reviewer ruling 2026-12-10 Q45 (b): report only
+    _report_release_check(release_check)
+    if args.dry_run:
+        print(json.dumps(contract, sort_keys=True))
+        return {"dry_run": True, "written": None}
+    out = Path(args.out)
+    out.mkdir(parents=True)
+    contract_sha = _write_new(out / WP5_CONTRACT_FILE, contract)
+    run = {"argv": args.argv, "rehearsal": bool(args.rehearsal), "unsupported": True, "decision": code,
+           "wp5_decision_sha256": args.wp5_decision_sha256, "dev_fit_sha256": args.dev_fit_sha256,
+           "bindings": bindings, "wp5_contract_path": str(out / WP5_CONTRACT_FILE),
+           "wp5_contract_file_sha256": contract_sha, "release_json_check": release_check}
+    _write_new(out / CLI_RUN_FILE, run)
+    return {"wp5_contract": str(out / WP5_CONTRACT_FILE), "wp5_contract_file_sha256": contract_sha,
+            "status": "UNSUPPORTED", "decision": code}
 
 
 def _cmd_freeze_3b(args: Any) -> dict[str, Any]:
@@ -4878,6 +5009,8 @@ def _parser() -> Any:
     w.add_argument("--dev-fit-sha256", required=True)
     w.add_argument("--resign-record", type=Path)
     w.add_argument("--dry-run", action="store_true")
+    # reviewer ruling 2026-12-10 Q47 (1): the UNSUPPORTED contract from a decision that is not eligible
+    w.add_argument("--unsupported", action="store_true")
     w.add_argument("--topup-campaign-dir", type=Path)
     e = sub.add_parser("evaluate", parents=[common, repl, topa])
     for flag in ("--manifest", "--receipt", "--campaign-dir", "--copy-receipt", "--asset-root", "--final-config",
@@ -4993,6 +5126,7 @@ __all__ = [
     "q_adm_residual_diagnostic",
     "read_emp_pmf_record",
     "refit_3b_kernel",
+    "release_json_check",
     "rq3_v4",
     "s7_block_v4",
     "score_cell_v4",
@@ -5005,6 +5139,7 @@ __all__ = [
     "wp5_contract_dev_check",
     "wp5_contract_values",
     "wp5_resign_rows",
+    "wp5_unsupported_contract",
     "write_dev_fit",
     "write_v4_freeze_bundle",
 ]
