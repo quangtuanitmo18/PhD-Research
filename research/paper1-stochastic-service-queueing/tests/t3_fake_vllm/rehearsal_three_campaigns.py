@@ -263,6 +263,21 @@ def parse_run_options(argv: Sequence[str]) -> dict[str, Any]:
     return {"lose_open_dev_selection_run": bool(ns.lose_open_dev_selection_run), "topup_cells": tuple(ns.topup)}
 
 
+def release_root_env(paper1_file: str, project: Path, env: dict[str, str]) -> dict[str, str]:
+    """Q44 installed layout (reviewer ruling 2026-12-10 Q44; batch plan (iii) R2 run 2): when the harness venv's
+    ``paper1`` is not this tree's ``src`` (a non-editable install, as in the image), the release root is named the way
+    the image's ``session.env`` names it, ``PAPER1_RELEASE_ROOT`` = the code root the driver runs (``chain.PROJECT``).
+    ``chain.chain_env`` drops the caller's ``PAPER1_*`` and sources no ``session.env`` on the Mac. A value already set
+    (Linux: ``session.env``) is never overridden; the editable layout gets nothing."""
+    from paper1.nvidia_release import RELEASE_ROOT_ENV
+
+    if env.get(RELEASE_ROOT_ENV):
+        return {}
+    if Path(paper1_file).resolve().is_relative_to((Path(project) / "src").resolve()):
+        return {}
+    return {RELEASE_ROOT_ENV: str(project)}
+
+
 # ---- the driver ------------------------------------------------------------------------------
 
 class Rehearsal:
@@ -276,6 +291,7 @@ class Rehearsal:
         self.root = chain.prepare_scratch(scratch, build_tree=not chain.ON_LINUX)
         self.logs = scratch / "logs"
         self.env = chain.chain_env(scratch)
+        self.env.update(release_root_env(chain.venv_paper1_file(self.env), chain.PROJECT, self.env))
         self.py = str(chain.HARNESS_VENV / "bin" / "python")
         self.ctl = str(chain.HARNESS_VENV / "bin" / "paper1ctl")
         self.outcomes = out / "outcomes.jsonl"
@@ -822,7 +838,8 @@ class Rehearsal:
         self.record("environment", None, None, 0, 0.0, "INFO", "",
                     paper1_file=self.chain.venv_paper1_file(self.env),
                     release_sha256=hashlib.sha256(self.chain.RELEASE.read_bytes()).hexdigest(),
-                    asset_receipt=str(self.chain.ASSETS_RECEIPT), on_linux=self.chain.ON_LINUX)
+                    asset_receipt=str(self.chain.ASSETS_RECEIPT), on_linux=self.chain.ON_LINUX,
+                    paper1_release_root=self.env.get("PAPER1_RELEASE_ROOT"))
         dev_ok = self.dev()
         dev3b_ok = self.dev3b() if dev_ok else False
         if not dev_ok:
