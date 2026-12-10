@@ -58,7 +58,7 @@ into the evidence; it keeps rc and the ``refused`` lines only.
 
 Usage (inside the container, from the code root; see the sheet):
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns run <scratch> <out> [--only STEP,...]
-        [--lose-open-dev-selection-run] [--topup STAGE/CELL ...] [--all-planned-runs]
+        [--lose-open-dev-selection-run [--loss-request-infix measurement]] [--topup STAGE/CELL ...] [--all-planned-runs]
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns mac-fit-dev <dev campaign copy> <asset root> <out>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns preflight-seam <root> <release> <campaign>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns collect-tiny <root> <manifest> <release> <campaign>
@@ -163,13 +163,34 @@ def first_replaceable_dev_run() -> str:
     return min(cmds.replaceable_dev_runs(), key=order.__getitem__)
 
 
-def client_timeout_loss_env(run_id: str, request_timeout_s: float) -> dict[str, str]:
+def client_timeout_loss_env(run_id: str, request_timeout_s: float, *, request_infix: str = "req") -> dict[str, str]:
     """Fake-engine fault that loses ``run_id`` to a client timeout: its first measured request (ids
-    ``<run_id>-req-<k>``; warm-up ids ``warmup-<run_id>-a<k>`` do not match) stops after its first chunk for longer
+    ``<run_id>-<request_infix>-<k>``; v4 measured ids use ``measurement``, see ``split_loss_infix_option``; warm-up ids
+    ``warmup-<run_id>-a<k>`` / ``<run_id>-warmup-<k>`` do not match) stops after its first chunk for longer
     than the signed request timeout, once. The client times out, the engine is confirmed quiescent, and the run ends
     PARTIAL CLIENT_TIMEOUT_CONFIRMED_STOP (the loss record 1 §6.1 a replaces)."""
-    return {"FAKE_VLLM_STALL_MID_STREAM_MATCH": f"{run_id}-req-", "FAKE_VLLM_STALL_MID_STREAM_COUNT": "1",
+    return {"FAKE_VLLM_STALL_MID_STREAM_MATCH": f"{run_id}-{request_infix}-", "FAKE_VLLM_STALL_MID_STREAM_COUNT": "1",
             "FAKE_VLLM_STALL_MID_STREAM_S": str(float(request_timeout_s) + LOSS_STALL_MARGIN_S)}
+
+
+# R2 run 2 (2026-12-10): a v4 DEV run's measured requests carry the workload inventory's ids
+# ``<run_id>-measurement-<00000>`` (nvidia_workload), not ``<run_id>-req-<k>``; the default is kept (pinned) and
+# ``--loss-request-infix measurement`` names the measured ids (tests/test_rehearsal_loss_request_ids.py).
+LOSS_REQUEST_INFIX_DEFAULT = "req"
+
+
+def split_loss_infix_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
+    """``--loss-request-infix INFIX`` (default ``req``): the middle part of the lost run's measured request ids the
+    fake engine stalls. Returns the option and the remaining ``run`` options."""
+    rest: list[str] = []
+    infix = LOSS_REQUEST_INFIX_DEFAULT
+    it = iter(argv)
+    for a in it:
+        if a == "--loss-request-infix":
+            infix = next(it)
+        else:
+            rest.append(a)
+    return {"loss_request_infix": infix}, rest
 
 
 def config_request_timeout_s(config: Path) -> float:
@@ -300,9 +321,11 @@ class Rehearsal:
         self.set_sizes()
 
     def set_options(self, *, lose_open_dev_selection_run: bool = False,
-                    topup_cells: Sequence[tuple[str, str]] = ()) -> None:
+                    topup_cells: Sequence[tuple[str, str]] = (),
+                    loss_request_infix: str = LOSS_REQUEST_INFIX_DEFAULT) -> None:
         """Contingent stages (module docstring); the defaults keep the 2026-12-07 order."""
         self.lose_run = bool(lose_open_dev_selection_run)
+        self.loss_request_infix = str(loss_request_infix)
         self.topup_cells = tuple((str(a), str(b)) for a, b in topup_cells)
 
     def set_sizes(self, *, all_planned_runs: bool = False) -> None:
@@ -590,7 +613,8 @@ class Rehearsal:
         lost = first_replaceable_dev_run()
         if lost not in runs:
             runs = [*runs, lost]
-        fault = client_timeout_loss_env(lost, config_request_timeout_s(self.chain.PROJECT / "configs" / f"{DEV}.toml"))
+        fault = client_timeout_loss_env(lost, config_request_timeout_s(self.chain.PROJECT / "configs" / f"{DEV}.toml"),
+                                        request_infix=getattr(self, "loss_request_infix", LOSS_REQUEST_INFIX_DEFAULT))
         self.collect(DEV, runs, fault_env=fault)  # rc 2 expected: a PARTIAL run leaves the campaign incomplete
         if self._dev_pending_runs():  # the stop halted the campaign before its other runs: resume once, no fault
             self.collect(DEV, runs, step=f"{DEV}.collect-resume")
@@ -892,8 +916,9 @@ def main(argv: list[str]) -> int:
         only = rest[3].split(",") if len(rest) > 3 and rest[2] == "--only" else None
         if only is None:
             sizes, opts = split_size_options(rest[2:])
+            infix, opts = split_loss_infix_option(opts)
             r.set_sizes(**sizes)
-            r.set_options(**parse_run_options(opts))
+            r.set_options(**parse_run_options(opts), **infix)
             r.all()
         else:
             for name in only:  # e.g. "front:nvidia-campaign-v4-dev" (Mac part)
