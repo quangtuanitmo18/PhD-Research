@@ -16,3 +16,12 @@ Run by the controller overnight at the researcher's request ("run tests only"). 
    - G1 pins: `test_nvidia_release_v4_campaigns::test_descriptor_binds_every_v4_config` (`122 == 112`: record 1 set 122 runs; the pin needs that record cited); `test_release_hash_sync_tool::test_the_operator_guide_pins_the_current_file_count` (the operator guide still says 99 files; the interim descriptor tracks 104).
    - No other failure.
 4. **Stale-descriptor IDs for the G1 report (reviewer request):** in this run the only descriptor-related failures left are those in 3 (`t11`, `test_descriptor_binds_every_v4_config`); the other t12 descriptor tests, the release_v4_campaigns staging/count tests and the two `--gate` chain tests did not fail under the interim descriptor `5a62753`. G1 must re-check all 13 IDs after the official re-sync.
+
+## Second run, 2026-12-11: 4 parallel parts + 1 serial part (not G1)
+
+- Code: HEAD `b5b0844`; same worktree and venv; port 8000 free; free disk 59–60 GB throughout (each part's basetemp deleted after it).
+- Wall time 1 h 54 min (parallel phase 1 h 12 min, serial 42 min) — not faster than the 1 h 31 min sequential run, because the new slow `tests/analysis/test_s11_v4_run_world_gates.py` (`1257722`, 54 min of one part; runs whenever the file is named) dominated one part, and the CRPS tests already use several processes.
+- Parallel parts: 5 309 passed, 7 failed, 1 error. Serial part: 1 043 passed, 72 failed, 500 errors (MLX/engine environment as before).
+- New relative to the first run: `tests/test_t3_final_qualify_v4.py::test_final_qualify_on_the_fake_engine_with_the_init_campaign_manifest` (rc 2) and `tests/analysis/workload/test_pool_build.py::test_template_contract` (fixture error). Rerun alone: **2 passed** (17 min 34 s) — so both failed only under parallel load (the T3 test binds port 8000 and other parts were running; the pool test shares a fixture resource). Both now go to the serial part.
+- Remaining failures, all known: environment (MLX/engine suites; `release-assets-v1/workloads` missing: m2_challenger, two calibration, two operator_workflow, t11) and the two G1 pins (`122 == 112`; operator guide's 99 files).
+- For G1: run the slow world test as its own lane, start the parallel parts with it, and expect about 1 h 15 min wall time plus the MLX suites in the fresh worktree.
