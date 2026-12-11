@@ -910,7 +910,7 @@ def eligible_kernel_from_dev_fit(path: Path, expected_sha256: str) -> dict[str, 
     return out
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="WP5 G1-G7 evaluation and the section 4 decision (pre-FINAL gate).")
     parser.add_argument("--campaign-dir", type=Path, required=True)
     parser.add_argument("--asset-root", type=Path, required=True)
@@ -933,7 +933,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--rehearsal", action="store_true",
         help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)",
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         print(f"refusing to overwrite {args.out}", file=sys.stderr)
         return 2
