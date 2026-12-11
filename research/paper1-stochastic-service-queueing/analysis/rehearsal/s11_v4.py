@@ -222,6 +222,16 @@ FINAL_HASHES_FILE: Final = "final-schedule-hashes.json"
 # --rehearsal`` (dry run, a re-sign record with the stand-in signer REHEARSAL_NOT_A_SIGNATURE, write).
 WP5_MODES: Final = ("synthetic", "gates")
 ATTESTED_STANDINS: Final = (("--g1", "G1"), ("--g3-dry-run", "G3"), ("--g4", "G4"), ("--g6", "G6"), ("--g7", "G7"))
+# Reviewer ruling 2026-12-11 round 11 point 5: the "gates" mode computes G3, G6 and G7 with wp5-attest
+# (``analysis.preregistered.wp5_attest``); stand-ins remain only where the world has no input:
+# G1 (no qualification report, no admission session traces, no raw_metrics in a world tree) and G4 (a clean
+# checkout at a release commit with its release Python, not a world quantity).
+ATTESTED_COMPUTED: Final = (("--g3-dry-run", "G3"), ("--g6", "G6"), ("--g7", "G7"))
+STANDINS_LEFT: Final = {
+    "G1": "world tree has no qualification/qualification-report.json, no admission session traces and no "
+          "raw_metrics: wp5_attest --gate G1 refuses WP5_ATTEST_INPUT_MISSING on it",
+    "G4": "needs a clean checkout at the release commit and the release Python (not world data)",
+}
 STANDIN_NOTE: Final = "REHEARSAL_NOT_AN_ATTESTATION"
 STANDIN_EVIDENCE: Final = ("REHEARSAL stand-in on synthetic world data (reviewer ruling 2026-12-10 Q47 (2)); "
                            "not an attestation")
@@ -402,6 +412,40 @@ def _pv4_out(argv: Sequence[Any]) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
+def _world_attest(partial: dict[str, Any], dev: Any, fit_path: Path, fit_sha: str, att: Path, *,
+                  code_commit: str | None) -> list[Any]:
+    """G3, G6, G7 by ``wp5_attest`` on the world DEV tree (``--rehearsal``); returns the ``wp5_gates`` flags. G7 reads
+    this checkout's records and the ancestry of its HEAD (the release commit of a world run)."""
+    import contextlib
+    import io
+
+    from analysis.preregistered import wp5_attest as wa
+
+    head = _code_commit()
+    flags: list[Any] = []
+    for flag, gate in ATTESTED_COMPUTED:
+        path = att / f"{gate.lower()}.json"
+        if gate == "G7":
+            argv = ["--gate", gate, "--out", path, "--rehearsal", "--code-commit", code_commit or head,
+                    "--repo", RESIGN_TEMPLATE.parents[2], "--release-commit", head]
+        else:
+            argv = ["--gate", gate, "--out", path, "--rehearsal", "--code-commit", code_commit or head,
+                    "--campaign-dir", dev.campaign_dir, "--asset-root", dev.asset_root, "--config", dev.config,
+                    "--dev-fit", fit_path, "--expected-dev-fit-sha256", fit_sha]
+        t0 = time.perf_counter()
+        err, sout = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(sout):
+            code = wa.main([str(a) for a in argv])
+        partial["steps"].append({"cmd": f"wp5-attest {gate}", "argv": [str(a) for a in argv], "exit_code": code,
+                                 "out": str(path), "seconds": time.perf_counter() - t0})
+        if code != 0:
+            raise WorldRunRefused(f"wp5_attest --gate {gate} refused (exit {code}): {err.getvalue().strip()[-2000:]}",
+                                  partial=partial, stderr=err.getvalue())
+        flags += [flag, path]
+    partial["wp5_standins_left"] = dict(STANDINS_LEFT)
+    return flags
+
+
 def _world_wp5_gates(partial: dict[str, Any], dev: Any, fit_run: Mapping[str, Any], out: Path, *,
                      code_commit: str | None) -> Path:
     """The ELIGIBLE branch (reviewer ruling 2026-12-10 Q47 (2)): ``wp5_gates`` CLI -> ``wp5-contract --rehearsal``
@@ -417,12 +461,13 @@ def _world_wp5_gates(partial: dict[str, Any], dev: Any, fit_run: Mapping[str, An
     winner = (json.loads(fit_path.read_text(encoding="utf-8")).get("selection_report") or {}).get("winning_family")
     att = out / "attest"
     att.mkdir()
-    standins = [x for flag, gate in ATTESTED_STANDINS
+    standins = [x for flag, gate in ATTESTED_STANDINS if gate in STANDINS_LEFT
                 for x in (flag, write_standin_attestation(att / f"{gate.lower()}.json", gate))]
+    computed = _world_attest(partial, dev, fit_path, fit_sha, att, code_commit=code_commit)
     decision = out / "wp5-decision.json"
     argv = ["--rehearsal", "--campaign-dir", dev.campaign_dir, "--asset-root", dev.asset_root,
             *(["--winning-family", winner] if winner else []), "--dev-fit", fit_path,
-            "--expected-dev-fit-sha256", fit_sha, *standins, "--out", decision]
+            "--expected-dev-fit-sha256", fit_sha, *standins, *computed, "--out", decision]
     t0 = time.perf_counter()
     err, sout = io.StringIO(), io.StringIO()
     with contextlib.redirect_stderr(err), contextlib.redirect_stdout(sout):

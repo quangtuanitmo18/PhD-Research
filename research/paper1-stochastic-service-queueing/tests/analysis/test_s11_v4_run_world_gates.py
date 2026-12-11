@@ -1,8 +1,9 @@
 """Reviewer ruling 2026-12-10 Q47 (2): the ELIGIBLE branch on the world tree.
 
 ``s11_v4.run_world(wp5="gates")``: the DEV tree with the WP5 records (``v4_tree.write_world_tree(wp5_records=True)``)
--> ``fit-dev`` -> the real ``wp5_gates`` CLI (G2 and G3 support from the tree; G1, the G3 dry run, G4, G6, G7 from
-stand-in files labelled ``REHEARSAL_NOT_AN_ATTESTATION``, as R2 run 1) -> ``pipeline_v4 wp5-contract --rehearsal``
+-> ``fit-dev`` -> ``wp5_attest`` G3 dry run, G6, G7 (reviewer ruling 2026-12-11 round 11 point 5) -> the real ``wp5_gates``
+CLI (G2 and G3 support from the tree; G1 and G4 from stand-in files labelled ``REHEARSAL_NOT_AN_ATTESTATION``, the
+gates the world tree has no input for) -> ``pipeline_v4 wp5-contract --rehearsal``
 (dry run, re-sign record with the stand-in signer ``REHEARSAL_NOT_A_SIGNATURE``, write) -> ``freeze`` with that
 contract -> ``fit-dev`` 3B -> ``freeze-3b`` -> ``evaluate`` -> ``display_v4.render_all``.
 
@@ -56,7 +57,9 @@ def ran(tmp_path_factory):
 def test_gates_mode_runs_the_real_gates_writer_and_chain(ran):
     out, refused = ran
     assert refused is None, refused and refused.stderr
-    assert [s["cmd"] for s in out["steps"]] == ["fit-dev", "wp5-gates", "wp5-contract --dry-run", "wp5-contract",
+    # reviewer ruling 2026-12-11 round 11 point 5: G3, G6 and G7 by wp5-attest before the gates CLI
+    assert [s["cmd"] for s in out["steps"]] == ["fit-dev", "wp5-attest G3", "wp5-attest G6", "wp5-attest G7",
+                                               "wp5-gates", "wp5-contract --dry-run", "wp5-contract",
                                                "freeze", "fit-dev", "freeze-3b", "evaluate"]
     assert all(s["exit_code"] == 0 for s in out["steps"])
     assert all("--rehearsal" in s["argv"] for s in out["steps"])
@@ -77,9 +80,18 @@ def test_the_decision_is_eligible_from_the_tree_and_labelled_standins(ran):
     assert support["support_basis"] == wg.G3_WINNER_BASIS and support["provisional"] is False
     assert support["max_supported_c_adm"] == 16
     assert all(support["counts"][str(c)] >= wg.N_MIN for c in range(1, 17))
-    assert g3["outcome"] == "PASS" and g3["dry_run"]["note"] == s11.STANDIN_NOTE
-    for gate in ("G1", "G4", "G6", "G7"):
+    # reviewer ruling 2026-12-11 round 11 point 5: the G3 dry run, G6 and G7 are computed by wp5-attest; the labelled
+    # stand-ins remain only for G1 and G4 (s11.STANDINS_LEFT: the world tree has no input for them)
+    from analysis.preregistered import wp5_attest as wa
+
+    assert g3["outcome"] == "PASS" and g3["dry_run"]["note"] == wa.NOTE_TEXT["G3"]
+    for gate in ("G6", "G7"):
+        assert report["gates"][gate]["note"] == wa.NOTE_TEXT[gate] and report["gates"][gate]["outcome"] == "PASS"
+    for gate in ("G1", "G4"):
         assert report["gates"][gate]["note"] == s11.STANDIN_NOTE and report["gates"][gate]["outcome"] == "PASS"
+    assert sorted(out["wp5_standins_left"]) == ["G1", "G4"] == sorted(s11.STANDINS_LEFT)
+    g6 = json.loads(Path(report["gates"]["G6"]["path"]).read_text())
+    assert g6["rehearsal"] is True and all(r["blocks"] >= 2 for r in g6["checks"]["drift_table"].values())
     assert report["eligible_kernel"]["dev_fit_sha256"] == out["fit_7b"]["dev_fit_sha256"]
 
 
