@@ -386,3 +386,43 @@ def test_3b_with_full_support_keeps_the_parents_contract(tmp_path, man7b, world7
     assert fit.mean_preservation["g3_support_3b"]["max_supported_c_adm"] == 16
     m3 = _freeze3b(fit, man7b, world7b[1], dev)
     assert _q1_of(m3) == _q1_of(man7b)
+
+
+def test_g1_3b_not_passed_makes_the_3b_m3_unsupported(tree3b, man7b, world7b, dev3b, monkeypatch):
+    """Gate readings note 2026-12-11 §1 point 2: a G1-3B file (wp5_attest) whose outcome is not PASS makes the 3B M3
+    UNSUPPORTED with the reason (Q31 (a) principle); PASS and no file leave the 3B contract as before."""
+    monkeypatch.setattr(wp5_gates, "N_MIN", 1)
+    fit = pv4.fit_3b_v4(tree3b.campaign, tree3b.assets, tree3b.config, parent=man7b)
+    assert fit.mean_preservation["g3_support_3b"]["max_supported_c_adm"] >= 1
+    plain = pv4.v4_block(_freeze3b(fit, man7b, world7b[1], dev3b))
+    assert plain["wp5_status"]["status"] == "FROZEN_WP5"
+    passed = pv4.v4_block(_freeze3b(fit, man7b, world7b[1], dev3b, g1_3b={"outcome": "PASS", "sha256": "a" * 64}))
+    assert passed["wp5_status"] == plain["wp5_status"]
+    for outcome in ("FAIL", "INCONCLUSIVE"):
+        m3 = _freeze3b(fit, man7b, world7b[1], dev3b, g1_3b={"outcome": outcome, "sha256": "b" * 64})
+        b = pv4.v4_block(m3)
+        assert b["wp5_status"]["status"] == "UNSUPPORTED"
+        assert b["wp5_status"]["reason"].startswith(pv4.G1_3B_NOT_PASSED) and "b" * 64 in b["wp5_status"]["reason"]
+        assert _q1_of(m3) == b["wp5_status"] and m3.service_model is not None
+    assert _q1_of(man7b)["status"] == "FROZEN_WP5"  # the 7B gate is not affected
+
+
+def test_read_g1_3b_binds_the_file_by_its_sha256(tmp_path):
+    import hashlib
+
+    path = tmp_path / "g1-3b.json"
+    path.write_text(json.dumps({"gate": "G1-3B", "outcome": "FAIL", "evidence": ["x"], "note": "n"}))
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert pv4.read_g1_3b(path, sha)["outcome"] == "FAIL"
+    with pytest.raises(ValueError, match="G1_3B_NOT_PASSED"):
+        pv4.read_g1_3b(path, "0" * 64)
+    other = tmp_path / "g1.json"
+    other.write_text(json.dumps({"gate": "G1", "outcome": "PASS", "evidence": [], "note": None}))
+    with pytest.raises(ValueError, match="expected 'G1-3B'"):
+        pv4.read_g1_3b(other, hashlib.sha256(other.read_bytes()).hexdigest())
+    args = pv4._parser().parse_args(["freeze-3b", "--out", "o", "--campaign-dir", "c", "--asset-root", "a",
+                                     "--config", "k", "--dev-fit", "f", "--dev-fit-sha256", "s", "--wp5-contract",
+                                     "w", "--final-config", "fc", "--final-schedule-hashes", "h",
+                                     "--sealed-final-inventory-sha256", "x", "--g1-3b", str(path),
+                                     "--g1-3b-sha256", sha])
+    assert args.g1_3b == path and args.g1_3b_sha256 == sha

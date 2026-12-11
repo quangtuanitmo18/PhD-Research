@@ -2287,9 +2287,12 @@ def freeze_3b_v4(
     final_plans: Mapping[str, Any],
     train_rho_rows: Sequence[Mapping[str, Any]] | None = None,
     h1b: Mapping[str, Any] | None = None,
+    g1_3b: Mapping[str, Any] | None = None,
 ) -> Any:
     """Freeze the 3B v4 manifest (Plan D Task 6) from ``fit_3b_v4``'s DEV-3B fit and its parent 7B
-    manifest. ``final_schedule_hashes`` are exactly the E5 runs of ``final_plans``. The queue contract
+    manifest. ``g1_3b`` (gate readings note 2026-12-11 §1 point 2): the attested G1-3B file (``wp5_attest``); an
+    outcome other than PASS makes the 3B M3 UNSUPPORTED with the reason (``G1_3B_NOT_PASSED``); the 7B gate is not
+    affected. Without it the freeze is unchanged. ``final_schedule_hashes`` are exactly the E5 runs of ``final_plans``. The queue contract
     is the parent's frozen FROZEN_WP5 contract (DR-2 R4.6: the K rule is kept) or UNSUPPORTED with a
     reason. A ``*_rho`` refit is frozen with its OPEN-DEV-3B TRAIN rows (clamp (0.20, 0.85) checked by
     ``freeze_models``). The v4 block adds ``refit_3b``; ``rho_fit_rows`` is "OPEN-DEV-3B TRAIN"."""
@@ -2317,6 +2320,9 @@ def freeze_3b_v4(
             raise ValueError("freeze_3b_v4: a FROZEN_WP5 q1_state_contract must be the parent's frozen contract "
                              "(DR-2 R4.6: the K rule frozen on 7B is kept)")
         own = _contract_3b(parent_q1, support)  # Q31 (a): 3B's own max_supported_c_adm
+        if g1_3b is not None and g1_3b.get("outcome") != "PASS":
+            # gate readings note 2026-12-11 §1 point 2 (same principle as Q31 (a)): 3B telemetry not qualified
+            own = {"status": "UNSUPPORTED", "reason": g1_3b_reason(g1_3b)}
         if own["status"] == "UNSUPPORTED":
             contract, wp5_status = own, dict(own)
         else:
@@ -2334,6 +2340,26 @@ def freeze_3b_v4(
                        final_plans=final_plans, h1b=h1b, train_rho_rows=train_rho_rows,
                        rho_fit_rows=V4_RHO_FIT_ROWS_3B,
                        extra_block={REFIT_3B_BLOCK_KEY: dict(refit), G3_SUPPORT_3B_KEY: dict(support)})
+
+
+G1_3B_NOT_PASSED: Final = "G1_3B_NOT_PASSED"
+G1_3B_RECORD: Final = "gate readings note 2026-12-11 §1 point 2; reviewer ruling 2026-12-08 Q31 (a)"
+
+
+def g1_3b_reason(g1_3b: Mapping[str, Any]) -> str:
+    """The UNSUPPORTED reason of a 3B M3 whose G1-3B file did not pass."""
+    return (f"{G1_3B_NOT_PASSED}: the G1 telemetry checks on the COMPLETE external3b runs gave "
+            f"{g1_3b.get('outcome')!r} (file SHA-256 {g1_3b.get('sha256')}); {G1_3B_RECORD}")
+
+
+def read_g1_3b(path: Path, expected_sha256: str) -> dict[str, Any]:
+    """The attested G1-3B file (``wp5_attest --gate G1-3B``) bound by its SHA-256."""
+    from analysis.preregistered.wp5_gates import attested_gate
+
+    body = attested_gate("G1-3B", Path(path))
+    if body["sha256"] != expected_sha256:
+        raise ValueError(f"{G1_3B_NOT_PASSED}: {path} SHA-256 {body['sha256']} is not the expected {expected_sha256}")
+    return body
 
 
 def _support_3b_of(fit3b: DevFit, parent: Any) -> dict[str, Any]:
@@ -4812,8 +4838,11 @@ def _cmd_freeze_3b(args: Any) -> dict[str, Any]:
         dev3, _ = _dev_rows_of_provenance(fit3.provenance, fit3.model_id, args.campaign_dir, args.asset_root,
                                           args.config, label="freeze-3b", **_topup_args(args))
         rows = list(dev3.train_rho)
+    if (args.g1_3b is None) != (args.g1_3b_sha256 is None):
+        raise ValueError("freeze-3b: --g1-3b and --g1-3b-sha256 go together")
+    g1_3b = None if args.g1_3b is None else read_g1_3b(args.g1_3b, args.g1_3b_sha256)
     manifest = freeze_3b_v4(fit3, parent=parent, q1_state_contract=q1, final_schedule_hashes=hashes,
-                            final_plans=final_plans, train_rho_rows=rows)
+                            final_plans=final_plans, train_rho_rows=rows, g1_3b=g1_3b)
     out = Path(args.out)
     out.mkdir(parents=True)
     info = write_v4_freeze_bundle(manifest, out / MODEL_FREEZE_DIR,
@@ -4826,6 +4855,8 @@ def _cmd_freeze_3b(args: Any) -> dict[str, Any]:
            "dev_fit_sha256": args.dev_fit_sha256, "parent_manifest_sha256": parent.manifest_sha256,
            "wp5_contract_file_sha256": contract_sha, "final_schedule_hashes_file_sha256": hashes_sha,
            "model_freeze": _freeze_info(info), "mu_hat_check": check}
+    if g1_3b is not None:  # gate readings note 2026-12-11 §1 point 2
+        run["g1_3b"] = {"path": g1_3b["path"], "sha256": g1_3b["sha256"], "outcome": g1_3b["outcome"]}
     _write_new(out / CLI_RUN_FILE, run)
     return {"out": str(out), "receipt_sha256": info["receipt_sha256"], "mu_hat_check": check["status"]}
 
@@ -5026,7 +5057,10 @@ def _parser() -> Any:
     f.add_argument("--model-id", choices=[H3_MODEL_ID, EXTERNAL_MODEL_ID], required=True)
     z = sub.add_parser("freeze", parents=[common, dev, repl, topa, frz])
     z.add_argument("--pre-final-gate", type=Path)
-    sub.add_parser("freeze-3b", parents=[common, dev, topa, frz, parent])
+    z3 = sub.add_parser("freeze-3b", parents=[common, dev, topa, frz, parent])
+    # gate readings note 2026-12-11 §1 point 2: the attested G1-3B file (wp5_attest --gate G1-3B)
+    z3.add_argument("--g1-3b", type=Path)
+    z3.add_argument("--g1-3b-sha256")
     w = sub.add_parser("wp5-contract", parents=[common, repl])
     w.add_argument("--campaign-dir", type=Path, required=True)
     w.add_argument("--wp5-decision", type=Path, required=True)
