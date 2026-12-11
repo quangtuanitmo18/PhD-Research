@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "bbc7f6ba2f4cbe50306e18e44440733e792d6d028375ed57c432417b8c8cdaef",
+  "build_code_sha256": "bde95c46d8b973599625bc6e55d1c6cd333f105c1356931c6f54a88345f42493",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -50,7 +50,7 @@
     "environment/nvidia/OPERATOR_HANDOFF.md": "914f3a3521b8d1fcfae3442eac8471b2301535e90ad3d1cf8090abeab43cd3e0",
     "environment/nvidia/build-release.sh": "15b81a5819ea5760b78f7e0939fd06c9f2118f40441e4ffe0f17c4ffa759a8dc",
     "environment/nvidia/entrypoint.sh": "e389a5af3f0a31299c768be10a56ade02e6b3d6603f03ce9bcdd498b3a377d42",
-    "environment/nvidia/prepare-operator-inputs.py": "50a5b78b8dd5a628a4a52e193e0374330714f38285cb933e983605ba6be48eaf",
+    "environment/nvidia/prepare-operator-inputs.py": "5a9cf9c7926efd5cd19dcbec22ebb7385b74707ab8ddc763d8ffdde5bab8182b",
     "environment/nvidia/release-assets-v2-i6/manifest.json": "bd3443db8e6ac71446f65b603de46b1d6d2c2a90ab8670827cbdf4e7c0c301a3",
     "environment/nvidia/session.env": "cb1dd3f15078e487602dbb383a1e2527f1ff0ea2366afbe201d492d7da000c82",
     "experiments/patches/vllm-0.25.0-admission.patch": "88152fe8a48b5c27300f7856d7dc7a74324adfbeb508dff67cb74aabd2f0434e",
@@ -96,7 +96,7 @@
     "src/paper1/nvidia_campaign.py": "7697a133530c26ecee352cb8d31def3198eca34acf23112dff85b255aeb86512",
     "src/paper1/nvidia_capacity_cl.py": "a5d16358a5b08b482686f871b1309ebde538c8e59daec0afddca4ad88497a416",
     "src/paper1/nvidia_capacity_qualification.py": "794983bb9db54100ba0ab525dafdbc59e7bf8ddfe081e61ebf8c9c88488cc126",
-    "src/paper1/nvidia_commands.py": "79fd055d4857c95f245296d97861aeb46d54d15ec819a72e8c5338b02ffed87c",
+    "src/paper1/nvidia_commands.py": "49beda076739fe58c09e966784a4662d776db9419c68920dd6871db9177c9992",
     "src/paper1/nvidia_contract.py": "b15c46810c815c1f6131f5bf22142f7a54ee374cc7cf4433f30c9ddf3bfab09c",
     "src/paper1/nvidia_evidence.py": "f9fb04eb8906e921865e5011db0d55bb21e200ce2441b8a8c8f902f0163839a0",
     "src/paper1/nvidia_feasibility.py": "7ebe2f713f1a1ba284cc4ecdf67ea7f956132735595e39db437a39faea28f603",
