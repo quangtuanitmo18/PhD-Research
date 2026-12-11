@@ -232,7 +232,7 @@ Measured on the Mac (Apple Silicon, main `.venv`, Python 3.12) on 2026-12-11, on
 | `wp5_attest --gate G6` (ii) | 64 s | world tree | the same simulation plus the drift table and the reconciliation |
 | `wp5_attest --gate G4` (ii) | 1.2 s (PASS, outcome `passed`) | this checkout at d76dfdc | one pytest process plus the `analysis_code_hash` process |
 | `wp5_attest --gate G7` (ii) | 0.1 s | this checkout | |
-| `train_only_report_v4` (ii) | 197 s with B = 2 (test value); **B = 2 000 not run** | world tree | one hazard refit about 65 s on 30 000 rows; §1.4 with B = 2 000 needs 2 001 refits: about 36 h on these rows, more on the main DEV rows; on pilot-2 TRAIN rows (7 920 rows) one refit took 50 s, so about 28 h (PILOT_ONLY). **Stop and report before relying on this step: the signed B = 2 000 cannot finish in a working day on the Mac; the reviewer decides (Category B: B, the estimator settings or where it runs).** |
+| `train_only_report_v4` (ii) | 197 s with B = 2 (test value); **B = 2 000 not run** | world tree | one hazard refit about 65 s on 30 000 rows; §1.4 with B = 2 000 needs 2 001 refits: about 36 h on these rows, more on the main DEV rows; on pilot-2 main7b TRAIN rows (7 920 rows, 8 runs; read only) §1.4 with B = 10 took 762 s (about 70 s per resample), so B = 2 000 about 39 h (PILOT_ONLY: a run time, not a result). **Stop and report before relying on this step: the signed B = 2 000 cannot finish in a working day on the Mac; the reviewer decides (Category B: B, the estimator settings or where it runs).** |
 | `wp5_gates` (ii) | 3.1 s | world tree | with the five attested files |
 
 ## D. Rehearsal
