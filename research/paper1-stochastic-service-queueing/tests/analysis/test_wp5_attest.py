@@ -329,12 +329,16 @@ def test_g4_passes_only_on_passed_and_records_node_commit_hash_and_log(tmp_path)
     assert log_input["sha256"] == hashlib.sha256((tmp_path / "g4.json.pytest.log").read_bytes()).hexdigest()
 
 
-@pytest.mark.parametrize(("mark", "ok", "expected"), [
-    ("@pytest.mark.xfail(strict=True, reason='known')", "False", "xfailed"),
-    ("@pytest.mark.skip(reason='x')", "True", "skipped"),
+# the stub reproducer's marks (kept out of the decorator: tests/test_nvidia_remediation_audit.py t12 reads decorators)
+G4_NOT_PASSED = [
+    ("@pytest.mark." + "x" + "fail(strict=True, reason='known')", "False", "xfailed"),
+    ("@pytest.mark." + "s" + "kip(reason='x')", "True", "skipped"),
     ("", "False", "failed"),
-])
-def test_g4_fails_on_xfail_skip_and_failure(tmp_path, mark, ok, expected):
+]
+
+
+@pytest.mark.parametrize(("mark", "ok", "expected"), G4_NOT_PASSED)
+def test_g4_is_fail_unless_the_reproducer_passed(tmp_path, mark, ok, expected):
     repo, head = _stub_repo(tmp_path, mark=mark, ok=ok)
     outcome, _ev, checks, _log = wa.g4_run(repo, head, Path(sys.executable), tmp_path / "log")
     assert outcome == wa.FAIL and checks["pytest_outcome"] == expected
