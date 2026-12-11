@@ -1,0 +1,7 @@
+paper1: <scratchpad>/t3-harness-venv-r2run2/lib/python3.12/site-packages/paper1/__init__.py
+release_root: <P>
+nvidia_commands.replacement_plan: (['nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47'], [])
+nvidia_replacement.replacement_plan: (['nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47'], [])
+---
+paper1: <scratchpad>/t3-harness-venv-r2run2/lib/python3.12/site-packages/paper1/__init__.py
+REFUSED ReleaseRootNotFoundError RELEASE_ROOT_NOT_FOUND: tried PAPER1_RELEASE_ROOT (unset) and <scratchpad>/t3-harness-venv-r2run2/lib/python3.12 (no pyproject.toml); source environment/nvidia/session.env (guide C4) or set PAPER1_RE

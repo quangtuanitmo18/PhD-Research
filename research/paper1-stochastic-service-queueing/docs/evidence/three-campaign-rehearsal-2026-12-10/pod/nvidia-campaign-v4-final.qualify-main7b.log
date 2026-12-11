@@ -1,0 +1,6 @@
+$ <scratchpad>/t3-harness-venv-r2run2/bin/paper1ctl qualify --campaign nvidia-campaign-v4-final --root <scratchpad>/r2run2/run/scratch/campaigns --authorization <scratchpad>/r2run2/run/scratch/campaigns/nvidia-campaign-v4-final/manifest/qualify-authorization.json --model main7b --release <P>/environment/nvidia/release.json
+rc=2
+--- stdout
+
+--- stderr
+qualify --model failed: ValueError: RUNTIME_CONFIG_KEY_NOT_ALLOWED: ['dev3b_scenario_freeze_path', 'dev_scenario_freeze_path']

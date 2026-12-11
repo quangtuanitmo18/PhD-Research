@@ -1,0 +1,72 @@
+{
+  "adapter_kind": "open_loop_precomputed",
+  "attempted_count": 22,
+  "budget_usage": {
+    "authorization_elapsed_seconds": 11267.118896,
+    "authorization_estimated_usd": 6.8547,
+    "authorization_sha256": "73070b975132212fc29c689a98e0c419d2c193a6a69750e1f80665f6c6949713",
+    "billed_seconds": 14838.0,
+    "billing_quantum_seconds": 1.0,
+    "budget_scope": "PER_AUTHORIZATION",
+    "by_authorization": {
+      "36ce752ba938be30d950eb56b688449a3e55c7d901dd77fa83c2e1539f984d8e": {
+        "elapsed_seconds": 825.2843438751289,
+        "estimated_usd": 0.502483,
+        "max_seconds": 7200.0,
+        "max_usd": 5.0
+      },
+      "6d93dc7bd88c135858a28a4bbefb5c21a31866ffa3b45b1d63ad4958fcb06a8a": {
+        "elapsed_seconds": 2744.93192362505,
+        "estimated_usd": 1.669875,
+        "max_seconds": 14400.0,
+        "max_usd": 10.0
+      },
+      "73070b975132212fc29c689a98e0c419d2c193a6a69750e1f80665f6c6949713": {
+        "elapsed_seconds": 11267.118896,
+        "estimated_usd": 6.8547,
+        "max_seconds": 400000.0,
+        "max_usd": 260.0
+      }
+    },
+    "campaign_id": "nvidia-campaign-v4-dev",
+    "clock_session_id": "darwin_boottime:1794998400.908108",
+    "cost_model_note": "upper_estimate_only_does_not_stop_provider_pod_billing",
+    "cumulative_elapsed_seconds": 14837.335164,
+    "cumulative_estimated_usd": 9.02645,
+    "engine_quiescence_confirmed": false,
+    "hourly_rate_usd": 2.19,
+    "last_clock_reading": 1810757.593911,
+    "max_seconds": 400000.0,
+    "max_usd": 260.0,
+    "phase_checks": {
+      "await": 4137,
+      "dispatch": 4138,
+      "drain": 60,
+      "stage_boundary": 173,
+      "startup": 6,
+      "warmup": 58
+    },
+    "provider_billing_stopped_by_harness": false,
+    "remaining_seconds": 388732.881104,
+    "schema_version": "paper1-nvidia-budget-usage-v2",
+    "stop_confirmed": false,
+    "storage_reserve_usd": 0.0,
+    "unconfirmed_stop_id": "a624ac611b9c4e368ae6322e4bffdfad",
+    "unconfirmed_stop_reason": "CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_REQUEST",
+    "unsafe_unconfirmed_stop": true
+  },
+  "campaign_id": "nvidia-campaign-v4-dev",
+  "cancelled_count": 1,
+  "completed_count": 21,
+  "engine_quiescence_confirmed": false,
+  "reason": "BUDGET_CEILING_EXCEEDED",
+  "run_id": "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47",
+  "schema_version": "paper1-nvidia-partial-run-v2",
+  "status": "PARTIAL",
+  "stop_confirmed": false,
+  "timed_out_count": 0,
+  "unconfirmed_stop_reason": "CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_REQUEST",
+  "unsafe_unconfirmed_stop": true,
+  "unsent_count": 0,
+  "unsent_reason": "BUDGET_CEILING_EXCEEDED"
+}

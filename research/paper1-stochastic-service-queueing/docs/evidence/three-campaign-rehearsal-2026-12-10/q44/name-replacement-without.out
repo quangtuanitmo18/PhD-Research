@@ -1,0 +1,1 @@
+{"replacement": {"cell_id": "RHO040", "lost_reason": "CLIENT_TIMEOUT_CONFIRMED_STOP", "lost_run_id": "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47", "replacement_run_id": "nvidia-campaign-v4-dev-replacement-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed127", "seed": 127, "stage": "OPEN-DEV"}, "schema_version": "paper1-nvidia-name-replacement-v1", "status": "NAMED"}
