@@ -24,6 +24,10 @@ _V4_CHAIN_ENTRY_POINTS = (
     "analysis/preregistered/wp5_gates.py",
     "analysis/preregistered/coverage_gates_v4.py",
     "analysis/preregistered/h1b_scv1.py",
+    # reviewer ruling 2026-12-11 (round 10 Q47 (5), round 13): wp5-attest computes the gate files the WP5 decision
+    # reads, and the Gap 1/6B TRAIN-only report calls length_checks and nvidia_evidence.count_raw_itl_anomalies
+    "analysis/preregistered/wp5_attest.py",
+    "analysis/preregistered/train_only_report_v4.py",
 )
 
 

@@ -129,6 +129,14 @@ REQUIRED_ANALYSIS_SOURCE_FILES: tuple[str, ...] = (
     "src/paper1/nvidia_runtime.py",
     "src/paper1/vllm_admission.py",
     "src/paper1/nvidia_evidence.py",
+    # Reviewer ruling 2026-12-11 (round 10 Q47 (5); round 13 Gap 1/6B report): the wp5-attest gate files feed the
+    # WP5 decision; the TRAIN-only report calls length_checks and nvidia_evidence.count_raw_itl_anomalies; telemetry's
+    # parse_vllm_metrics classifies the G1 (d) rows (TRANSITIVE_ONLY -> COVERED,
+    # docs/plans/2026-12-09-paper1-analysis-source-inventory-paper1-table-plan.md).
+    "analysis/preregistered/wp5_attest.py",
+    "analysis/preregistered/train_only_report_v4.py",
+    "analysis/preregistered/length_checks.py",
+    "src/paper1/telemetry.py",
 )
 DEPENDENCY_LOCK_RELPATH = "uv.lock"
 

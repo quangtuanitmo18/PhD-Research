@@ -26,6 +26,10 @@ ENTRY_POINTS = (
     "analysis/preregistered/wp5_gates.py",
     "analysis/preregistered/coverage_gates_v4.py",
     "analysis/preregistered/h1b_scv1.py",
+    # reviewer ruling 2026-12-11 (round 10 Q47 (5), round 13): wp5-attest computes the gate files the WP5 decision
+    # reads, and the Gap 1/6B TRAIN-only report calls length_checks and nvidia_evidence.count_raw_itl_anomalies
+    "analysis/preregistered/wp5_attest.py",
+    "analysis/preregistered/train_only_report_v4.py",
 )
 EXEMPT_GUARD_IO = "EXEMPT_GUARD_IO"
 TRANSITIVE_ONLY = "TRANSITIVE_ONLY"
@@ -71,7 +75,6 @@ ALLOWED: dict[str, tuple[str, str]] = {
         TRANSITIVE_ONLY, "lazy imports in nvidia_contract / nvidia_release functions the chain never calls"),
     "src/paper1/protocol.py": (TRANSITIVE_ONLY, "top-level import of pilot_config; no function called"),
     "src/paper1/records.py": (TRANSITIVE_ONLY, "top-level import of backends/base and openai_stream"),
-    "src/paper1/telemetry.py": (TRANSITIVE_ONLY, "lazy import in an uncalled nvidia_qualification function"),
     "src/paper1/tokenization.py": (TRANSITIVE_ONLY, "top-level import of nvidia_workload and pilot_workload"),
     "src/paper1/workload.py": (TRANSITIVE_ONLY, "top-level import of backends/base and openai_stream"),
 }
