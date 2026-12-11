@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import random
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,6 +46,10 @@ def build_dev_tree_with_replacement(root: Path, *, cell: str = "RHO075", lost_se
     ledger["runs"][lost]["status"] = "PARTIAL"
     ledger["runs"][lost]["reason"] = lost_reason
     ledger_path.write_text(json.dumps(ledger))
+    # the DEV config copy init-campaign writes; F13 compares it with the checkout's (reviewer ruling 2026-12-11
+    # item 48 (b) (ii))
+    shutil.copyfile(REPO / "configs" / "nvidia-campaign-v4-dev.toml",
+                    tree.campaign / "manifest" / "nvidia-campaign-v4-dev.toml")
 
     rho = int(cell[3:]) / 100.0
     rid = f"{REPLACEMENT}-main7b-OPEN-DEV-{cell}-NATURAL_EOS-seed127"

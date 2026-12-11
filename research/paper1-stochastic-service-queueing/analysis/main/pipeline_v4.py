@@ -777,6 +777,31 @@ def _replacement_start_may_collect(replacement_campaign_dir: Path) -> bool | Non
     return bool(body["replacement_collect_may_start"])
 
 
+# Item 48 (b) (ii) (reviewer ruling 2026-12-11 item 48): the DEV config F13 reads for DEV's run-table order (the
+# checkout's configs/nvidia-campaign-v4-dev.toml, via nvidia_replacement) must be the config the DEV campaign ran
+# with: its copy in the campaign's manifest directory (written by init-campaign, named by campaign_config_path; the
+# main manifest's config_sha256 is its SHA-256).
+DEV_CONFIG_COPY_FILE: Final = "manifest/nvidia-campaign-v4-dev.toml"
+REPLACEMENT_DEV_CONFIG_NOT_THE_CAMPAIGNS: Final = "REPLACEMENT_DEV_CONFIG_NOT_THE_CAMPAIGNS"
+
+
+def dev_config_campaign_copy_check(campaign_dir: Path) -> str:
+    """The SHA-256 of the checkout's DEV config once it equals the DEV campaign's own copy; ValueError
+    (REPLACEMENT_DEV_CONFIG_NOT_THE_CAMPAIGNS) when the copy is missing, a symlink or differs."""
+    from paper1.nvidia_replacement import DEV_CONFIG_RELPATH, _repo_root
+
+    copy = Path(campaign_dir) / DEV_CONFIG_COPY_FILE
+    if copy.is_symlink() or not copy.is_file():
+        raise ValueError(f"{REPLACEMENT_DEV_CONFIG_NOT_THE_CAMPAIGNS}: {copy} is missing or a symlink; the DEV "
+                         f"run table ({DEV_CONFIG_RELPATH}) is not used unchecked")
+    checkout = Path(_repo_root()) / DEV_CONFIG_RELPATH
+    want, got = _sha256_bytes(copy.read_bytes()), _sha256_bytes(checkout.read_bytes())
+    if want != got:
+        raise ValueError(f"{REPLACEMENT_DEV_CONFIG_NOT_THE_CAMPAIGNS}: {checkout} has SHA-256 {got}, the DEV "
+                         f"campaign ran with {copy} ({want})")
+    return got
+
+
 def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) -> dict[str, Any] | None:
     """The FEWER_SELECTION_RUNS flag block (signed record of 2026-12-09 §1, §3), or None when every OPEN-DEV
     SELECTION run of main7b is COMPLETE in the DEV ledger or has a COMPLETE replacement.
@@ -810,6 +835,7 @@ def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) 
     entries, _sha = _read_replacement_selection(Path(replacement_campaign_dir))
     _check_replacement_entries(entries, dev_runs)
     named = {str(e["lost_run_id"]): e for e in entries}
+    dev_config_campaign_copy_check(Path(campaign_dir))  # item 48 (b) (ii): before the run table is read
     to_replace, not_replaced = replacement_plan(dev_runs)
     if set(named) != set(to_replace):
         raise fewer_runs_out_of_scope(

@@ -52,9 +52,15 @@ ALLOWED: dict[str, tuple[str, str]] = {
     "src/paper1/nvidia_feasibility.py": (TRANSITIVE_ONLY, _LAZY_CMDS + " (pod-side feasibility)"),
     "src/paper1/nvidia_qualification.py": (
         TRANSITIVE_ONLY, "lazy imports in nvidia_campaign / nvidia_commands functions the chain never calls"),
+    # reviewer ruling 2026-12-11 item 48 (b), option (ii): since Q44 the chain calls release_root (F13 via
+    # nvidia_replacement._repo_root; pipeline_v4.release_json_check), so the entry is a reasoned exemption, no longer
+    # TRANSITIVE_ONLY
     "src/paper1/nvidia_release.py": (
-        TRANSITIVE_ONLY, ("lazy imports in uncalled nvidia_calibration / nvidia_campaign / nvidia_commands "
-                          "functions; service_model names src.paper1.nvidia_release only as an ImportError fallback")),
+        EXEMPT_GUARD_IO, ("release_root only: it locates the release tree (PAPER1_RELEASE_ROOT, else the checkout, "
+                          "else RELEASE_ROOT_NOT_FOUND); the content it locates is bound by the file_digests check "
+                          "(nvidia_replacement._recorded_dev_config_sha256) and the DEV campaign's config copy "
+                          "(pipeline_v4.dev_config_campaign_copy_check); every other nvidia_release function is a "
+                          "lazy import the chain never calls")),
     "src/paper1/nvidia_spool.py": (
         TRANSITIVE_ONLY, "lazy imports in nvidia_campaign / nvidia_commands functions (pod-side safety-copy spool)"),
     "src/paper1/nvidia_timing_prior.py": (TRANSITIVE_ONLY, _LAZY_CMDS + " (pod-side timing prior)"),

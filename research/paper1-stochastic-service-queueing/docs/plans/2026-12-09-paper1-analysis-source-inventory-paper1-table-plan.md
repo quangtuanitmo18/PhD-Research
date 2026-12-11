@@ -30,6 +30,7 @@ Direct call sites of the chain (file:line, symbol):
 `analysis/preregistered/{wp5_gates.py:714, coverage_gates_v4.py:214}` `nvidia_raw_evidence.write_once`;
 `analysis/preregistered/measurement_report_v4.py:540` `nvidia_raw_evidence.{admission_segment_problems, admission_session_label, admission_session_status, admission_session_traces}`;
 `analysis/preregistered/measurement_report_v4.py:513` `nvidia_runtime.VLLM_LOG_TRUNCATION_MARKER`.
+Added 2026-12-11 (Q44, item 48 (b)): `nvidia_replacement._repo_root` → `nvidia_release.release_root`, reached from `replacement_plan`, `pipeline_v4.dev_config_campaign_copy_check` and `pipeline_v4.release_json_check`.
 
 ## Table
 
@@ -57,7 +58,7 @@ Direct call sites of the chain (file:line, symbol):
 | `nvidia_capacity_qualification.py` | nothing | TRANSITIVE_ONLY | lazy imports in `nvidia_commands` functions; `pipeline_v4` names its reason strings as its own constants |
 | `nvidia_feasibility.py` | nothing | TRANSITIVE_ONLY | lazy imports in `nvidia_commands` functions (pod-side feasibility) |
 | `nvidia_qualification.py` | nothing | TRANSITIVE_ONLY | lazy imports in `nvidia_campaign` / `nvidia_commands` functions the chain never calls |
-| `nvidia_release.py` | nothing (`service_model.py:69` names `src.paper1.nvidia_release` only as an ImportError fallback) | TRANSITIVE_ONLY | lazy imports in `nvidia_calibration` / `nvidia_campaign` / `nvidia_commands` functions the chain never calls |
+| `nvidia_release.py` | `release_root` only, since Q44 (`nvidia_replacement._repo_root`, called by `replacement_plan` in `pipeline_v4.fewer_selection_runs_v4`, by `pipeline_v4.dev_config_campaign_copy_check` and by `pipeline_v4.release_json_check`); `service_model.py:69` names `src.paper1.nvidia_release` only as an ImportError fallback | EXEMPT_GUARD_IO (reasoned exemption, reviewer ruling 2026-12-11 item 48 (b) option (ii); was TRANSITIVE_ONLY) | `release_root` only locates the release tree (`PAPER1_RELEASE_ROOT`, else the checkout, else `RELEASE_ROOT_NOT_FOUND`); the content of the file it locates is bound by the `file_digests` check (`nvidia_replacement._recorded_dev_config_sha256`) and by the DEV campaign's config copy (`pipeline_v4.dev_config_campaign_copy_check`, item 48 (b) (ii)); every other function is a lazy import the chain never calls |
 | `nvidia_spool.py` | nothing | TRANSITIVE_ONLY | lazy imports in `nvidia_campaign` / `nvidia_commands` functions (safety-copy spool, pod-side) |
 | `nvidia_timing_prior.py` | nothing | TRANSITIVE_ONLY | lazy imports in `nvidia_commands` functions (pod-side timing prior) |
 | `nvidia_workload.py` | nothing | TRANSITIVE_ONLY | lazy imports in `nvidia_calibration` / `nvidia_commands` functions the chain never calls |
@@ -69,7 +70,7 @@ Direct call sites of the chain (file:line, symbol):
 | `tokenization.py` | nothing | TRANSITIVE_ONLY | top-level import of `nvidia_workload` and `pilot_workload`; no function called |
 | `workload.py` | nothing | TRANSITIVE_ONLY | top-level import of `backends/base` and `backends/openai_stream`; no function called |
 
-Counts: COVERED 9, EXEMPT_GUARD_IO 1, TRANSITIVE_ONLY 23 (33 rows).
+Counts: COVERED 9, EXEMPT_GUARD_IO 2, TRANSITIVE_ONLY 22 (33 rows). Update 2026-12-11 (reviewer ruling 2026-12-11 item 48 (b), option (ii)): `nvidia_release.py` moved from TRANSITIVE_ONLY to a reasoned exemption (EXEMPT_GUARD_IO, `release_root` only), because Q44 made the chain call `nvidia_release.release_root` through `nvidia_replacement._repo_root`; the scan test's allow-list carries the same class and reason.
 
 ## Enforcement
 

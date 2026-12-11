@@ -8,8 +8,10 @@ false, no replacement ledger). The seeds-used-up case needs no rows (``ledger_on
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
+from tests.analysis.v4_dev_tree_fixture import REPO
 from tests.analysis.v4_replacement_tree_fixture import (
     ReplacementWorld,
     build_dev_tree_with_replacement,
@@ -67,6 +69,12 @@ def write_start_report(campaign: Path, *, may_start: bool) -> None:
     }))
 
 
+def write_dev_config_copy(campaign: Path) -> None:
+    """The DEV config copy init-campaign writes into a DEV campaign (``manifest/nvidia-campaign-v4-dev.toml``), which
+    F13 compares with the checkout's config (reviewer ruling 2026-12-11 item 48 (b) (ii))."""
+    shutil.copyfile(REPO / "configs" / f"{DEV}.toml", Path(campaign) / "manifest" / f"{DEV}.toml")
+
+
 def ledger_only_world(root: Path, *, lost: dict[str, tuple[str, str]], selection: list[tuple[str, int]],
                       replacement_status: dict[str, tuple[str, str | None]] | None = None,
                       start_may: bool | None = None, replacement_ledger: bool = True) -> tuple[Path, Path]:
@@ -84,6 +92,7 @@ def ledger_only_world(root: Path, *, lost: dict[str, tuple[str, str]], selection
         status, reason = lost.get(rid, ("COMPLETE", None))
         runs[rid] = {"status": status, "reason": reason, "attempts": [{}]}
     (dev / "manifest" / "campaign-ledger.json").write_text(json.dumps({"runs": runs}))
+    write_dev_config_copy(dev)
     entries = []
     for lost_run, seed in selection:
         cell = lost_run.split("-OPEN-DEV-")[1].split("-")[0]
