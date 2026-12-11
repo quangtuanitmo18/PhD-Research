@@ -28,7 +28,12 @@ is unchanged:
                                     name-replacement (once per lost run, the tool picks the order) -> init ->
                                     preflight -> qualify (A/B/C) -> DEV calibration, source preflights and DEV
                                     freezes seated -> freeze -> qualify --model main7b -> collect --model main7b ->
-                                    stop-owned -> verify -> replacement-report -> export; all before the gate
+                                    stop-owned -> verify -> replacement-report -> export; all before the gate.
+                                    With the measured ids (--loss-request-infix measurement) the stall ends as an
+                                    unconfirmed stop (D6, ruling 2026-12-11 item 50): the driver then runs the
+                                    operator procedure (stop-owned, resolve-unconfirmed-stop --operator, the L4
+                                    checks of its record, a probe that a second resolve refuses ALREADY_RESOLVED)
+                                    and resumes; the run stays PARTIAL and is not replaced (item 50 (b))
     --topup STAGE/CELL (repeatable) the cells the (Mac-side) pre-FINAL gate failed: after the gate, the top-up
                                     (nvidia-campaign-v4-dev-topup): manifest/topup-selection.json -> init ->
                                     preflight -> qualify (A/B/C) -> seated as the replacement -> freeze -> per model
@@ -98,6 +103,11 @@ COST_MAX_SECONDS = 400_000.0
 COST_MAX_USD = 260.0
 # --all-planned-runs (batch plan (iii) R2): one collect names every planned run, so its timeout grows with the count
 COLLECT_TIMEOUT_PER_RUN_S = 900.0
+# R2 run 3, D6 (d) (reviewer ruling 2026-12-11 item 50 (d)): the operator name the driver gives
+# ``resolve-unconfirmed-stop`` at the forced unconfirmed stop (a rehearsal stand-in, never the researcher's name)
+REHEARSAL_OPERATOR = "REHEARSAL_DRIVER (three-campaign rehearsal; not an operator signature)"
+# the lost run's ledger shape at the unconfirmed stop of item 50 (D6): not the replaceable CLIENT_TIMEOUT_CONFIRMED_STOP
+UNCONFIRMED_LOSS_REASON = "BUDGET_CEILING_EXCEEDED"
 
 
 # ---- the two in-process seams (run as their own processes by the driver) -----------------------
@@ -617,15 +627,80 @@ class Rehearsal:
         fault = client_timeout_loss_env(lost, config_request_timeout_s(self.chain.PROJECT / "configs" / f"{DEV}.toml"),
                                         request_infix=getattr(self, "loss_request_infix", LOSS_REQUEST_INFIX_DEFAULT))
         self.collect(DEV, runs, fault_env=fault)  # rc 2 expected: a PARTIAL run leaves the campaign incomplete
+        if self._dev_unconfirmed_stop_open() and not self.resolve_dev_stop():
+            return False  # the operator stops and reports (run-limits operator addendum §8); DEV did not pass
         if self._dev_pending_runs():  # the stop halted the campaign before its other runs: resume once, no fault
             self.collect(DEV, runs, step=f"{DEV}.collect-resume")
         ok = self.py_step(f"{DEV}.loss-check", DEV, lambda: self._dev_loss_check(lost))
         self.stop_verify(DEV)
         return ok
 
-    def _dev_ledger_runs(self) -> dict[str, Any]:
+    # -- R2 run 3, D6 (d): the production procedure at the forced unconfirmed stop (ruling 2026-12-11 item 50 (d))
+    def resolve_dev_stop(self) -> bool:
+        """What the operator does after an unconfirmed stop (run-limits operator addendum §6, §8; note U1-U7):
+        ``stop-owned``, then ``resolve-unconfirmed-stop --operator`` (it runs the four L4 checks with no lock held,
+        U2; there is no separate check command), the L4 checks read back from the record it wrote, and a probe that
+        resolving the same stop again refuses ``ALREADY_RESOLVED`` (round 13, L9 correction). The resume is the
+        caller's next collect. False when the resolution is refused (stop and report)."""
+        self.py_step(f"{DEV}.unconfirmed-stop", DEV, self._dev_unconfirmed_stop_state)
+        root = str(self.root)
+        self.run(f"{DEV}.stop-owned-at-stop", DEV, [self.ctl, "stop-owned", "--campaign", DEV, "--root", root],
+                 timeout=600)
+        resolve = [self.ctl, "resolve-unconfirmed-stop", "--campaign", DEV, "--root", root, "--operator",
+                   REHEARSAL_OPERATOR]
+        if not self.run(f"{DEV}.resolve-unconfirmed-stop", DEV, resolve, timeout=600):
+            return False
+        if not self.py_step(f"{DEV}.l4-checks", DEV, self._dev_l4_checks):
+            return False
+        self.run(f"{DEV}.probe-resolve-again", DEV, resolve, timeout=600)  # refused by design
+        self.py_step(f"{DEV}.probe-already-resolved", DEV, self._probe_already_resolved)
+        return True
+
+    def _dev_ledger(self) -> dict[str, Any]:
         path = self.camp(DEV) / "manifest" / "campaign-ledger.json"
-        runs = json.loads(path.read_text(encoding="utf-8")).get("runs") if path.is_file() else None
+        ledger = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+        return ledger if isinstance(ledger, dict) else {}
+
+    def _dev_unconfirmed_stop_open(self) -> bool:
+        from paper1.nvidia_campaign import ledger_records_unconfirmed_stop
+
+        return ledger_records_unconfirmed_stop(self._dev_ledger())
+
+    def _dev_unconfirmed_stop_state(self) -> dict[str, Any]:
+        """The stop as the ledger records it (statuses and the stop fields only; no row content)."""
+        ledger = self._dev_ledger()
+        budget = ledger.get("budget_usage") if isinstance(ledger.get("budget_usage"), dict) else {}
+        runs = ledger.get("runs") if isinstance(ledger.get("runs"), dict) else {}
+        return {"stop_reason": ledger.get("unconfirmed_stop_reason") or budget.get("unconfirmed_stop_reason"),
+                "unconfirmed_stop_id": ledger.get("unconfirmed_stop_id") or budget.get("unconfirmed_stop_id"),
+                "partial_runs": {k: [e.get("status"), e.get("reason")] for k, e in sorted(runs.items())
+                                 if isinstance(e, dict) and e.get("status") == "PARTIAL"}}
+
+    def _dev_l4_checks(self) -> dict[str, Any]:
+        """The four L4 checks of the record ``resolve-unconfirmed-stop`` wrote (U2, U3): each must have passed."""
+        from paper1.nvidia_campaign import UNCONFIRMED_STOP_RESOLUTION_CHECKS
+
+        ref = self._dev_ledger().get("unconfirmed_stop_resolved")
+        if not isinstance(ref, dict) or not ref.get("path"):
+            raise ValueError("L4_CHECKS_NO_RECORD: the ledger names no resolution record")
+        record = json.loads((self.camp(DEV) / str(ref["path"])).read_text(encoding="utf-8"))
+        checks = record.get("checks") if isinstance(record.get("checks"), dict) else {}
+        passed = {n: bool(isinstance(checks.get(n), dict) and checks[n].get("passed") is True)
+                  for n in UNCONFIRMED_STOP_RESOLUTION_CHECKS}
+        if not all(passed.values()):
+            raise ValueError(f"L4_CHECKS_NOT_PASSED: {passed}")
+        return {"record": str(ref["path"]), "unconfirmed_stop_id": record.get("unconfirmed_stop_id"),
+                "stop_reason": record.get("stop_reason"), "checks": passed}
+
+    def _probe_already_resolved(self) -> dict[str, Any]:
+        rows = [json.loads(x) for x in self.outcomes.read_text(encoding="utf-8").splitlines()]
+        (probe,) = [r for r in rows if r["step"] == f"{DEV}.probe-resolve-again"][-1:]
+        if probe["status"] != "REFUSED" or "ALREADY_RESOLVED" not in str(probe.get("reason")):
+            raise ValueError(f"PROBE_NOT_ALREADY_RESOLVED: {probe['status']} {probe.get('reason')!r}")
+        return {"refusal": "ALREADY_RESOLVED"}
+
+    def _dev_ledger_runs(self) -> dict[str, Any]:
+        runs = self._dev_ledger().get("runs")
         return runs if isinstance(runs, dict) else {}
 
     def _dev_pending_runs(self) -> list[str]:
@@ -633,22 +708,31 @@ class Rehearsal:
                       if not isinstance(e, dict) or e.get("status") in {"PLANNED_NOT_STARTED", "STARTED"})
 
     def _dev_loss_check(self, lost: str) -> dict[str, Any]:
-        """DEV ended as the switch asked: ``lost`` PARTIAL CLIENT_TIMEOUT_CONFIRMED_STOP, every other run
-        COMPLETE, DEV complete in the replacement tool's sense. Statuses only (no row content is read)."""
+        """DEV ended as the switch asked: ``lost`` PARTIAL, every other run COMPLETE, DEV complete in the replacement
+        tool's sense. Statuses only (no row content is read). Two shapes: CLIENT_TIMEOUT_CONFIRMED_STOP (the
+        replaceable loss of record 1 §6.1 a) or, as the harness gives it (D6, ruling 2026-12-11 item 50),
+        BUDGET_CEILING_EXCEEDED with an unconfirmed stop the ledger records and a resolution names: not replaced
+        (item 50 (b)); the Mac side takes the FEWER_SELECTION_RUNS path."""
         from paper1 import nvidia_commands as cmds
 
         runs = self._dev_ledger_runs()
         status = {k: (e.get("status"), e.get("reason")) if isinstance(e, dict) else (None, None) for k, e in runs.items()}
-        if status.get(lost) != ("PARTIAL", cmds.REPLACEMENT_LOSS_REASON):
+        unconfirmed = ("PARTIAL", UNCONFIRMED_LOSS_REASON)
+        if status.get(lost) == ("PARTIAL", cmds.REPLACEMENT_LOSS_REASON):
+            kind = "CLIENT_TIMEOUT_CONFIRMED_STOP"
+        elif status.get(lost) == unconfirmed and self._dev_unconfirmed_stop_open() and isinstance(
+                self._dev_ledger().get("unconfirmed_stop_resolved"), dict):
+            kind = "UNCONFIRMED_STOP_NOT_REPLACEABLE"
+        else:
             raise ValueError(f"LOSS_NOT_AS_FORCED: {lost} is {status.get(lost)}, not "
-                             f"('PARTIAL', '{cmds.REPLACEMENT_LOSS_REASON}')")
+                             f"('PARTIAL', '{cmds.REPLACEMENT_LOSS_REASON}') nor a resolved {unconfirmed}")
         others = {k: v for k, v in status.items() if k != lost and v[0] != "COMPLETE"}
         if others:
             raise ValueError(f"LOSS_CHECK_OTHER_RUNS_NOT_COMPLETE: {others}")
         refusal = cmds.v4_dev_complete_refusal(runs)
         if refusal is not None:
             raise ValueError(refusal)
-        return {"lost_run_id": lost, "dev_statuses": {k: list(v) for k, v in sorted(status.items())}}
+        return {"lost_run_id": lost, "loss_kind": kind, "dev_statuses": {k: list(v) for k, v in sorted(status.items())}}
 
     # -- contingent campaigns (record 1 of 2026-12-07 §6.1 a/b; batch plan I3, I4/I4b; ruling 2026-12-09 Q38)
     def seat_contingent(self, cid: str) -> bool:
