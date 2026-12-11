@@ -53,6 +53,17 @@ def _substitute(line: str) -> str:
     return re.sub(r"\$\{([A-Z0-9_]+)\}", value, line)
 
 
+def _mac_parsers() -> dict:
+    from analysis.preregistered import train_only_report_v4, wp5_attest, wp5_gates
+
+    return {"analysis.preregistered.wp5_attest": wp5_attest._parser,
+            "analysis.preregistered.train_only_report_v4": train_only_report_v4._parser,
+            "analysis.preregistered.wp5_gates": wp5_gates._parser}
+
+
+_MAC_PARSERS = _mac_parsers()
+
+
 def _parse(line: str):
     if line.startswith("paper1ctl "):
         return "paper1ctl", cmds._build_parser().parse_args(shlex.split(_substitute(line))[1:])
@@ -60,6 +71,10 @@ def _parse(line: str):
         return "prep", _prep_parser().parse_args(shlex.split(_substitute(line))[2:])
     if line.startswith("python -m analysis.main.pipeline_v4 "):
         return "pipeline_v4", pipeline_v4._parser().parse_args(shlex.split(_substitute(line))[3:])
+    # reviewer ruling 2026-12-11 round 11 point 4 / round 13: the after-pod group (section E.2)
+    for module, parser in _MAC_PARSERS.items():
+        if line.startswith(f"python -m {module} "):
+            return module.rsplit(".", 1)[1], parser().parse_args(shlex.split(_substitute(line))[3:])
     raise AssertionError(f"not a command the sections may cite: {line[:120]}")
 
 
@@ -142,7 +157,12 @@ def test_refusal_names_cited_exist_in_the_code() -> None:
     from paper1 import nvidia_replacement as rep  # reviewer ruling 2026-12-09 Q42/Q43
 
     text = DOC.read_text(encoding="utf-8")
-    code = "".join(inspect.getsource(m) for m in (cmds, cq, nc, rep, pipeline_v4))
+    from analysis.preregistered import (  # section E.2 (ruling 2026-12-11)
+        train_only_report_v4,
+        wp5_attest,
+    )
+
+    code = "".join(inspect.getsource(m) for m in (cmds, cq, nc, rep, pipeline_v4, wp5_attest, train_only_report_v4))
     names = {n for n in re.findall(r"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`", text)
              if not n.startswith(("PAPER1_", "MR_"))}  # shell variables of session.env / P1
     assert len(names) >= 20
@@ -161,3 +181,22 @@ def test_the_unsupported_branch_line_parses_and_comes_before_the_freeze() -> Non
     assert args.resign_record is None and not args.dry_run
     assert '--out "${MR_RESULTS}/wp5-contract"' in lines[unsupported[0]]
     assert unsupported[0] < next(k for k, a in enumerate(parsed) if a.cmd == "freeze")
+
+
+def test_after_pod_group_attests_every_gate_file_before_the_wp5_decision() -> None:
+    """Reviewer ruling 2026-12-11 round 11 points 1-4: wp5-attest writes the G1, G3 dry-run, G4, G6 and G7 files that
+    the WP5 decision reads (same paths), the Gap 1/6B TRAIN-only report runs in the same group, all before the decision,
+    the decision before wp5-contract, and the group comes after the FINAL commands (the pod is returned)."""
+    lines = _command_lines()
+    parsed = [(k, *_parse(ln)) for k, ln in enumerate(lines)]
+    attest = {a.gate: (k, a) for k, kind, a in parsed if kind == "wp5_attest"}
+    assert sorted(attest) == ["G1", "G3", "G4", "G6", "G7"]
+    (k_report,) = [k for k, kind, _a in parsed if kind == "train_only_report_v4"]
+    (k_gates, gates) = next((k, a) for k, kind, a in parsed if kind == "wp5_gates")
+    assert max(k for k, _a in attest.values()) < k_gates and k_report < k_gates
+    for flag, gate in (("g1", "G1"), ("g3_dry_run", "G3"), ("g4", "G4"), ("g6", "G6"), ("g7", "G7")):
+        assert getattr(gates, flag) == attest[gate][1].out
+    last_final = max(k for k, kind, a in parsed if kind == "paper1ctl" and a.campaign == "nvidia-campaign-v4-final")
+    assert last_final < min(k for k, _a in attest.values())
+    text = DOC.read_text(encoding="utf-8")
+    assert "STOP_AND_ASK_BEFORE_FREEZE" in text and "--g1-3b" in text and "G1_3B_NOT_PASSED" in text
