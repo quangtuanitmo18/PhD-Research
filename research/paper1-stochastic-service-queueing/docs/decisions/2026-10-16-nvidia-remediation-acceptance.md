@@ -110,8 +110,8 @@ All release-tracked files (`87` files in `environment/nvidia/release.json["file_
 
 | Artifact / Checkpoint | Relative Path | Verified SHA-256 Digest |
 | --- | --- | --- |
-| **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `acf35a72c4e41eb204a92c0669b1ceb466eb7943bf07a5a3f384cabdb5a34ee9` |
-| **Release Build Code Digest (`87` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `bde95c46d8b973599625bc6e55d1c6cd333f105c1356931c6f54a88345f42493` |
+| **Layer-1 Release Descriptor** | `environment/nvidia/release.json` | `4728feacd53876973aa8436e741b29071ab6383613368786d81dabf526de31d6` |
+| **Release Build Code Digest (`87` tracked files)** | `environment/nvidia/release.json["build_code_sha256"]` | `98695c2de3b8f8dc13cb30ed13fe84d0459522da64e840f43ee250656d580a6b` |
 | **Operator Handoff (`O01`–`O13` + Post-`O13` CPU Boundary)** | `environment/nvidia/OPERATOR_HANDOFF.md` | `914f3a3521b8d1fcfae3442eac8471b2301535e90ad3d1cf8090abeab43cd3e0` |
 | **Russian Manuscript LaTeX Source** | `manuscript/paper1_ru.tex` | `430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349` |
 | **Russian Manuscript Compiled PDF (`10` pages)** | `manuscript/paper1_ru.pdf` | `ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839` |

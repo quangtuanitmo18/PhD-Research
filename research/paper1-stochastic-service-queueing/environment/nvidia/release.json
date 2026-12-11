@@ -1,5 +1,5 @@
 {
-  "build_code_sha256": "bde95c46d8b973599625bc6e55d1c6cd333f105c1356931c6f54a88345f42493",
+  "build_code_sha256": "98695c2de3b8f8dc13cb30ed13fe84d0459522da64e840f43ee250656d580a6b",
   "campaign_id": "nvidia-campaign-v1",
   "container_image": {
     "build_script_path": "environment/nvidia/build-release.sh",
@@ -27,7 +27,7 @@
     "analysis/main/length_model.py": "a58ab7c35f240c467abeeee0b5d713b21e19217d7ed4fecc83096a1e795998d1",
     "analysis/main/probability_scores.py": "4b9719beb4f7334361adb943b312a902e86c34258250463d3485280489b6b25f",
     "analysis/main/queue_models.py": "69b904b431fa64a1cfdcbeed2dd467cf6e7e1df7ef3840fd72bdf4960303cc4d",
-    "analysis/main/service_model.py": "1252d5705e1344b195c48e6b856ecd8440093d99e6d9f60c8f75cd0772339924",
+    "analysis/main/service_model.py": "04096a38ec482539ab1d563a7a22f9e0bbafe4f6038204659fc4cd864ca8b704",
     "analysis/main/uncertainty.py": "4377d77df9fb733218316d5fc27878b4262f25c82ce2bf319f8de53dad763a87",
     "configs/nvidia-campaign-v1.toml": "8c19724fdb20e79bb1918b65eb383486ce46af3ff303bba6bea2075577c62a21",
     "configs/nvidia-campaign-v2-dev.toml": "7ce9bc43cbfdafc9e3c76beb738aaa5c25cc80ae7899e9c782f8633f94925dc6",
