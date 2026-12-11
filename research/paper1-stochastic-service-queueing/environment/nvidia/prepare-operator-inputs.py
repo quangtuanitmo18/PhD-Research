@@ -83,6 +83,7 @@ if "pyarrow" not in sys.modules:
         sys.modules["pyarrow"] = pyarrow_shim
         sys.modules["pyarrow.parquet"] = pyarrow_parquet_shim
 
+from paper1.nvidia_commands import DEV_FREEZE_TARGETS as _NV_DEV_FREEZE_TARGETS
 from paper1.nvidia_commands import prepare_candidate_main_manifest
 from paper1.nvidia_evidence import (
     build_stage_manifest,
@@ -1963,10 +1964,9 @@ CALIBRATION_COPY_SOURCES: dict[str, dict[str, tuple[str, ...]]] = {
 }
 CALIBRATION_FILE_PATTERNS: tuple[str, ...] = ("capacity-{m}.json", "deadline-cal-{m}.json", "capacity-workload-{m}.json")
 # campaigns whose freeze is compared with both DEV scenario freezes (nvidia_commands
-# v4_final_freeze_equals_dev_refusal): the copies and the runtime-config keys that name them
-DEV_FREEZE_TARGETS: frozenset[str] = frozenset(
-    {"nvidia-campaign-v4-final", "nvidia-campaign-v4-dev-topup", "nvidia-campaign-v4-dev-replacement"}
-)
+# v4_final_freeze_equals_dev_refusal): the copies and the runtime-config keys that name them. One list,
+# shared with validate_v4_runtime_config (D7, reviewer ruling 2026-12-11 item 49).
+DEV_FREEZE_TARGETS = _NV_DEV_FREEZE_TARGETS
 
 
 def _dev_freeze_copies() -> tuple[tuple[str, str, str], ...]:

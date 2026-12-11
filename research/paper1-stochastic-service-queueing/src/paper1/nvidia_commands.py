@@ -828,10 +828,19 @@ def validate_v4_runtime_config(runtime_cfg: Mapping[str, Any] | None, campaign_d
     )
     if non_default:
         raise ValueError("RUNTIME_CONFIG_MEASUREMENT_KEY_NOT_DEFAULT: " + ", ".join(non_default))
+    # D7 (reviewer ruling 2026-12-11 item 49): name-dev-scenario-freezes writes the two DEV scenario-freeze
+    # keys, and only for the campaigns of DEV_FREEZE_TARGETS; anywhere else they are refused by name.
+    campaign_id = str(runtime_cfg.get("campaign_id", ""))
+    dev_freeze_keys = sorted(k for k in DEV_FREEZE_RUNTIME_KEYS if k in runtime_cfg)
+    if dev_freeze_keys and campaign_id not in DEV_FREEZE_TARGETS:
+        raise ValueError(
+            f"RUNTIME_CONFIG_DEV_FREEZE_KEY_OUTSIDE_TARGETS: {dev_freeze_keys} in {campaign_id}; only "
+            f"{sorted(DEV_FREEZE_TARGETS)} read the DEV scenario freezes"
+        )
     # Last, so that the specific reason codes above keep precedence.
     allowed = (
         V4_INIT_WRITTEN_KEYS | V4_REHEARSAL_INIT_KEYS | set(expected) | set(second_source_values())
-        | set(V4_DEFAULT_ONLY_KEYS) | set(V4_SIGNED_OPTIONAL_KEYS)
+        | set(V4_DEFAULT_ONLY_KEYS) | set(V4_SIGNED_OPTIONAL_KEYS) | set(dev_freeze_keys)
     )
     not_allowed = sorted(k for k in runtime_cfg if k not in allowed)
     if not_allowed:
@@ -6825,6 +6834,19 @@ def v4_collect_session_refusal(
 
 DEV_SCENARIO_FREEZE_PATH_KEY = "dev_scenario_freeze_path"
 DEV3B_SCENARIO_FREEZE_PATH_KEY = "dev3b_scenario_freeze_path"
+DEV_FREEZE_RUNTIME_KEYS: frozenset[str] = frozenset({DEV_SCENARIO_FREEZE_PATH_KEY, DEV3B_SCENARIO_FREEZE_PATH_KEY})
+# Campaigns whose freeze is compared with both DEV scenario freezes (v4_final_freeze_equals_dev_refusal): the
+# targets of prepare-operator-inputs.py name-dev-scenario-freezes, and the only campaigns whose runtime config
+# may carry DEV_FREEZE_RUNTIME_KEYS (validate_v4_runtime_config; D7, reviewer ruling 2026-12-11 item 49).
+# The one list: the script imports it.
+DEV_FREEZE_TARGETS: frozenset[str] = frozenset(
+    {"nvidia-campaign-v4-final", "nvidia-campaign-v4-dev-topup", "nvidia-campaign-v4-dev-replacement"}
+)
+# the DEV campaign whose sealed main manifest binds the copy each key names (D7 point 2)
+DEV_FREEZE_SOURCE_CAMPAIGNS: tuple[tuple[str, str], ...] = (
+    (DEV_SCENARIO_FREEZE_PATH_KEY, "nvidia-campaign-v4-dev"),
+    (DEV3B_SCENARIO_FREEZE_PATH_KEY, "nvidia-campaign-v4-dev-3b"),
+)
 _PER_MODEL_FREEZE_KEYS = (
     "capacities_rps",
     "capacity_evidence_sha256",
@@ -6899,6 +6921,54 @@ def v4_final_freeze_equals_dev_refusal(
                 f"freeze refused: the {model_id} calibration of the FINAL freeze differs from the DEV "
                 f"freeze named by {key} ({', '.join(differing)}); calibration files in the FINAL "
                 "directory may only be verbatim copies of the DEV ones"
+            )
+    return None
+
+
+def v4_dev_freeze_copy_binding_refusal(
+    campaign_dir: Path,
+    runtime_hooks: Mapping[str, Any] | None,
+    rt_cfg: Mapping[str, Any] | None,
+) -> str | None:
+    """Each named DEV scenario-freeze copy must be the freeze its source DEV campaign sealed (D7 point 2).
+
+    The runtime config binds only the PATH of each copy; the freeze-time checks verify that the copy
+    recomputes its own ``freeze_sha256``, that the two 7B parts agree and that the campaign's own freeze
+    equals them. None of these ties the copy to the DEV campaign: the DEV-3B freeze in the DEV slot
+    passed all of them. Here the copy's recomputed ``freeze_sha256`` must equal the
+    ``scenario_freeze_sha256`` recorded in the source campaign's main manifest
+    (``<root>/<source>/manifest/main-manifest.json``, verified by ``verify_manifest_integrity``), the
+    manifest the source's approvals sign. Refused when that manifest is missing or does not verify.
+    """
+    from paper1.nvidia_calibration import scenario_freeze_from_dict
+    from paper1.nvidia_evidence import verify_manifest_integrity
+
+    merged = {
+        **(dict(rt_cfg) if isinstance(rt_cfg, Mapping) else {}),
+        **(dict(runtime_hooks) if isinstance(runtime_hooks, Mapping) else {}),
+    }
+    for key, source_cid in DEV_FREEZE_SOURCE_CAMPAIGNS:
+        try:
+            path, _rel = _resolve_campaign_confined_path(campaign_dir, merged.get(key), label=key)
+            copy_sha = str(scenario_freeze_from_dict(json.loads(path.read_text(encoding="utf-8"))).freeze_sha256)
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            return f"freeze refused: {key} is not a verified scenario freeze ({exc})"
+        source_main = Path(campaign_dir).parent / source_cid / "manifest" / "main-manifest.json"
+        try:
+            if source_main.is_symlink() or not source_main.is_file():
+                raise FileNotFoundError(f"{source_main} is missing")
+            manifest = json.loads(source_main.read_text(encoding="utf-8"))
+            verify_manifest_integrity(manifest, campaign_id=source_cid, require_main_schema=True)
+            recorded = str(manifest["scenario_freeze_sha256"])
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            return (
+                f"freeze refused: DEV_SCENARIO_FREEZE_COPY_UNBOUND: {key} has no verified main manifest of "
+                f"{source_cid} to bind it ({exc})"
+            )
+        if copy_sha != recorded:
+            return (
+                f"freeze refused: DEV_SCENARIO_FREEZE_COPY_DIGEST_MISMATCH: {key} ({path.name}, freeze_sha256 "
+                f"{copy_sha}) is not the scenario freeze {source_cid}'s main manifest seals ({recorded})"
             )
     return None
 
@@ -8558,6 +8628,11 @@ def prepare_candidate_main_manifest(
         if (contract_mode == "FINAL" or v4_topup) and is_v4_campaign(campaign_id, phase_cfg):
             from paper1.nvidia_evidence import scenario_freeze_payload
 
+            binding_refusal = v4_dev_freeze_copy_binding_refusal(
+                campaign_dir, hooks, rt_cfg if isinstance(rt_cfg, Mapping) else None
+            )
+            if binding_refusal is not None:
+                raise ValueError(binding_refusal)
             equality_refusal = v4_final_freeze_equals_dev_refusal(
                 campaign_dir,
                 hooks,
