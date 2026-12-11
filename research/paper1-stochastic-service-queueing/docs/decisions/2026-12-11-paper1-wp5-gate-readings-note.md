@@ -1,6 +1,6 @@
 # Paper 1 note of 2026-12-11: WP5 gate readings for `wp5-attest`
 
-- **Status:** DRAFT, awaiting the reviewer's reading and then the researcher's signature. Category B (it reads a signed record where that record gives no mechanical criterion).
+- **Status:** SIGNED by the researcher on 2026-12-11 (version `4241ec5` with the "Known property" paragraph added in §3 point 2.7 as the reviewer required). Category B (it reads a signed record where that record gives no mechanical criterion).
 - **Reads, does not edit:** the signed WP5 record `2026-11-11-paper1-wp5-q1-state-contract.md` (gate table §3, thresholds, decision rule §4). The record file is not changed.
 - **Source:** reviewer ruling of 2026-12-11 on the controller's gate table (`docs/plans/2026-12-11-paper1-wp5-attest-gate-table-plan.md` on the code branch), relayed by the researcher in chat.
 - **Scope:** how `wp5-attest` computes the files G1, G3-dry-run, G4, G6 and G7 that `analysis.preregistered.wp5_gates` reads. Every file is computed by code from named inputs; a missing input refuses; no outcome is typed. G4, G7 and G1 (d) are mechanical in the record itself; the other readings take effect with this note's signature.
@@ -27,6 +27,7 @@
    4. b_k = the mean over replications of the mean of q_i in block k.
    5. A run "grows monotonically" when b_1 < b_2 < … < b_m (strictly increasing for every adjacent pair). A cell fails G6 (b) when at least one of its runs does.
    6. The drift table prints b_k for every run, passing or not.
+   7. Known property (reviewer's check of 2026-12-11, a test world with 16 servers, Poisson arrivals, one fixed arrival schedule per run, 200 replications, 2 200 attempts): the rule flagged 0 of 400 runs at rho = 0.92 (three variants: empty start, warm start, exponential service), 1 of 400 at rho = 1.00 and 31 of 400 at rho = 1.05. It is the literal reading of the record and a weak detector of drift. The drift table therefore also prints, for every run, the least-squares slope of b_k against k and the ratio b_m / b_1; both are descriptive and never enter the gate.
 3. **G6-3, "measured completion accounting … reproduced in scope".** A reconciliation check, not a comparison of measured with simulated completions. It passes when, for every run: (i) the simulated attempt set equals the run's scheduled measurement attempt set; (ii) measured completed + failed + unresolved = scheduled attempts. Measured failed and unresolved counts are printed; they are handled by DR-5 §1 and do not fail G6.
 
 ## 4. G4 — reduction (mechanical in the record)
@@ -45,5 +46,5 @@ The WP5 thresholds, the decision rule, K, the contract schema, `wp5_gates.g3_out
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | (relayed by the researcher in chat) | 2026-12-11 | readings given in the ruling on the gate table |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Reviewer | (relayed by the researcher in chat) | 2026-12-11 | readings given in the ruling on the gate table; draft `4241ec5` read and accepted with the "Known property" paragraph |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-11 | "Nhà nghiên cứu ký ghi chú \"WP5 gate readings\" 2026-12-11 sau khi đoạn \"Known property\" ở mục 1 được thêm vào." (relayed in chat) |
