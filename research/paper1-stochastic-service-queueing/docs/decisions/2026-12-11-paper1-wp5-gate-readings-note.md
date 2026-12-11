@@ -47,4 +47,4 @@ The WP5 thresholds, the decision rule, K, the contract schema, `wp5_gates.g3_out
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (relayed by the researcher in chat) | 2026-12-11 | readings given in the ruling on the gate table; draft `4241ec5` read and accepted with the "Known property" paragraph |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-11 | "Nhà nghiên cứu ký ghi chú \"WP5 gate readings\" 2026-12-11 sau khi đoạn \"Known property\" ở mục 1 được thêm vào." (relayed in chat) |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-11 | "Nhà nghiên cứu ký ghi chú "WP5 gate readings" 2026-12-11 sau khi đoạn "Known property" ở mục 1 được thêm vào." (relayed in chat) |
