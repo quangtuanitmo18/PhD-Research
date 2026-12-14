@@ -32,9 +32,10 @@ class _Pod(_Recorder):
     BUDGET_CEILING_EXCEEDED with an unconfirmed stop and the other run not started; resolve writes record 1 the
     first time and refuses ALREADY_RESOLVED after; the resume collect completes the other run."""
 
-    def __init__(self, tmp: Path, lost: str, *, resolve_ok: bool = True) -> None:
+    def __init__(self, tmp: Path, lost: str, *, resolve_ok: bool = True, after_resume: str = "NOTHING_TO_RESOLVE") -> None:
         super().__init__(tmp, lose_open_dev_selection_run=True, loss_request_infix="measurement")
         self.lost, self.resolve_ok, self.resolved = lost, resolve_ok, 0
+        self.after_resume = after_resume  # the answer of the post-resume probe ("" = it writes a record)
 
     def _ledger(self) -> dict[str, Any]:
         return json.loads((self.root / DEV / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
@@ -44,6 +45,13 @@ class _Pod(_Recorder):
 
     def run(self, step: str, campaign: str | None, argv: list[str], **kw: Any) -> bool:
         self.calls.append((step, [str(a) for a in argv], dict(kw.get("extra_env") or {})))
+        if step == f"{DEV}.probe-resolve-after-resume":
+            if self.after_resume:
+                self.record(step, campaign, argv, 2, 0.0, "REFUSED",
+                            f"resolve-unconfirmed-stop refused: {self.after_resume}: the ledger records no unconfirmed stop")
+                return False
+            self.record(step, campaign, argv, 0, 0.0, "PASS")
+            return True
         if step == f"{DEV}.collect":
             _dev_ledger(self.root, {self.lost: _entry("PARTIAL", "BUDGET_CEILING_EXCEEDED"),
                                     OTHER: _entry("PLANNED_NOT_STARTED")})
@@ -127,3 +135,31 @@ def test_the_confirmed_client_timeout_path_is_unchanged(tmp_path: Path) -> None:
     assert not any("resolve" in s or "stop-owned-at-stop" in s for s in r.steps())
     rows = {row["step"]: row for row in r.outcome_rows()}
     assert rows[f"{DEV}.loss-check"]["loss_kind"] == "CLIENT_TIMEOUT_CONFIRMED_STOP"
+
+
+# Reviewer ruling 2026-12-14 item 53: the pre-resume probe stays (ALREADY_RESOLVED); a post-resume probe runs the
+# same command and only records what the code answers (no expectation beyond "recorded").
+
+
+def test_a_post_resume_probe_records_the_answer_and_never_stops_the_order(tmp_path: Path) -> None:
+    r = _pod(tmp_path)
+    r.all()
+    dev = [s for s in r.steps() if s.startswith(f"{DEV}.")]
+    i = dev.index(f"{DEV}.collect-resume")
+    assert dev[i:i + 2] == [f"{DEV}.collect-resume", f"{DEV}.probe-resolve-after-resume"]
+    assert r.call(f"{DEV}.probe-resolve-after-resume")[1] == r.call(f"{DEV}.resolve-unconfirmed-stop")[1]
+    rows = {row["step"]: row for row in r.outcome_rows()}
+    rec = rows[f"{DEV}.probe-after-resume-recorded"]
+    assert rec["status"] == "PASS" and rec["rc"] == 0
+    assert rec["probe_rc"] == 2 and rec["answer"] == "NOTHING_TO_RESOLVE"
+    assert rows[f"{DEV}.probe-already-resolved"]["refusal"] == "ALREADY_RESOLVED"  # the pre-resume probe stays
+    assert rows[f"{DEV}.loss-check"]["status"] == "PASS" and f"{drv.DEV_3B}.init" in r.steps()
+
+
+def test_the_post_resume_probe_records_a_written_record_too(tmp_path: Path) -> None:
+    r = _pod(tmp_path, after_resume="")
+    r.all()
+    rows = {row["step"]: row for row in r.outcome_rows()}
+    rec = rows[f"{DEV}.probe-after-resume-recorded"]
+    assert rec["status"] == "PASS" and rec["probe_rc"] == 0 and rec["answer"] == drv.PROBE_WROTE_A_RECORD
+    assert f"{drv.DEV_3B}.init" in r.steps()

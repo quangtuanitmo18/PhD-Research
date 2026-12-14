@@ -78,6 +78,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import sys
 import time
@@ -106,6 +107,8 @@ COLLECT_TIMEOUT_PER_RUN_S = 900.0
 # R2 run 3, D6 (d) (reviewer ruling 2026-12-11 item 50 (d)): the operator name the driver gives
 # ``resolve-unconfirmed-stop`` at the forced unconfirmed stop (a rehearsal stand-in, never the researcher's name)
 REHEARSAL_OPERATOR = "REHEARSAL_DRIVER (three-campaign rehearsal; not an operator signature)"
+# reviewer ruling 2026-12-14 item 53: the post-resume probe's answer when resolve wrote a new record
+PROBE_WROTE_A_RECORD = "PROBE_WROTE_A_RECORD"
 # the lost run's ledger shape at the unconfirmed stop of item 50 (D6): not the replaceable CLIENT_TIMEOUT_CONFIRMED_STOP
 UNCONFIRMED_LOSS_REASON = "BUDGET_CEILING_EXCEEDED"
 
@@ -631,6 +634,8 @@ class Rehearsal:
             return False  # the operator stops and reports (run-limits operator addendum §8); DEV did not pass
         if self._dev_pending_runs():  # the stop halted the campaign before its other runs: resume once, no fault
             self.collect(DEV, runs, step=f"{DEV}.collect-resume")
+        if self._dev_resolution_count():
+            self.probe_after_resume()
         ok = self.py_step(f"{DEV}.loss-check", DEV, lambda: self._dev_loss_check(lost))
         self.stop_verify(DEV)
         return ok
@@ -655,6 +660,36 @@ class Rehearsal:
         self.run(f"{DEV}.probe-resolve-again", DEV, resolve, timeout=600)  # refused by design
         self.py_step(f"{DEV}.probe-already-resolved", DEV, self._probe_already_resolved)
         return True
+
+    def probe_after_resume(self) -> None:
+        """Reviewer ruling 2026-12-14 item 53 (2): after the resume, the same ``resolve-unconfirmed-stop`` again; the
+        answer is recorded as the code gives it (refusal code, or ``PROBE_WROTE_A_RECORD`` when it wrote a new record),
+        with no expectation and without stopping the order. From reading the code (not run): the resume's
+        ``accept_unconfirmed_stop_resolution`` clears the watchdog's stop flags and every later ledger write carries
+        ``unsafe_unconfirmed_stop`` False, ``stop_confirmed`` True and ``unconfirmed_stop_id`` None, so
+        ``valid_unconfirmed_stop_resolution`` no longer matches (stop id, runs' statuses) and
+        ``ledger_records_unconfirmed_stop`` is False: ``NOTHING_TO_RESOLVE``."""
+        resolve = [self.ctl, "resolve-unconfirmed-stop", "--campaign", DEV, "--root", str(self.root), "--operator",
+                   REHEARSAL_OPERATOR]
+        self.run(f"{DEV}.probe-resolve-after-resume", DEV, resolve, timeout=600)  # any answer is recorded
+        self.py_step(f"{DEV}.probe-after-resume-recorded", DEV, self._probe_after_resume_answer)
+
+    def _probe_after_resume_answer(self) -> dict[str, Any]:
+        rows = [json.loads(x) for x in self.outcomes.read_text(encoding="utf-8").splitlines()]
+        (probe,) = [r for r in rows if r["step"] == f"{DEV}.probe-resolve-after-resume"][-1:]
+        if probe["rc"] == 0:
+            answer = PROBE_WROTE_A_RECORD
+        else:
+            m = re.search(r"resolve-unconfirmed-stop refused: ([A-Z][A-Z0-9_]*)", str(probe.get("reason")))
+            answer = m.group(1) if m else f"UNPARSED: {str(probe.get('reason'))[:200]}"
+        return {"probe_rc": probe["rc"], "answer": answer, "resolution_records": self._dev_resolution_count()}
+
+    def _dev_resolution_count(self) -> int:
+        """The campaign's resolution records (``manifest/unconfirmed-stop-resolutions/<n>.json``)."""
+        from paper1.nvidia_campaign import UNCONFIRMED_STOP_RESOLUTIONS_DIR
+
+        d = self.camp(DEV) / UNCONFIRMED_STOP_RESOLUTIONS_DIR
+        return len([p for p in d.glob("*.json") if p.stem.isdigit()]) if d.is_dir() else 0
 
     def _dev_ledger(self) -> dict[str, Any]:
         path = self.camp(DEV) / "manifest" / "campaign-ledger.json"
