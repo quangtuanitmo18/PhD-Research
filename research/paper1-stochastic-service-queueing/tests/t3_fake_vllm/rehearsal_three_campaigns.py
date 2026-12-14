@@ -902,6 +902,21 @@ class Rehearsal:
         return sorted(k for k, e in self._dev_ledger_runs().items()
                       if not isinstance(e, dict) or e.get("status") in {"PLANNED_NOT_STARTED", "STARTED"})
 
+    def _resolution_record_names(self, lost: str) -> bool:
+        """The ledger names a resolution record whose stop was in ``lost`` and whose four L4 checks passed."""
+        from paper1.nvidia_campaign import UNCONFIRMED_STOP_RESOLUTION_CHECKS
+
+        ref = self._dev_ledger().get("unconfirmed_stop_resolved")
+        if not isinstance(ref, dict) or not ref.get("path"):
+            return False
+        path = self.camp(DEV) / str(ref["path"])
+        if not path.is_file():
+            return False
+        record = json.loads(path.read_text(encoding="utf-8"))
+        checks = record.get("checks") if isinstance(record.get("checks"), dict) else {}
+        return record.get("run_id") == lost and all(
+            isinstance(checks.get(n), dict) and checks[n].get("passed") is True for n in UNCONFIRMED_STOP_RESOLUTION_CHECKS)
+
     def _dev_loss_check(self, lost: str) -> dict[str, Any]:
         """DEV ended as the switch asked: ``lost`` PARTIAL, every other run COMPLETE, DEV complete in the replacement
         tool's sense. Statuses only (no row content is read). Two shapes: CLIENT_TIMEOUT_CONFIRMED_STOP (the
@@ -915,8 +930,9 @@ class Rehearsal:
         unconfirmed = ("PARTIAL", UNCONFIRMED_LOSS_REASON)
         if status.get(lost) == ("PARTIAL", cmds.REPLACEMENT_LOSS_REASON):
             kind = "CLIENT_TIMEOUT_CONFIRMED_STOP"
-        elif status.get(lost) == unconfirmed and self._dev_unconfirmed_stop_open() and isinstance(
-                self._dev_ledger().get("unconfirmed_stop_resolved"), dict):
+        elif status.get(lost) == unconfirmed and self._resolution_record_names(lost):
+            # R2 run 3 attempt 1: the resume clears the stop flags (item 53), so the loss is bound to the resolution
+            # record the ledger names (its run and its passed L4 checks), not to an open stop
             kind = "UNCONFIRMED_STOP_NOT_REPLACEABLE"
         else:
             raise ValueError(f"LOSS_NOT_AS_FORCED: {lost} is {status.get(lost)}, not "
