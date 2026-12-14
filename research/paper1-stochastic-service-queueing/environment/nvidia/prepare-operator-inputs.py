@@ -999,6 +999,19 @@ def init_campaign(
             f"LEGACY_REUSE_REFUSED_V4: --reuse-calibration-from is removed for campaign v4 ({cid}); FINAL "
             "qualifies on itself (record 1 of 2026-12-07 §9.6)"
         )
+    if frozen_model_bundle_dir is not None:
+        from paper1.nvidia_contract import _CONTRACT_MODE_BY_CAMPAIGN
+        from paper1.nvidia_evidence import v4_final_contract
+
+        modes = {mode for (_schema, known), mode in _CONTRACT_MODE_BY_CAMPAIGN.items() if known == cid}
+        if any(v4_final_contract(mode, cid) for mode in modes):
+            # FINAL-branch table P14 (2026-12-15); Category A, decided overnight by the controller under the
+            # researcher's delegation, for reviewer re-check. Sample-size record 2026-12-04 §6A.1 C1/C2: a v4 FINAL
+            # carries no model freeze; its freezes come after the sealed collect.
+            raise ValueError(
+                f"FROZEN_MODEL_BUNDLE_REFUSED_V4_FINAL: --frozen-model-bundle is refused for {cid}; a campaign v4 "
+                "FINAL carries no model freeze (sample-size record 2026-12-04 §6A.1 C1/C2)"
+            )
     campaign_dir = resolve_campaign_dir(root, cid)
 
     # 1. Automatically create <campaign>/manifest, <campaign>/qualification, <campaign>/logs/admission, <campaign>/workload

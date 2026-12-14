@@ -16,7 +16,9 @@ test or a run; everything else is read from the code.
 
 ## Result
 
-**Rows: 33 (27 pod side, 6 analysis side). Match: 31. Do not match: 2 (rows P10 and P14).** Per the round-16 brief, the two rows are listed and not
+**Rows: 33 (27 pod side, 6 analysis side). Match: 31. Do not match: 2 (rows P10 and P14).**
+
+**Update 2026-12-15 (later the same night):** P10 and P14 are fixed as Category A, decided overnight by the controller under the researcher's delegation, for reviewer re-check. P10: `v4_e5_receipt_refusal` returns None for a v4 FINAL (shared `v4_final_contract`) and collect passes it only the block's runs. P14: `init-campaign --frozen-model-bundle` refuses a v4 FINAL (`FROZEN_MODEL_BUNDLE_REFUSED_V4_FINAL`) before anything is created. Tests: `tests/test_v4_final_collect_model_freeze.py` (in-image list) and `tests/test_final_qualifies_on_itself.py`. With these, all 33 rows match. Per the round-16 brief, the two rows are listed and not
 fixed; the interim re-sync and the tiny byte-compare were not run. Both need a ruling.
 
 - **P10 (blocks R2 run 4):** `collect` of a v4 FINAL refuses every block (`--model main7b` and `--model external3b`)

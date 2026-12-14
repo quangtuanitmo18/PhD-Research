@@ -7060,8 +7060,17 @@ def v4_e5_receipt_refusal(
     rt_cfg: Mapping[str, Any],
     main_manifest: Mapping[str, Any],
 ) -> str | None:
-    """Gate (ii): E5 runs need the 3B model-freeze receipt whose digest the main manifest seals."""
+    """Gate (ii): E5 runs need the 3B model-freeze receipt whose digest the main manifest seals.
+
+    Not for a v4 FINAL (FINAL-branch table P10, 2026-12-15; Category A, decided overnight by the controller under the
+    researcher's delegation, for reviewer re-check): its main manifest carries no model-freeze key (sample-size record
+    2026-12-04 §6A.1 C2/C4) and its 3B freeze is bound at the sealed gate (campaign_rows.open_sealed_final_gate)."""
     if not is_v4_campaign(campaign_id, cfg):
+        return None
+    mode = main_manifest.get("contract_mode") if isinstance(main_manifest, Mapping) else None
+    if mode is None and cfg is not None:
+        mode = getattr(cfg, "contract_mode", None)
+    if v4_final_contract(mode, campaign_id, cfg):
         return None
     e5_runs = [r for r in runs if str(getattr(r, "stage", "")) == "E5"]
     if not e5_runs:
@@ -9279,8 +9288,9 @@ def _run_collect_cmd(
         if mix2_refusal is not None:
             print(mix2_refusal, file=sys.stderr)
             return 2
-        e5_refusal = v4_e5_receipt_refusal(
-            campaign_dir, args.campaign, cfg, runs, runtime_hooks, rt_cfg, main_manifest
+        e5_refusal = v4_e5_receipt_refusal(  # P10: only the runs of the block being collected
+            campaign_dir, args.campaign, cfg, block_runs if per_model_role is not None else runs, runtime_hooks,
+            rt_cfg, main_manifest,
         )
         if e5_refusal is not None:
             print(e5_refusal, file=sys.stderr)

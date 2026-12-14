@@ -127,3 +127,51 @@ def test_v4_o2_runs_at_the_sealed_gate_before_the_opening_is_logged() -> None:
     assert "frozen_deadlines_s(freeze, EXTERNAL_MODEL_ID)" in pre
     ev = inspect.getsource(pipeline_v4._cmd_evaluate)
     assert ev.index("_evaluate_pre_opening_checks(") < ev.index("open_sealed_final_gate(")
+
+
+# ---- P10 (FINAL-branch table, docs/plans/2026-12-15-paper1-final-branch-v4-table-plan.md): the E5 check ----------
+# Category A, decided overnight by the controller under the researcher's delegation, for reviewer re-check. Sample-size
+# record 2026-12-04 §6A.1 C2/C4: a v4 FINAL main manifest carries no model-freeze key (the 3B receipt is no longer
+# sealed into any main manifest; the 3B freeze is bound at the sealed gate, campaign_rows.open_sealed_final_gate step
+# 6). The collect E5 check demanded model_freeze_receipt_sha256_external3b and got all FINAL runs, so both blocks of a
+# v4 FINAL were refused.
+
+PAST_E5_CHECK = "PROBE_REACHED_SCHEDULE_CHECK"
+
+
+@pytest.mark.parametrize("model", ["main7b", "external3b"])
+def test_v4_final_collect_needs_no_3b_receipt_in_the_main_manifest(tmp_path: Path, monkeypatch, capsys,
+                                                                    model: str) -> None:
+    camps = _seated_final(tmp_path)
+    final = camps.dir(FINAL)
+    main_manifest = json.loads((final / "manifest" / "main-manifest.json").read_text(encoding="utf-8"))
+    assert cmds.EXTERNAL3B_RECEIPT_SHA256_KEY not in main_manifest  # C4
+    monkeypatch.setattr(cmds, "_require_valid_manifest_authorization", lambda *_a, **_k: dict(main_manifest))
+    monkeypatch.setattr(cmds, "_verify_execution_assets_ready", lambda *_a, **_k: True)
+    monkeypatch.setattr(cmds, "v4_collect_session_refusal", lambda *_a, **_k: None)
+    # the fixture seats no e3-final-sizes record and no `qualify --model` report: those gates are tested elsewhere
+    monkeypatch.setattr(cmds, "v4_final_config_refusal", lambda *_a, **_k: None)
+    monkeypatch.setattr(cmds, "per_model_block_refusal", lambda *_a, **_k: None)
+    monkeypatch.setattr(cmds, "v4_measurement_schedule_refusal", lambda *_a, **_k: PAST_E5_CHECK)
+    spool = camps.tmp / "spool" / FINAL
+    spool.mkdir(parents=True, exist_ok=True)
+    hooks = {**camps.hooks(FINAL), "request_dispatcher": lambda *_a: {}}
+    rc = cmds.campaign_main(
+        ["collect", "--campaign", FINAL, "--root", str(camps.root), "--manifest",
+         str(final / "manifest" / "main-manifest.json"), "--model", model, "--spool-dir", str(spool)],
+        runtime_hooks=hooks,
+    )
+    err = capsys.readouterr().err
+    assert PAST_E5_CHECK in err, err
+    assert rc == 2  # the probe's refusal, nothing earlier
+    assert "does not seal model_freeze_receipt_sha256_external3b" not in err
+
+
+def test_the_e5_check_exempts_v4_final_by_the_shared_condition_and_gets_the_block() -> None:
+    import inspect
+
+    src = inspect.getsource(cmds.v4_e5_receipt_refusal)
+    assert "v4_final_contract(" in src
+    collect = inspect.getsource(cmds._run_collect_cmd)
+    call = collect[collect.index("e5_refusal = v4_e5_receipt_refusal("):]
+    assert "block_runs" in call[: call.index(")")]

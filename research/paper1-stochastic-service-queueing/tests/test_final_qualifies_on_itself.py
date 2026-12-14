@@ -37,6 +37,28 @@ def test_legacy_reuse_refused_for_v4(tmp_path: Path, cid: str) -> None:
     assert not (root / cid).exists()
 
 
+def test_frozen_model_bundle_refused_for_v4_final(tmp_path: Path) -> None:
+    """P14 (FINAL-branch table 2026-12-15): Category A, decided overnight by the controller under the researcher's
+    delegation, for reviewer re-check. Sample-size record 2026-12-04 §6A.1 C1/C2: a v4 FINAL carries no model freeze
+    (the freezes come after its sealed collect), so `init-campaign --frozen-model-bundle` is refused before anything
+    is created."""
+    mod = _helper()
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    root = tmp_path / "root"
+    with pytest.raises(ValueError, match="FROZEN_MODEL_BUNDLE_REFUSED_V4_FINAL"):
+        mod.init_campaign("nvidia-campaign-v4-final", root, tmp_path / "no-workload", frozen_model_bundle_dir=bundle)
+    assert not (root / "nvidia-campaign-v4-final").exists()
+
+
+@pytest.mark.parametrize("cid", ["nvidia-campaign-v4-dev", "nvidia-campaign-v2-final", "nvidia-campaign-v3-final"])
+def test_frozen_model_bundle_refusal_is_v4_final_only(tmp_path: Path, cid: str) -> None:
+    mod = _helper()
+    with pytest.raises(Exception) as info:  # any later failure, but not the v4 FINAL refusal
+        mod.init_campaign(cid, tmp_path / "root", tmp_path / "no-workload", frozen_model_bundle_dir=tmp_path / "b")
+    assert "FROZEN_MODEL_BUNDLE_REFUSED_V4_FINAL" not in str(info.value)
+
+
 def test_legacy_reuse_still_reaches_v2_and_v3_init(tmp_path: Path) -> None:
     """v2/v3 behaviour is unchanged (Q5): the v4 refusal does not fire; init proceeds to its own checks."""
     mod = _helper()
