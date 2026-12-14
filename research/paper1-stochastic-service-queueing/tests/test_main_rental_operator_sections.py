@@ -161,8 +161,12 @@ def test_refusal_names_cited_exist_in_the_code() -> None:
         train_only_report_v4,
         wp5_attest,
     )
+    from paper1 import (
+        nvidia_campaign as camp,  # section F (ruling 2026-12-14 item 53): ALREADY_RESOLVED
+    )
 
-    code = "".join(inspect.getsource(m) for m in (cmds, cq, nc, rep, pipeline_v4, wp5_attest, train_only_report_v4))
+    code = "".join(inspect.getsource(m) for m in (cmds, cq, nc, rep, pipeline_v4, wp5_attest, train_only_report_v4,
+                                                    camp))
     names = {n for n in re.findall(r"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`", text)
              if not n.startswith(("PAPER1_", "MR_"))}  # shell variables of session.env / P1
     assert len(names) >= 20
@@ -200,3 +204,76 @@ def test_after_pod_group_attests_every_gate_file_before_the_wp5_decision() -> No
     assert last_final < min(k for k, _a in attest.values())
     text = DOC.read_text(encoding="utf-8")
     assert "STOP_AND_ASK_BEFORE_FREEZE" in text and "--g1-3b" in text and "G1_3B_NOT_PASSED" in text
+
+
+# Reviewer ruling 2026-12-14 items 53 and 54 (1): the two shell checks of the sheet (``sh`` blocks) run as written.
+
+
+def _sh_blocks() -> list[str]:
+    return [b.strip() for b in _blocks("sh")]
+
+
+def test_the_resolution_count_line_counts_v1_and_v2_records(tmp_path: Path) -> None:
+    import subprocess
+
+    (line,) = [b for b in _sh_blocks() if b.startswith("find ")]
+    man = tmp_path / "nvidia-campaign-v4-dev" / "manifest"
+    (man / "unconfirmed-stop-resolutions").mkdir(parents=True)
+    env = {"PATH": "/usr/bin:/bin", "PAPER1_REMOTE_CAMPAIGN_ROOT": str(tmp_path), "CID": "nvidia-campaign-v4-dev"}
+
+    def count() -> int:
+        return int(subprocess.run(["sh", "-c", line], env=env, capture_output=True, text=True, check=True).stdout)
+
+    (man / "campaign-ledger.json").write_text("{}")
+    assert count() == 0
+    (man / "unconfirmed-stop-resolutions" / "1.json").write_text("{}")
+    assert count() == 1
+    (man / "unconfirmed-stop-resolution.json").write_text("{}")  # the v1 (rental-1) record counts too
+    (man / "unconfirmed-stop-resolutions" / "2.json").write_text("{}")
+    assert count() == 3
+    assert "stop and wait for the researcher" in DOC.read_text(encoding="utf-8")
+
+
+def test_the_admission_defect_check_reads_the_inventory_and_fails_on_defects(tmp_path: Path) -> None:
+    import io
+    import subprocess
+    import sys
+    import tarfile
+
+    (line,) = [b for b in _sh_blocks() if b.startswith("python3 -c ")]
+    line = line.replace("python3 ", f"{sys.executable} ", 1)
+
+    def archive(defects: list[str]) -> Path:
+        d = tmp_path / f"exp-{len(defects)}"
+        d.mkdir()
+        inv = json.dumps({"schema_version": "paper1-nvidia-export-inventory-v1",
+                          "admission_evidence_defects": defects}).encode()
+        with tarfile.open(d / "nvidia-campaign-v4-dev.tar", "w") as tf:
+            info = tarfile.TarInfo("manifest/export-inventory.json")
+            info.size = len(inv)
+            tf.addfile(info, io.BytesIO(inv))
+        return d
+
+    import os
+
+    for defects, rc in (([], 0), (["ADMISSION_SESSION_UNSEALED:logs/admission/a.jsonl"], 1)):
+        env = {**os.environ, "MR_EXPORT_DIR": str(archive(defects)), "CID": "nvidia-campaign-v4-dev",
+               "PYTHONPATH": os.pathsep.join([str(REPO / "src"), os.environ.get("PYTHONPATH", "")])}
+        done = subprocess.run(["sh", "-c", line], env=env, capture_output=True, text=True, check=False)
+        assert done.returncode == rc, done.stderr
+        assert done.stdout.startswith(f"admission_evidence_defects: {len(defects)}")
+        assert all(d in done.stdout for d in defects)
+
+
+def test_the_train_only_report_runs_before_evaluate_and_does_not_hold_the_freeze() -> None:
+    """Reviewer ruling 2026-12-14 item 51: the report starts in the while-rented group (after the pre-FINAL gate and
+    the top-up), with --workers; evaluate comes after it (and after the freezes); freeze does not wait for it."""
+    lines = _command_lines()
+    parsed = [(k, *_parse(ln)) for k, ln in enumerate(lines)]
+    (k_report, report) = next((k, a) for k, kind, a in parsed if kind == "train_only_report_v4")
+    assert report.workers > 1 and report.topup_campaign_dir is not None
+    (k_eval,) = [k for k, kind, a in parsed if kind == "pipeline_v4" and a.cmd == "evaluate"]
+    freezes = [k for k, kind, a in parsed if kind == "pipeline_v4" and a.cmd == "freeze"]
+    assert k_report < k_eval and max(freezes) < k_eval
+    text = DOC.read_text(encoding="utf-8")
+    assert "`freeze` does not wait for it" in text and "test -s \"${MR_RESULTS}/gap1-6b-train-report.json\"" in text

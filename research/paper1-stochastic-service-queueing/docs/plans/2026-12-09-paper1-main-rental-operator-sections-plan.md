@@ -190,7 +190,7 @@ python -m analysis.main.pipeline_v4 freeze --out "${MR_RESULTS}/freeze-main7b" -
 
 ## E. Mac side: what runs while the pod is rented, and what runs after it is returned (reviewer ruling 2026-12-11 round 11 point 4)
 
-Two groups. Group (i) holds the checks whose answer can still change what the pod does (a top-up, a stop before FINAL); they run while the pod is rented. Group (ii) holds `wp5-attest`, the Gap 1/6B TRAIN-only report, the WP5 decision and `wp5-contract`; nothing in them changes a pod command, so they run after the pod is returned and before `freeze` (signed gate readings note of 2026-12-11; reviewer ruling 2026-12-11 round 13 for the TRAIN-only report).
+Two groups. Group (i) holds the checks whose answer can still change what the pod does (a top-up, a stop before FINAL, an unsealed session); they run while the pod is rented. Group (ii) holds `wp5-attest`, the WP5 decision and `wp5-contract`; nothing in them changes a pod command, so they run after the pod is returned and before `freeze` (signed gate readings note of 2026-12-11). The Gap 1/6B TRAIN-only report runs off the critical path: it starts on the Mac once the 7B TRAIN set is final, while the pod collects FINAL; `freeze` does not wait for it, and `evaluate` comes after it is written (reviewer ruling 2026-12-14 item 51; E.1 item 5, E.4).
 
 ### E.1 Group (i): while the pod is rented
 
@@ -198,6 +198,30 @@ Two groups. Group (i) holds the checks whose answer can still change what the po
 2. The replacement campaign when a DEV OPEN-DEV SELECTION run was lost to `CLIENT_TIMEOUT_CONFIRMED_STOP` (section A). A run cut by an unconfirmed stop (D6, ruling 2026-12-11 item 50) is not replaced: it stays PARTIAL and the Mac side reads it under FEWER_SELECTION_RUNS.
 3. The coverage gates of the pre-FINAL gate (`python -m analysis.preregistered.coverage_gates_v4`, P1 sets `MR_PRE_FINAL_GATE` to its report): a failed cell is topped up (section B) before FINAL.
 4. The 7B `fit-dev` (C.1): `MU_HAT_USED_HAS_NULL` is a stop-and-ask before the FINAL block.
+5. **The Gap 1/6B TRAIN-only report** (reviewer ruling 2026-12-14 item 51), started on the Mac as soon as the 7B TRAIN set is final: after the pre-FINAL gate (item 3), after the top-up export and `verify-copy` if a top-up ran, and with the 7B DEV fit those TRAIN rows were fitted with. It runs in the background while the pod collects FINAL; nothing on the pod or the Mac waits for it, except `evaluate` (E.4). §1.4 uses B = 2 000 and the signed estimator; `--workers` only spreads the refits over processes (all bootstrap index sets are drawn first, results gathered in index order; the report bytes are the same for every `--workers`, test `tests/analysis/test_train_only_report_v4.py::test_report_b10_is_byte_identical_sequential_vs_parallel`). The report records `train_split_sha256` and `analysis_code_hash`; it is not a gate and `evaluate` does not read it. Its printed `section_1_5` `STOP_AND_ASK_BEFORE_FREEZE` is a stop: ask the researcher before `freeze`. Run time: E.3.
+
+```bash
+python -m analysis.preregistered.train_only_report_v4 --workers 8 --out "${MR_RESULTS}/gap1-6b-train-report.json" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --config "${MR_COPIES}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --topup-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-topup" --topup-config "${MR_COPIES}/nvidia-campaign-v4-dev-topup/manifest/nvidia-campaign-v4-dev-topup.toml" --dev-fit "${MR_RESULTS}/fit-dev-main7b/dev-fit.json" --expected-dev-fit-sha256 "${MR_DEV_FIT_SHA256}"
+```
+
+Start it detached (for example `nohup <line above> > "${MR_RESULTS}/gap1-6b-train-report.log" 2>&1 &`) and note its PID; without a top-up campaign the two top-up flags are left out.
+
+6. **Admission evidence of every exported campaign** (reviewer ruling 2026-12-14 item 54 (1)), per campaign (DEV, DEV-3B, replacement, top-up, FINAL), after its export and before the pod is returned. An UNSEALED session of a COMPLETE run fails G1 (no M3) and can be fixed only while the pod exists. The export prints `admission_evidence_defects` in its result line and one `WARNING` per defect class (`admission_defect_warnings`; rc stays 0); read the list from the archive's inventory with the code's own reader (`nvidia_campaign.read_export_admission_defects`), on the pod, from `/opt/paper1` (`CID` is the campaign id, `MR_EXPORT_DIR` the export's `--destination`; a REHEARSAL export's archive is `${CID}-REHEARSAL.tar`):
+
+```sh
+python3 -c 'import sys; from paper1.nvidia_campaign import read_export_admission_defects as r; d = r(sys.argv[1]); print(f"admission_evidence_defects: {len(d)}"); print(*d, sep="\n"); sys.exit(1 if d else 0)' "${MR_EXPORT_DIR}/${CID}.tar"
+```
+
+   - rc 0, `admission_evidence_defects: 0`: go on.
+   - rc 1 (defects listed): run `stop-owned` for that campaign (it seals left-over sessions, `seal_unsealed_admission_sessions`), export again to a new destination (an export directory is never reused), and run the check above on the new archive. Copy and `verify-copy` the new archive, not the first one.
+   - Still defects after the second export: **stop and ask the researcher before the pod is returned** (a SEAL_STALE, SEAL_FAILED or segment defect has no remedy on the pod; the report check and G1 fail on it).
+
+```bash
+paper1ctl stop-owned --campaign "${MR_CAMPAIGN}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+paper1ctl export --campaign "${MR_CAMPAIGN}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --destination "${MR_EXPORTS}/${MR_CAMPAIGN}-export-2"
+```
+
+Neither `verify-copy` nor the pre-FINAL gate looks at these defects today (no refusal, no warning: `nvidia_campaign.verify_campaign_copy` checks digests, inventory and ledger only; `coverage_gates_v4` reads no admission evidence); only the export's own warning, the measurement report's integrity section (`measurement_report_v4._evidence_integrity`) and G1 (a) of `wp5-attest` see them, the last two after the pod is gone. So this check is the operator's.
 
 ### E.2 Group (ii): after the pod is returned, before `freeze`
 
@@ -209,7 +233,6 @@ python -m analysis.preregistered.wp5_attest --gate G3 --out "${MR_RESULTS}/wp5-a
 python -m analysis.preregistered.wp5_attest --gate G6 --out "${MR_RESULTS}/wp5-attest/g6.json" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --config "${MR_COPIES}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --dev-fit "${MR_RESULTS}/fit-dev-main7b/dev-fit.json" --expected-dev-fit-sha256 "${MR_DEV_FIT_SHA256}" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml" --topup-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-topup" --topup-config "${MR_COPIES}/nvidia-campaign-v4-dev-topup/manifest/nvidia-campaign-v4-dev-topup.toml"
 python -m analysis.preregistered.wp5_attest --gate G4 --out "${MR_RESULTS}/wp5-attest/g4.json" --repo "${MR_RELEASE_CHECKOUT}" --release-commit "${MR_RELEASE_COMMIT}" --python "${MR_RELEASE_PYTHON}"
 python -m analysis.preregistered.wp5_attest --gate G7 --out "${MR_RESULTS}/wp5-attest/g7.json" --repo "${MR_RELEASE_CHECKOUT}" --release-commit "${MR_RELEASE_COMMIT}"
-python -m analysis.preregistered.train_only_report_v4 --out "${MR_RESULTS}/gap1-6b-train-report.json" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --config "${MR_COPIES}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --topup-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-topup" --topup-config "${MR_COPIES}/nvidia-campaign-v4-dev-topup/manifest/nvidia-campaign-v4-dev-topup.toml" --dev-fit "${MR_RESULTS}/fit-dev-main7b/dev-fit.json" --expected-dev-fit-sha256 "${MR_DEV_FIT_SHA256}"
 python -m analysis.preregistered.wp5_gates --out "${MR_RESULTS}/wp5-decision.json" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --winning-family "${MR_WINNING_FAMILY}" --dev-fit "${MR_RESULTS}/fit-dev-main7b/dev-fit.json" --expected-dev-fit-sha256 "${MR_DEV_FIT_SHA256}" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-campaign-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml" --topup-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-topup" --g1 "${MR_RESULTS}/wp5-attest/g1.json" --g3-dry-run "${MR_RESULTS}/wp5-attest/g3-dry-run.json" --g4 "${MR_RESULTS}/wp5-attest/g4.json" --g6 "${MR_RESULTS}/wp5-attest/g6.json" --g7 "${MR_RESULTS}/wp5-attest/g7.json"
 ```
 
@@ -232,8 +255,32 @@ Measured on the Mac (Apple Silicon, main `.venv`, Python 3.12) on 2026-12-11, on
 | `wp5_attest --gate G6` (ii) | 64 s | world tree | the same simulation plus the drift table and the reconciliation |
 | `wp5_attest --gate G4` (ii) | 1.2 s (PASS, outcome `passed`) | this checkout at d76dfdc | one pytest process plus the `analysis_code_hash` process |
 | `wp5_attest --gate G7` (ii) | 0.1 s | this checkout | |
-| `train_only_report_v4` (ii) | 197 s with B = 2 (test value); **B = 2 000 not run** | world tree | one hazard refit about 65 s on 30 000 rows; §1.4 with B = 2 000 needs 2 001 refits: about 36 h on these rows, more on the main DEV rows; on pilot-2 main7b TRAIN rows (7 920 rows, 8 runs; read only) §1.4 with B = 10 took 762 s (about 70 s per resample), so B = 2 000 about 39 h (PILOT_ONLY: a run time, not a result). **Stop and report before relying on this step: the signed B = 2 000 cannot finish in a working day on the Mac; the reviewer decides (Category B: B, the estimator settings or where it runs).** |
+| `train_only_report_v4` (i, item 5; off the critical path) | 197 s with B = 2 (test value), sequential; **B = 2 000 not run** | world tree; pilot-2 | Sequential (before item 51): one hazard refit about 65 s on 30 000 world rows; on pilot-2 main7b TRAIN rows (7 920 rows, 8 runs; read only) B = 10 took 762 s (about 70 s per resample), so B = 2 000 about 39 h. **Parallel path (reviewer ruling 2026-12-14 item 51), measured 2026-12-14 on the same pilot-2 rows, `--workers 8`, Mac otherwise idle:** B = 10 in 314 s, B = 40 in 629 s, so about 10.5 s per further resample (30 resamples in 315 s); projection for B = 2 000: about 50 s point fit + 2 000 x 10.5 s, about 5.9 h (upper bound with the B = 40 average of 15.7 s per resample: about 8.7 h). On the 30 000-row world tree each refit is about 1.3 times longer, so about 8 to 11 h for the main DEV rows (projection, not measured). The B = 10 interval was the same with 8 and 10 workers (PILOT_ONLY: a run time, not a result). It runs in the background while the pod collects FINAL; `freeze` does not wait for it; `evaluate` (E.4) does. |
 | `wp5_gates` (ii) | 3.1 s | world tree | with the five attested files |
+
+### E.4 Mac side: `evaluate`, after the TRAIN-only report is written
+
+`evaluate` opens FINAL once (the sealed gate). It runs after the 7B `freeze` (C.3) and the 3B `freeze-3b`, and after the Gap 1/6B TRAIN-only report of E.1 item 5 is written (reviewer ruling 2026-12-14 item 51 (3)). That order is the operator's: `evaluate` neither reads nor refuses on the report. Check first that the report exists and is not empty (`test -s "${MR_RESULTS}/gap1-6b-train-report.json"`; while the background job still runs, wait for its PID). With no eligible 7B kernel the three 3B flags are replaced by `--external3b-not-frozen` (E.2, item 52).
+
+```bash
+python -m analysis.main.pipeline_v4 evaluate --manifest "${MR_FREEZE_7B_MANIFEST}" --receipt "${MR_FREEZE_7B_RECEIPT}" --receipt-sha256 "${MR_FREEZE_7B_RECEIPT_SHA256}" --manifest-3b "${MR_FREEZE_3B_MANIFEST}" --receipt-3b "${MR_FREEZE_3B_RECEIPT}" --receipt-3b-sha256 "${MR_FREEZE_3B_RECEIPT_SHA256}" --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-final" --copy-receipt "${MR_FINAL_COPY_RECEIPT}" --asset-root "${MR_FINAL_ASSET_ROOT}" --final-config "${MR_COPIES}/nvidia-campaign-v4-final/manifest/nvidia-campaign-v4-final.toml" --opening-log "${MR_FINAL_OPENING_LOG}" --dev-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --dev-config "${MR_COPIES}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --dev-asset-root "${MR_ASSET_ROOT}" --replacement-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-replacement" --replacement-config "${MR_COPIES}/nvidia-campaign-v4-dev-replacement/manifest/nvidia-campaign-v4-dev-replacement.toml" --topup-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-topup" --topup-config "${MR_COPIES}/nvidia-campaign-v4-dev-topup/manifest/nvidia-campaign-v4-dev-topup.toml" --out "${MR_RESULTS}/evaluate"
+```
+
+## F. Pod: an unconfirmed stop and the pre-delegated self-resolve (reviewer ruling 2026-12-14 item 53)
+
+The pre-delegation covers **one** `resolve-unconfirmed-stop` per campaign (round 13; L9: one resolution per stop). The code does not enforce "one per campaign": `ALREADY_RESOLVED` refuses only a second resolve of the SAME stop before the runs move on, and a new stop, or the old one after the resume, is resolved again with a new record (L9). The operator enforces it by counting the campaign's resolution records before resolving (`CID` is the campaign id; the v2 records are `manifest/unconfirmed-stop-resolutions/<n>.json`, the v1 record `manifest/unconfirmed-stop-resolution.json`):
+
+```sh
+find "${PAPER1_REMOTE_CAMPAIGN_ROOT}/${CID}/manifest" -maxdepth 2 -type f \( -path '*/manifest/unconfirmed-stop-resolutions/*.json' -o -path '*/manifest/unconfirmed-stop-resolution.json' \) | wc -l
+```
+
+- `0`: `stop-owned`, then the self-resolve (it runs the four L4 checks itself, U2); on rc 0 resume with the campaign's own collect command (P1). A refusal is a stop and report.
+- `1` or more: **stop and wait for the researcher** (a second unconfirmed stop in the campaign is a new stop; the data collected stay). Do not run `resolve-unconfirmed-stop`.
+
+```bash
+paper1ctl stop-owned --campaign "${MR_CAMPAIGN}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+paper1ctl resolve-unconfirmed-stop --campaign "${MR_CAMPAIGN}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --operator "${MR_OPERATOR}"
+```
 
 ## D. Rehearsal
 
