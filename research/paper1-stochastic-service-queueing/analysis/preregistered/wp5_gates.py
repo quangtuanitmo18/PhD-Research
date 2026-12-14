@@ -647,14 +647,10 @@ def _g2_addendum_runs(
             if not str(exc).startswith("FEWER_SELECTION_RUNS_OUT_OF_SCOPE"):
                 raise
             keys["fewer_selection_runs_refusal"] = str(exc)  # outside record §1: today's NOT_EVALUATED path
-    else:
-        # signed second addendum of 2026-12-14 §1.1, §2.2: a lost run no replacement covers (no replacement campaign)
-        try:
-            fewer = fewer_selection_runs_v4(campaign_dir, None)
-        except ValueError as exc:
-            if not str(exc).startswith("FEWER_SELECTION_RUNS_OUT_OF_SCOPE"):
-                raise
-            keys["fewer_selection_runs_refusal"] = str(exc)  # outside record §1: today's NOT_EVALUATED path
+    elif _fourth_cause_loss(campaign_dir):
+        # signed second addendum of 2026-12-14 §1.1, §2.2: a lost run no replacement covers (no replacement
+        # campaign); any other case without a replacement campaign keeps today's path unchanged
+        fewer = fewer_selection_runs_v4(campaign_dir, None)
     # §4.2 / §4.4: a COMPLETE seed-113 TRAIN top-up run stands in a lost TRAIN run of its cell, else it is extra
     if topup_campaign_dir is not None:
         # reviewer ruling 2026-12-09 Q41 (carry-over): the shared eligibility check (self-qualified top-up campaign,
