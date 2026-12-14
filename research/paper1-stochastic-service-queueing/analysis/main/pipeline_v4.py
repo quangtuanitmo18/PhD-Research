@@ -18,6 +18,7 @@ summaries and records it obtained after the freeze receipt was verified.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import math
 import re
@@ -168,6 +169,14 @@ FEWER_SELECTION_RUNS_MIN_LOADS_PER_SEED: Final = 2  # record §1.2
 LOST_REPLACEMENT_LOST: Final = "REPLACEMENT_LOST_ACCEPTED_FEWER_RUNS"
 LOST_SEEDS_USED_UP: Final = "MORE_LOST_RUNS_THAN_REPLACEMENT_SEEDS"
 LOST_START_STOP: Final = "REPLACEMENT_START_NOT_COLLECTED"
+# Signed second addendum of 2026-12-14 (D10, reviewer round-16 ruling item 57): §1.1 fourth cause, a run that is not
+# COMPLETE, has no run-limits L5 rerun still due and is not replaceable under record 1 §6.1 (a) (loss reason not
+# CLIENT_TIMEOUT_CONFIRMED_STOP), read from the ledger; §2.1: the flag lists the run's ledger status, stop reason and,
+# when present, its unconfirmed-stop reason.
+LOST_NOT_REPLACEABLE: Final = "LOST_NOT_REPLACEABLE_NO_RERUN_DUE"
+FEWER_SELECTION_RUNS_ADDENDUM_2: Final = (
+    "docs/decisions/2026-12-14-paper1-fewer-selection-runs-addendum-2.md (signed 2026-12-14)"
+)
 REPLACEMENT_START_CHECK_FILE: Final = "qualification/replacement-start-capacity-main7b.json"
 REPLACEMENT_START_CHECK_SCHEMA: Final = "paper1-nvidia-replacement-start-capacity-v1"
 _LOST_RUN_SLOT = re.compile(r"-OPEN-DEV-RHO(\d{3})(?:-[A-Z_]+)?-seed(\d+)$")
@@ -805,7 +814,39 @@ def dev_config_campaign_copy_check(campaign_dir: Path) -> str:
     return got
 
 
-def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) -> dict[str, Any] | None:
+def _unconfirmed_stop_reason_of_run(campaign_dir: Path, ledger: Mapping[str, Any], run_id: str) -> str | None:
+    """The unconfirmed-stop reason of ``run_id`` as the campaign ledger records it (second addendum §1.2, §2.1): the
+    resolution records the ledger names in ``unconfirmed_stop_resolution_history`` (each SHA-256 checked) whose
+    ``run_id`` is this run; ``stop_reason`` (v2) or ``original_unconfirmed_stop_reason`` (v1). None when no record
+    names the run (the reason is then left out of the flag)."""
+    history = ledger.get("unconfirmed_stop_resolution_history")
+    found: list[str] = []
+    for ref in history if isinstance(history, list) else []:
+        if not (isinstance(ref, Mapping) and isinstance(ref.get("path"), str) and isinstance(ref.get("sha256"), str)):
+            raise ValueError(f"{FEWER_SELECTION_RUNS}: the ledger's unconfirmed_stop_resolution_history entry {ref!r} "  # noqa: TRY004
+                             "has no path and sha256")
+        rel = Path(ref["path"])
+        if rel.is_absolute() or ".." in rel.parts:
+            raise ValueError(f"{FEWER_SELECTION_RUNS}: resolution record path {ref['path']!r} leaves the campaign")
+        path = Path(campaign_dir) / rel
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"{FEWER_SELECTION_RUNS}: the resolution record {rel} the ledger names is missing")
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != ref["sha256"]:
+            raise ValueError(f"{FEWER_SELECTION_RUNS}: the resolution record {rel} differs from the SHA-256 the "
+                             "ledger records")
+        body = json.loads(data)
+        if isinstance(body, Mapping) and body.get("run_id") == run_id:
+            reason = body.get("stop_reason") or body.get("original_unconfirmed_stop_reason")
+            if isinstance(reason, str) and reason:
+                found.append(reason)
+    if len(set(found)) > 1:
+        raise ValueError(f"{FEWER_SELECTION_RUNS}: the resolution records of {run_id} name different stop reasons "
+                         f"{sorted(set(found))}")
+    return found[0] if found else None
+
+
+def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path | None) -> dict[str, Any] | None:
     """The FEWER_SELECTION_RUNS flag block (signed record of 2026-12-09 §1, §3), or None when every OPEN-DEV
     SELECTION run of main7b is COMPLETE in the DEV ledger or has a COMPLETE replacement.
 
@@ -816,11 +857,18 @@ def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) 
     replacement ledger gives each replacement's outcome as ``nvidia_commands.v4_replacement_report`` reads it
     (COMPLETE fills the slot; PARTIAL/FAILED = REPLACEMENT_LOST_ACCEPTED_FEWER_RUNS); a replacement not run with
     the start-check report's ``replacement_collect_may_start`` false = REPLACEMENT_START_NOT_COLLECTED (5 %
-    stop). Any other lost run (a loss the replacement rule does not handle, or a replacement not yet ended) and
-    any loss outside §1.2 refuse (``FEWER_SELECTION_RUNS_OUT_OF_SCOPE``)."""
+    stop). Signed second addendum of 2026-12-14 §1.1 (fourth cause, ``LOST_NOT_REPLACEABLE``): a lost run with no
+    run-limits L5 rerun still due whose ledger loss reason is not the replaceable client timeout (replacement rule
+    eligibility, ``nvidia_replacement._replacement_eligibility_refusal``); it needs no replacement campaign
+    (``replacement_campaign_dir`` may be None). Any other lost run (a replaceable loss without its replacement, a
+    rerun still due, a run not yet run, a replacement not yet ended) and any loss outside §1.2 refuse
+    (``FEWER_SELECTION_RUNS_OUT_OF_SCOPE``)."""
     from paper1.nvidia_replacement import (  # reviewer ruling 2026-12-09 Q42/Q43 (was paper1.nvidia_commands)
+        _DEV_RUN_PENDING,
+        REPLACEMENT_LOSS_REASON,
         REPLACEMENT_LOST_ACCEPTED,
         REPLACEMENT_NOT_REPLACED_REASON,
+        l5_rerun_still_due,
         replaceable_dev_runs,
         replacement_plan,
     )
@@ -835,7 +883,10 @@ def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) 
                   if not (isinstance(dev_runs.get(rid), Mapping) and dev_runs[rid].get("status") == "COMPLETE"))
     if not lost:
         return None
-    entries, _sha = _read_replacement_selection(Path(replacement_campaign_dir))
+    if replacement_campaign_dir is None:
+        entries: list[dict[str, Any]] = []  # no replacement campaign: only the second addendum's cause can apply
+    else:
+        entries, _sha = _read_replacement_selection(Path(replacement_campaign_dir))
     _check_replacement_entries(entries, dev_runs)
     named = {str(e["lost_run_id"]): e for e in entries}
     dev_config_campaign_copy_check(Path(campaign_dir))  # item 48 (b) (ii): before the run table is read
@@ -844,12 +895,14 @@ def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) 
         raise fewer_runs_out_of_scope(
             f"the replacement selection names {sorted(named)}, but the replacement rule replaces {sorted(to_replace)} "
             "(the first three lost runs in DEV run-table order; record 1 of 2026-12-07 §6.1 a, F11)")
-    rep_ledger_path = Path(replacement_campaign_dir) / "manifest" / "campaign-ledger.json"
     rep_runs: Mapping[str, Any] = {}
-    if rep_ledger_path.exists() or rep_ledger_path.is_symlink():
+    rep_ledger_path = None if replacement_campaign_dir is None else (
+        Path(replacement_campaign_dir) / "manifest" / "campaign-ledger.json")
+    if rep_ledger_path is not None and (rep_ledger_path.exists() or rep_ledger_path.is_symlink()):
         body = json.loads(rep_ledger_path.read_text(encoding="utf-8"))
         rep_runs = body.get("runs", {}) if isinstance(body, dict) and isinstance(body.get("runs", {}), dict) else {}
-    may_collect = _replacement_start_may_collect(Path(replacement_campaign_dir))
+    may_collect = (None if replacement_campaign_dir is None
+                   else _replacement_start_may_collect(Path(replacement_campaign_dir)))
     out: list[dict[str, Any]] = []
     for rid in lost:
         dev_entry = dev_runs.get(rid) if isinstance(dev_runs.get(rid), Mapping) else {}
@@ -875,6 +928,15 @@ def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path) 
                     f"start check {'absent' if may_collect is None else 'passed'})")
         elif rid in not_replaced:
             entry["reason"] = LOST_SEEDS_USED_UP
+        elif (dev_entry.get("status") is not None and dev_entry.get("status") not in _DEV_RUN_PENDING
+              and not l5_rerun_still_due(dev_entry) and rid not in to_replace
+              and not (dev_entry.get("status") == "PARTIAL" and dev_entry.get("reason") == REPLACEMENT_LOSS_REASON)):
+            # signed second addendum of 2026-12-14 §1.1 (fourth cause), §1.2 (read from the ledger), §2.1 (listed)
+            entry["reason"] = LOST_NOT_REPLACEABLE
+            entry["addendum"] = FEWER_SELECTION_RUNS_ADDENDUM_2
+            stop = _unconfirmed_stop_reason_of_run(Path(campaign_dir), ledger, rid)
+            if stop is not None:
+                entry["unconfirmed_stop_reason"] = stop
         else:
             raise fewer_runs_out_of_scope(
                 f"{rid} is {entry['dev_status']} ({entry['dev_reason']}) in the DEV ledger: not a run the replacement "
@@ -1176,6 +1238,9 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
         rows_report = {**rows_report, "admissions_by_run": {**rows_report["admissions_by_run"], **rep_adm}}
         # signed FEWER_SELECTION_RUNS record of 2026-12-09 §1 (None when nothing stays lost)
         fewer = fewer_selection_runs_v4(campaign_dir, Path(replacement_campaign_dir))
+    else:
+        # signed second addendum of 2026-12-14 §1.1: a lost run no replacement covers needs no replacement campaign
+        fewer = fewer_selection_runs_v4(campaign_dir, None)
     topup_block = None
     if (topup_campaign_dir is None) != (topup_campaign_config is None):
         raise ValueError("fit_dev_v4: topup_campaign_dir and topup_campaign_config go together")
@@ -1507,6 +1572,8 @@ def _dev_rows_of_provenance(
         rows = [*rows, *rep_rows]
         if main:
             fewer = fewer_selection_runs_v4(Path(campaign_dir), Path(replacement_campaign_dir))
+    elif main:
+        fewer = fewer_selection_runs_v4(Path(campaign_dir), None)  # signed second addendum of 2026-12-14 §1.1
     # reviewer ruling 2026-12-09 Q41: the top-up TRAIN runs the fit pooled, re-read through the same check
     rows = [*rows, *_topup_rows_of_provenance(provenance, model_id, label, topup_campaign_dir,
                                               topup_campaign_config)]

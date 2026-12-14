@@ -108,7 +108,9 @@ def test_chain_out_of_scope_refuses_naming_the_record(tmp_path: Path, pair, what
     assert "9 OPEN-DEV SELECTION runs" in str(exc.value)
 
 
-@pytest.mark.parametrize("case", ["not_yet_run", "start_passed_not_run", "other_loss", "not_named"])
+# "other_loss" (PARTIAL INSUFFICIENT_COMPLETIONS, not replaceable, no L5 rerun due) left this list: the signed second
+# addendum of 2026-12-14 §1.1 accepts it (tests/analysis/test_fewer_selection_runs_addendum2.py).
+@pytest.mark.parametrize("case", ["not_yet_run", "start_passed_not_run", "not_named"])
 def test_chain_losses_the_record_does_not_list_refuse(tmp_path: Path, case):
     lost = lost_id("RHO075", 61)
     if case == "not_yet_run":
@@ -116,8 +118,6 @@ def test_chain_losses_the_record_does_not_list_refuse(tmp_path: Path, case):
     elif case == "start_passed_not_run":
         dev, rep = ledger_only_world(tmp_path, lost={lost: CT}, selection=[(lost, 127)], replacement_ledger=False,
                                      start_may=True)
-    elif case == "other_loss":
-        dev, rep = ledger_only_world(tmp_path, lost={lost: ("PARTIAL", "INSUFFICIENT_COMPLETIONS")}, selection=[])
     else:
         dev, rep = ledger_only_world(tmp_path, lost={lost: CT}, selection=[])
     with pytest.raises(ValueError, match="FEWER_SELECTION_RUNS_OUT_OF_SCOPE"):

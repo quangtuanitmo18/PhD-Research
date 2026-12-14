@@ -459,8 +459,9 @@ def dev_wp5_inputs(
 
     if (replacement_campaign_dir is None) != (replacement_campaign_config is None):
         raise ValueError("dev_wp5_inputs: replacement_campaign_dir and replacement_campaign_config go together")
-    addendum = replacement_campaign_dir is not None or topup_campaign_dir is not None
     campaign_dir, asset_root = Path(campaign_dir), Path(asset_root)
+    addendum = (replacement_campaign_dir is not None or topup_campaign_dir is not None
+                or _fourth_cause_loss(campaign_dir))
     loaded = load_rows(campaign_dir, asset_root, splits=["TRAIN", "SELECTION"])
     raws = read_raw_fields(campaign_dir, loaded)
     split_of = {row.run_id: row.split for row in loaded.rows}
@@ -541,6 +542,19 @@ def dev_wp5_inputs(
             loaded, asset_root, k=K_CONFIGURED, winning_family=winning_family, model_id="external3b",
             topup_campaign_dir=topup_campaign_dir)
     return out
+
+
+def _fourth_cause_loss(campaign_dir: Path) -> bool:
+    """True when the DEV ledger holds a lost OPEN-DEV SELECTION run that the signed second addendum of 2026-12-14 to
+    the FEWER_SELECTION_RUNS record accepts with no companion campaign (§1.1 fourth cause); its §2.2 applies the G2
+    addendum's §2 and §3 to it. Any other case (no loss, or a loss outside the record) keeps today's path."""
+    from analysis.main.pipeline_v4 import LOST_NOT_REPLACEABLE, fewer_selection_runs_v4
+
+    try:
+        block = fewer_selection_runs_v4(campaign_dir, None)
+    except ValueError:
+        return False
+    return block is not None and any(e.get("reason") == LOST_NOT_REPLACEABLE for e in block["lost_runs"])
 
 
 def g3_support_pooled(
@@ -629,6 +643,14 @@ def _g2_addendum_runs(
                                   "cell_id": cell, "slot_seed": slot_seed, "seed": seed, "split": split})
         try:
             fewer = fewer_selection_runs_v4(campaign_dir, replacement_campaign_dir)
+        except ValueError as exc:
+            if not str(exc).startswith("FEWER_SELECTION_RUNS_OUT_OF_SCOPE"):
+                raise
+            keys["fewer_selection_runs_refusal"] = str(exc)  # outside record §1: today's NOT_EVALUATED path
+    else:
+        # signed second addendum of 2026-12-14 §1.1, §2.2: a lost run no replacement covers (no replacement campaign)
+        try:
+            fewer = fewer_selection_runs_v4(campaign_dir, None)
         except ValueError as exc:
             if not str(exc).startswith("FEWER_SELECTION_RUNS_OUT_OF_SCOPE"):
                 raise
