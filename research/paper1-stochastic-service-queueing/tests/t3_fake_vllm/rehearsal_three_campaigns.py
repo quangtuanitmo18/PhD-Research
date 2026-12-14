@@ -64,7 +64,7 @@ into the evidence; it keeps rc and the ``refused`` lines only.
 Usage (inside the container, from the code root; see the sheet):
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns run <scratch> <out> [--only STEP,...]
         [--lose-open-dev-selection-run [--loss-request-infix measurement]] [--topup STAGE/CELL ...] [--all-planned-runs]
-        [--resume-after-dev]
+        [--resume-after-dev] [--service-profile {estimate,scenario}]
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns mac-fit-dev <dev campaign copy> <asset root> <out>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns preflight-seam <root> <release> <campaign>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns collect-tiny <root> <manifest> <release> <campaign>
@@ -207,6 +207,49 @@ def split_loss_infix_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[s
     return {"loss_request_infix": infix}, rest
 
 
+# R2 run 3 addendum (researcher approval in chat 2026-12-14): the fake engine's service profile for every step that
+# took ``chain.SERVICE_TIME_ESTIMATE_ENV`` (estimate, ``qualify --model``, collect, closing-check). ``estimate`` (the
+# default) keeps every step as before; ``scenario`` is ``chain.scenario_service_time_env`` (1 000 ms + 0.4 ms/token,
+# lengthened when the measured load-generator ceiling is too low). R2 run 2: about 88 % of the DEV and DEV-3B collect
+# time was the signed 200-completion warm-up per run at about 5.3 s per request. Test harness only; the warm-up count,
+# configs and signed values are unchanged (tests/test_rehearsal_service_profile.py).
+SERVICE_PROFILES = ("estimate", "scenario")
+SERVICE_PROFILE_DEFAULT = "estimate"
+
+
+def split_service_profile_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
+    """``--service-profile {estimate,scenario}`` (default ``estimate``). Returns the option and the remaining
+    ``run`` options; an unknown profile raises ``ValueError`` (SERVICE_PROFILE_UNKNOWN)."""
+    rest: list[str] = []
+    profile = SERVICE_PROFILE_DEFAULT
+    it = iter(argv)
+    for a in it:
+        if a == "--service-profile":
+            profile = next(it)
+        else:
+            rest.append(a)
+    if profile not in SERVICE_PROFILES:
+        raise ValueError(f"SERVICE_PROFILE_UNKNOWN: {profile!r} (one of {SERVICE_PROFILES})")
+    return {"service_profile": profile}, rest
+
+
+def service_profile_env(profile: str, measure: Callable[[], dict[str, Any]]) -> tuple[dict[str, str], dict[str, Any]]:
+    """The fake-engine env of ``profile`` and a record of how it was chosen. ``scenario`` measures the load-generator
+    ceiling (``measure``, e.g. ``client_ceiling.measured_ceiling_rps``) and sizes the service time from it;
+    ``estimate`` measures nothing."""
+    from tests.t3_fake_vllm import chain
+
+    if profile == "estimate":
+        env = dict(chain.SERVICE_TIME_ESTIMATE_ENV)
+        return env, {"profile": profile, "env": env}
+    if profile != "scenario":
+        raise ValueError(f"SERVICE_PROFILE_UNKNOWN: {profile!r}")
+    ceiling = measure()
+    rps = float(ceiling["ceiling_requests_per_s"])
+    env = chain.scenario_service_time_env(rps)
+    return env, {"profile": profile, "env": env, "ceiling_requests_per_s": rps, "ceiling": ceiling}
+
+
 def config_request_timeout_s(config: Path) -> float:
     with config.open("rb") as fh:
         return float(tomllib.load(fh)["limits"]["request_timeout_s"])
@@ -342,6 +385,15 @@ class Rehearsal:
         self.loss_request_infix = str(loss_request_infix)
         self.topup_cells = tuple((str(a), str(b)) for a, b in topup_cells)
 
+    def set_service_env(self, env: dict[str, str] | None) -> None:
+        """``--service-profile`` (``service_profile_env``): None keeps ``chain.SERVICE_TIME_ESTIMATE_ENV``."""
+        self._service_env = dict(env) if env else None
+
+    def service_env(self) -> dict[str, str]:
+        """The fake-engine env of every step that took ``chain.SERVICE_TIME_ESTIMATE_ENV``."""
+        env = getattr(self, "_service_env", None)
+        return dict(env) if env else dict(self.chain.SERVICE_TIME_ESTIMATE_ENV)
+
     def set_sizes(self, *, all_planned_runs: bool = False) -> None:
         """``--all-planned-runs`` (``split_size_options``); the default keeps the 2026-12-07 tiny picks."""
         self.all_planned_runs = bool(all_planned_runs)
@@ -462,7 +514,7 @@ class Rehearsal:
         return self.run(f"{cid}.qualify-{model_id}", cid,
                         [self.ctl, "qualify", "--campaign", cid, "--root", str(self.root), "--authorization",
                          str(auth), "--model", model_id, "--release", str(c.RELEASE)],
-                        extra_env=c.SERVICE_TIME_ESTIMATE_ENV, timeout=5400)
+                        extra_env=self.service_env(), timeout=5400)
 
     def estimate(self, cid: str) -> bool:
         auth = self.stage_auth(cid, "estimate")
@@ -471,7 +523,7 @@ class Rehearsal:
         c = self.chain
         return self.run(f"{cid}.estimate", cid, [self.ctl, "estimate", "--campaign", cid, "--root", str(self.root),
                                                  "--authorization", str(auth), "--release", str(c.RELEASE)],
-                        extra_env=c.SERVICE_TIME_ESTIMATE_ENV, timeout=c.ESTIMATE_COMMAND_TIMEOUT_S)
+                        extra_env=self.service_env(), timeout=c.ESTIMATE_COMMAND_TIMEOUT_S)
 
     def freeze(self, cid: str) -> bool:
         c = self.chain
@@ -523,7 +575,7 @@ class Rehearsal:
         camp = self.camp(cid)
         spool = self.scratch / "spool" / cid
         spool.parent.mkdir(parents=True, exist_ok=True)
-        env = {**c.SERVICE_TIME_ESTIMATE_ENV,
+        env = {**self.service_env(),
                "PYTHONPATH": os.pathsep.join([str(c.TESTS_ROOT), *[p for p in [self.env.get("PYTHONPATH")] if p]]),
                **(fault_env or {})}
         argv = [self.py, "-m", "tests.t3_fake_vllm.rehearsal_three_campaigns", "collect-tiny", str(self.root),
@@ -921,7 +973,7 @@ class Rehearsal:
         argv = [self.ctl, "closing-check", "--campaign", FINAL, "--root", str(self.root), "--release", str(c.RELEASE)]
         if ok and auth.is_file():
             argv += ["--authorization", str(auth)]
-        return self.run(f"{FINAL}.closing-check", FINAL, argv, extra_env=c.SERVICE_TIME_ESTIMATE_ENV, timeout=7200)
+        return self.run(f"{FINAL}.closing-check", FINAL, argv, extra_env=self.service_env(), timeout=7200)
 
     def resume_after_dev3b_qualify(self) -> None:
         """Second pass after the first pass's DEV-3B qualify refusal: the operator reruns ``qualify`` with
@@ -1063,6 +1115,27 @@ class Rehearsal:
         self.record("total", None, None, None, time.monotonic() - start, "INFO", f"exports_ok={exports_ok}")
 
 
+def apply_service_profile(r: Rehearsal, opts: Sequence[str]) -> list[str]:
+    """``--service-profile``: with ``scenario``, measure the ceiling under ``<out>/ceiling`` (a free port, never 8000),
+    set the driver's service env, write ``<out>/service-profile.json`` and an INFO row ``service-profile``. The default
+    changes nothing (no row, no file)."""
+    prof, rest = split_service_profile_option(opts)
+    if prof["service_profile"] == SERVICE_PROFILE_DEFAULT:
+        return rest
+    from tests.t3_fake_vllm.client_ceiling import measured_ceiling_rps
+
+    work = r.out / "ceiling"
+    work.mkdir(parents=True, exist_ok=True)
+    t0 = time.monotonic()
+    env, info = service_profile_env(prof["service_profile"],
+                                    lambda: measured_ceiling_rps(r.scratch / "ceiling-probe", workdir=work))
+    r.set_service_env(env)
+    (r.out / "service-profile.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    r.record("service-profile", None, None, 0, time.monotonic() - t0, "INFO", "", profile=info["profile"],
+             env=info["env"], ceiling_requests_per_s=info.get("ceiling_requests_per_s"))
+    return rest
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__, file=sys.stderr)
@@ -1086,6 +1159,7 @@ def main(argv: list[str]) -> int:
         if "--resume-after-dev" in rest[2:]:
             sizes, opts = split_size_options([a for a in rest[2:] if a != "--resume-after-dev"])
             infix, opts = split_loss_infix_option(opts)
+            opts = apply_service_profile(r, opts)
             r.set_sizes(**sizes)
             r.set_options(**parse_run_options(opts), **infix)
             r.resume_after_dev()
@@ -1094,6 +1168,7 @@ def main(argv: list[str]) -> int:
         if only is None:
             sizes, opts = split_size_options(rest[2:])
             infix, opts = split_loss_infix_option(opts)
+            opts = apply_service_profile(r, opts)
             r.set_sizes(**sizes)
             r.set_options(**parse_run_options(opts), **infix)
             r.all()
