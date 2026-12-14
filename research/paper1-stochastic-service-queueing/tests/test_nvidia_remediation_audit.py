@@ -821,7 +821,7 @@ def test_t12_protected_historical_checkpoints_and_readonly_release_digests() -> 
     # re-pinned 2026-11-25 by scripts/sync_release_hashes.py: release cut for the signed uniform-cap amendment (2026-11-25); earlier: signed W-1 amendment (per-window minimum of 10 per-token times, counts recorded); earlier: T9-2g D-1 signal stop + G-1 export inventory (c3c38be), warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         _sha256_file(release_json_path)
-        == "4728feacd53876973aa8436e741b29071ab6383613368786d81dabf526de31d6"
+        == "7038d17161ac9f47d937d9a48f8ec0789aa31573d36ad4cf3a7b428410d9f2ec"
     )
     release_payload = json.loads(release_json_path.read_text(encoding="utf-8"))
     file_digests = release_payload["file_digests"]
@@ -861,7 +861,7 @@ def test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification(
     # re-pinned 2026-11-25 by scripts/sync_release_hashes.py: release cut for the signed uniform-cap amendment (2026-11-25); earlier: signed W-1 amendment (per-window minimum of 10 per-token times, counts recorded); earlier: T9-2g D-1 signal stop + G-1 export inventory (c3c38be), warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     assert (
         report.build_code_sha256
-        == "98695c2de3b8f8dc13cb30ed13fe84d0459522da64e840f43ee250656d580a6b"
+        == "b42975f7a9cc2145baf5a7c972427e322f9ce9f81a8085b6b9c44a8d452c6a9f"
     )
     assert report.verified_file_count == 104  # INTERIM (Q9) 2026-12-09: 104 = 102 + nvidia_spool.py and nvidia_replacement.py (batch plan Q43 finding 1); was 102: 102 with the replacement and top-up configs and the E3 sizes record (I3 ff639a9, I4 8a08c77); release re-cut for the signed D4 note (2026-11-30): 99 with budget_writer.py (2026-11-25: 98; 2026-11-20: 93; P5 2026-11-16: 92; R18: 87)
     assert report.missing_files == ()
@@ -1036,8 +1036,8 @@ def test_t12_acceptance_decision_and_closeout_reports_consistency() -> None:
         )
     # re-pinned 2026-11-25 by scripts/sync_release_hashes.py: release cut for the signed uniform-cap amendment (2026-11-25); earlier: signed W-1 amendment (per-window minimum of 10 per-token times, counts recorded); earlier: T9-2g D-1 signal stop + G-1 export inventory (c3c38be), warm-up rule W-e (f0f4b42), budget scope B1-B4 (c6d79ef), T9 D2/D3 (9375062), CLI-path v4 schema gate (9e64e45), GPU-loosening env refused (30ed031), v4 allowlist (7526678), outstanding_cap one source (772cef2), open-file limit gate (6f61c6f), resolve-unconfirmed-stop (37fb9c6), r0 window keys refused (2e3ea53), default-only keys + NaN-safe digest (e00e024), second-source refusal (309a1e0), qualify failure bounds (e9cb5a5), pass 2e T5/T6/T11 + metric-names note M1/M2, T1 (8c1b3ec), T4 (8487619), pass 2d d69024cd/3e2fc001
     for required_digest in (
-        "4728feacd53876973aa8436e741b29071ab6383613368786d81dabf526de31d6",
-        "98695c2de3b8f8dc13cb30ed13fe84d0459522da64e840f43ee250656d580a6b",
+        "7038d17161ac9f47d937d9a48f8ec0789aa31573d36ad4cf3a7b428410d9f2ec",
+        "b42975f7a9cc2145baf5a7c972427e322f9ce9f81a8085b6b9c44a8d452c6a9f",
         "914f3a3521b8d1fcfae3442eac8471b2301535e90ad3d1cf8090abeab43cd3e0",
         "430b722e59bdfa0d83a564eecaf25c61a8cd18c970542db6ff70e1d280963349",
         "ac7b9576d9781f8d97c88cf5e229ea1617f7abd48b7192cd40682e8544b75839",
