@@ -33,6 +33,11 @@ by ``pipeline_v4 freeze-3b --g1-3b``).
 - **G6** (note §3): the same simulation; (a) simulated completions = attempts in every replication of every run;
   (b) the drift table (b_k, least-squares slope, b_m / b_1; the slope and ratio descriptive); a run "grows
   monotonically" when b_1 < ... < b_m; (c) the reconciliation of attempt sets and measured accounting.
+- **No eligible kernel** (reviewer ruling 2026-12-14 item 52, record 2 of 2026-12-07 §1.1): when the DEV fit evaluated
+  kernel selection (``select_service_family_v4``) and no kernel is eligible (``selection_report`` null), there is no
+  kernel to dry-run: G3 and G6 are written with outcome ``NOT_EVALUATED``, ``reason`` ``NO_ELIGIBLE_KERNEL`` and the
+  DEV fit's SHA-256 (``dev_fit_sha256``); ``wp5_gates`` maps them, with that DEV fit, to UNSUPPORTED_NO_ELIGIBLE_KERNEL.
+  G1 (no kernel fit rows for (d)), G2, the G3 support, G4 and G7 are computed as usual.
 - **G4** (note §4): the named reproducer run by node id on the release commit with the release Python; PASS only
   when its outcome is ``passed``; node id, commit, ``analysis_code_hash`` and the pytest log SHA-256 recorded.
 - **G7** (note §5): the three records' Status lines contain SIGNED and ``ced2b22``, ``e177dc6``, ``cb4725b`` are
@@ -65,6 +70,12 @@ GATE_READINGS_NOTE: Final = "docs/decisions/2026-12-11-paper1-wp5-gate-readings-
 WP5_RECORD: Final = "docs/decisions/2026-11-11-paper1-wp5-q1-state-contract.md"
 GATES: Final = ("G1", "G1-3B", "G3", "G4", "G6", "G7")
 PASS, FAIL, INCONCLUSIVE = "PASS", "FAIL", "INCONCLUSIVE"
+# reviewer ruling 2026-12-14 item 52: G3 / G6 when the DEV fit evaluated kernel selection and none is eligible
+NOT_EVALUATED: Final = "NOT_EVALUATED"
+NO_ELIGIBLE_KERNEL: Final = "NO_ELIGIBLE_KERNEL"
+NO_KERNEL_GATES: Final = ("G3", "G6")
+KERNEL_SELECTION_NONE_ELIGIBLE: Final = ("EVALUATED_NO_ELIGIBLE_KERNEL: select_service_family_v4 ran in the DEV fit and "
+                                         "returned no kernel (step 3; DevFit selection_report null)")
 MAIN_MODEL: Final = "main7b"
 EXTERNAL_MODEL: Final = "external3b"
 LEDGER: Final = Path("manifest") / "campaign-ledger.json"
@@ -163,12 +174,21 @@ def code_commit(explicit: str | None = None) -> str:
 
 def attestation(gate: str, outcome: str, evidence: Sequence[str], *, inputs: Sequence[Mapping[str, Any]],
                 commit: str, checks: Mapping[str, Any], rehearsal: bool = False) -> dict[str, Any]:
-    """The file body: the ``attested_gate`` keys plus inputs, commit and the computed detail."""
-    if gate not in GATES or outcome not in (PASS, FAIL, INCONCLUSIVE):
+    """The file body: the ``attested_gate`` keys plus inputs, commit and the computed detail. ``NOT_EVALUATED`` only
+    for G3 / G6 with ``checks`` reason ``NO_ELIGIBLE_KERNEL`` and the DEV fit's SHA-256 (item 52); both are copied to
+    the top level, where ``wp5_gates`` reads them."""
+    if gate not in GATES or outcome not in (PASS, FAIL, INCONCLUSIVE, NOT_EVALUATED):
         raise ValueError(f"attestation: gate {gate!r} / outcome {outcome!r}")
+    if outcome == NOT_EVALUATED and not (gate in NO_KERNEL_GATES and checks.get("reason") == NO_ELIGIBLE_KERNEL
+                                         and isinstance(checks.get("dev_fit_sha256"), str)):
+        raise ValueError(f"attestation: {gate} NOT_EVALUATED only for G3 / G6 with reason {NO_ELIGIBLE_KERNEL} and the "
+                         "DEV fit's SHA-256")
     body = {"schema_version": SCHEMA_VERSION, "gate": gate, "outcome": outcome, "evidence": list(evidence),
             "note": NOTE_TEXT[gate], "record": WP5_RECORD, "readings": GATE_READINGS_NOTE,
             "inputs": [dict(i) for i in inputs], "code_commit": commit, "checks": dict(checks)}
+    if outcome == NOT_EVALUATED:
+        body["reason"] = NO_ELIGIBLE_KERNEL
+        body["dev_fit_sha256"] = str(checks["dev_fit_sha256"])
     if rehearsal:
         body["rehearsal"] = True
         body["rehearsal_note"] = REHEARSAL_NOTE
@@ -501,12 +521,25 @@ def _kernel_of(fit: Any, scenario: Any) -> Callable[..., float]:
     return lambda att, c, q, rng: smp.online(att, int(c), int(q), rng)
 
 
-def run_dry_runs(args: Any, *, model_id: str = MAIN_MODEL) -> tuple[list[dict[str, Any]], dict[str, Any],
-                                                                    list[tuple[Any, Mapping]], dict[str, str]]:
+def no_kernel_attestation(gate: str, dev_fit_sha256: str) -> tuple[str, list[str], dict[str, Any]]:
+    """G3 / G6 when the DEV fit has no eligible kernel (item 52): NOT_EVALUATED, NO_ELIGIBLE_KERNEL, the fit's SHA-256."""
+    if gate not in NO_KERNEL_GATES:
+        raise ValueError(f"no_kernel_attestation: {gate} is not G3 or G6")
+    what = "the SELECTION dry run" if gate == "G3" else "the SELECTION dry run, the drift table and the reconciliation"
+    evidence = [(f"{gate}: NOT_EVALUATED, reason {NO_ELIGIBLE_KERNEL}: the DEV fit (SHA-256 {dev_fit_sha256}) evaluated "
+                f"kernel selection and no kernel is eligible, so there is no kernel for {what} (record 2 of "
+                "2026-12-07 §1.1; reviewer ruling 2026-12-14 item 52); wp5_gates reads this with that DEV fit as "
+                "UNSUPPORTED_NO_ELIGIBLE_KERNEL")]
+    return NOT_EVALUATED, evidence, {"reason": NO_ELIGIBLE_KERNEL, "dev_fit_sha256": str(dev_fit_sha256),
+                                     "kernel_selection": KERNEL_SELECTION_NONE_ELIGIBLE}
+
+
+def run_dry_runs(args: Any, *, model_id: str = MAIN_MODEL, loaded: tuple[Any, Any, dict[str, str]] | None = None,
+                 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[tuple[Any, Mapping]], dict[str, str]]:
     from analysis.main.service_model import QueuePolicy
     from analysis.preregistered import wp5_gates as wg
 
-    fit, dev, replacement_of = load_fit_and_rows(args, model_id=model_id)
+    fit, dev, replacement_of = loaded if loaded is not None else load_fit_and_rows(args, model_id=model_id)
     if fit.selection_report is None:
         raise AttestRefused("WP5_ATTEST_NO_ELIGIBLE_KERNEL", "the DEV fit has no eligible kernel: there is no kernel "
                             "to dry-run (the decision is UNSUPPORTED_NO_ELIGIBLE_KERNEL by the eligible-kernel step)")
@@ -839,7 +872,12 @@ def compute(args: Any) -> dict[str, Any]:
                     campaigns.append(("REPLACEMENT", Path(args.replacement_campaign_dir)))
                 outcome, evidence, checks = g1_checks(campaigns, model_id=model, fit_rows=rows, kernel_note=note)
             else:
-                sims, meta, scen, replacement_of = run_dry_runs(args)
+                loaded = load_fit_and_rows(args, model_id=model)
+                if loaded[0].selection_report is None:  # item 52: evaluated, no eligible kernel
+                    outcome, evidence, checks = no_kernel_attestation(gate, str(args.expected_dev_fit_sha256))
+                    return attestation(gate, outcome, evidence, inputs=inputs, commit=commit, checks=checks,
+                                       rehearsal=args.rehearsal)
+                sims, meta, scen, replacement_of = run_dry_runs(args, loaded=loaded)
                 if gate == "G3":
                     outcome, evidence, checks = g3_from_sims(sims, scen, meta)
                 else:

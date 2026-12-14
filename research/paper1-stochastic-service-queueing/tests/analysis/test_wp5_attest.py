@@ -443,3 +443,133 @@ def test_cli_refuses_a_dev_fit_that_is_not_bound(small_world, capsys):
     dev, fit, _sha, root = small_world
     assert wa.main(["--gate", "G3", "--out", str(root / "g3x.json"), *_dev_argv(dev, fit, "0" * 64)]) == 2
     assert "refused: WP5_ATTEST_DEV_FIT_NOT_BOUND" in capsys.readouterr().err
+
+
+# ---- item 52 (reviewer ruling 2026-12-14 item 52): the DEV fit evaluated kernel selection and no kernel is eligible --
+# wp5-attest writes G3-dry-run and G6 with NOT_EVALUATED, reason NO_ELIGIBLE_KERNEL and the DevFit SHA-256; G1, G2,
+# G3 support, G4 and G7 are still computed. The WP5 decision: evaluated, none eligible -> UNSUPPORTED; kernel
+# selection not evaluated (no DEV fit given) -> INCOMPLETE.
+
+
+@pytest.fixture(scope="module")
+def nk_world(small_world):
+    """The small world's DEV tree with a 7B DEV fit that has no eligible kernel (select_service_family_v4 step 3,
+    forced by a mean-preservation check that fails for every family)."""
+    import analysis.main.service_model as sm
+    from analysis.main import pipeline_v4 as pv4
+
+    dev, _fit, _sha, root = small_world
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sm, "mean_preservation_check", lambda m, s: {"eligible": False, "ratio": 0.5})
+        assert pv4.main(["fit-dev", "--campaign-dir", str(dev.campaign_dir), "--asset-root", str(dev.asset_root),
+                         "--config", str(dev.config), "--model-id", "main7b", "--rehearsal", "--out",
+                         str(root / "fit-nk")]) == 0
+    fit = root / "fit-nk" / "dev-fit.json"
+    assert json.loads(fit.read_text())["selection_report"] is None
+    return dev, fit, hashlib.sha256(fit.read_bytes()).hexdigest(), root
+
+
+@pytest.mark.parametrize("gate", ["G3", "G6"])
+def test_cli_g3_g6_without_an_eligible_kernel_write_not_evaluated_bound_to_the_dev_fit(nk_world, gate):
+    dev, fit, sha, root = nk_world
+    out = root / f"nk-{gate.lower()}.json"
+    assert wa.main(["--gate", gate, "--out", str(out), *_dev_argv(dev, fit, sha)]) == 0
+    body = json.loads(out.read_text())
+    assert body["outcome"] == wa.NOT_EVALUATED and body["reason"] == wa.NO_ELIGIBLE_KERNEL
+    assert body["dev_fit_sha256"] == sha and body["checks"]["kernel_selection"] == wa.KERNEL_SELECTION_NONE_ELIGIBLE
+    assert {i["name"]: i for i in body["inputs"]}["dev_fit"]["sha256"] == sha
+    read = wg.attested_gate(gate, out)
+    assert read["outcome"] == wg.NOT_EVALUATED and read["reason"] == wa.NO_ELIGIBLE_KERNEL
+    assert read["dev_fit_sha256"] == sha
+
+
+def test_attestation_takes_not_evaluated_only_for_g3_g6_with_the_no_kernel_reason():
+    ok = {"reason": wa.NO_ELIGIBLE_KERNEL, "dev_fit_sha256": "a" * 64}
+    body = wa.attestation("G6", wa.NOT_EVALUATED, ["x"], inputs=[], commit="c", checks=ok)
+    assert body["reason"] == wa.NO_ELIGIBLE_KERNEL and body["dev_fit_sha256"] == "a" * 64
+    for gate, checks in (("G1", ok), ("G7", ok), ("G3", {"reason": "OTHER", "dev_fit_sha256": "a" * 64}),
+                         ("G3", {"reason": wa.NO_ELIGIBLE_KERNEL})):
+        with pytest.raises(ValueError, match="NOT_EVALUATED"):
+            wa.attestation(gate, wa.NOT_EVALUATED, ["x"], inputs=[], commit="c", checks=checks)
+
+
+def test_g1_is_still_computed_without_an_eligible_kernel(tmp_path):
+    """No kernel: no kernel fit rows (``kernel_fit_rows``), G1 (a)-(c) still checked; (d) has no row to count."""
+    rows, note = wa.kernel_fit_rows(SimpleNamespace(selection_report=None), SimpleNamespace(train_kernel=[{}]))
+    assert rows == [] and "no eligible kernel" in note
+    assert _g1(_campaign(tmp_path, {"r1": {}}), rows)[0] == wa.PASS
+    outcome, _ev, checks = _g1(_campaign(tmp_path / "u", {"r1": {"seal": False}}), rows)
+    assert outcome == wa.FAIL and checks["failed"]["a"]  # an UNSEALED session still fails G1
+
+
+def _nk_gates_argv(dev, fit, sha, files, out, *, with_fit=True):
+    argv = ["--rehearsal", "--campaign-dir", str(dev.campaign_dir), "--asset-root", str(dev.asset_root),
+            "--out", str(out)]
+    if with_fit:
+        argv += ["--dev-fit", str(fit), "--expected-dev-fit-sha256", sha]
+    for flag, path in files.items():
+        argv += [flag, str(path)]
+    return argv
+
+
+@pytest.fixture(scope="module")
+def nk_files(nk_world):
+    """Attested G3/G6 (NOT_EVALUATED, no kernel) and G7 (this checkout) by wp5-attest; G1/G4 PASS stand-ins (the
+    world tree has no qualification report; G4 needs the release checkout)."""
+    from analysis.rehearsal import s11_v4 as s11
+
+    dev, fit, sha, root = nk_world
+    att = root / "nk-attest"
+    att.mkdir()
+    for gate in ("G3", "G6"):
+        assert wa.main(["--gate", gate, "--out", str(att / f"{gate.lower()}.json"), *_dev_argv(dev, fit, sha)]) == 0
+    assert wa.main(["--gate", "G7", "--out", str(att / "g7.json"), "--rehearsal", "--repo", str(PROJECT),
+                    "--release-commit", _head()]) == 0
+    return {"--g1": s11.write_standin_attestation(att / "g1.json", "G1"), "--g3-dry-run": att / "g3.json",
+            "--g4": s11.write_standin_attestation(att / "g4.json", "G4"), "--g6": att / "g6.json",
+            "--g7": att / "g7.json"}
+
+
+def test_wp5_gates_evaluated_no_eligible_kernel_is_unsupported(nk_world, nk_files):
+    dev, fit, sha, root = nk_world
+    out = root / "nk-decision.json"
+    assert wg.main(_nk_gates_argv(dev, fit, sha, nk_files, out)) == 1
+    rep = json.loads(out.read_text())
+    dec = rep["decision"]
+    assert rep["eligible_kernel"]["eligible"] is False and dec["missing_gates"] == []
+    assert dec["not_evaluated_no_eligible_kernel"] == ["G3", "G6"]
+    assert rep["outcomes"]["G3"] == wg.NOT_EVALUATED and rep["outcomes"]["G6"] == wg.NOT_EVALUATED
+    # G3 support still computed (provisional: no winning family); 2 on this tree, so G3 is not a FAIL here
+    assert rep["gates"]["G3"]["support"]["max_supported_c_adm"] >= 1
+    assert dec["decision"] == wg.UNSUPPORTED_NO_ELIGIBLE_KERNEL
+
+
+def test_wp5_gates_kernel_selection_not_evaluated_stays_incomplete(nk_world, nk_files):
+    dev, fit, sha, root = nk_world
+    out = root / "nk-decision-no-fit.json"
+    assert wg.main(_nk_gates_argv(dev, fit, sha, nk_files, out, with_fit=False)) == 1
+    dec = json.loads(out.read_text())["decision"]
+    assert dec["decision"] == wg.INCOMPLETE and dec["eligible_kernel"] is None
+    assert "ELIGIBLE_KERNEL" in dec["missing_gates"] and {"G3", "G6"} <= set(dec["missing_gates"])
+
+
+def test_wp5_gates_refuses_a_no_kernel_file_of_another_dev_fit(nk_world, nk_files, small_world, capsys):
+    dev, _fit, _sha, root = nk_world
+    _d, kfit, ksha, _r = small_world  # the fit WITH a kernel: the NO_ELIGIBLE_KERNEL files are not its
+    out = root / "nk-decision-other.json"
+    assert wg.main(_nk_gates_argv(dev, kfit, ksha, nk_files, out)) == 2
+    assert "NO_ELIGIBLE_KERNEL" in capsys.readouterr().err and not out.exists()
+
+
+def test_wp5_decision_never_confuses_no_kernel_with_not_evaluated():
+    outcomes = {**{g: "PASS" for g in wg.GATES}, "G3": wg.NOT_EVALUATED, "G6": wg.NOT_EVALUATED}
+    nk = wg.wp5_decision(outcomes, eligible_kernel=False, no_kernel_gates=("G3", "G6"))
+    assert nk["decision"] == wg.UNSUPPORTED_NO_ELIGIBLE_KERNEL and nk["missing_gates"] == []
+    assert wg.wp5_decision(outcomes, eligible_kernel=None, no_kernel_gates=("G3", "G6"))["decision"] == wg.INCOMPLETE
+    assert wg.wp5_decision(outcomes, eligible_kernel=False)["decision"] == wg.INCOMPLETE  # files without the reason
+    with pytest.raises(ValueError, match="eligible kernel"):
+        wg.wp5_decision(outcomes, eligible_kernel=True, no_kernel_gates=("G3", "G6"))
+    with pytest.raises(ValueError, match="G3, G6"):
+        wg.wp5_decision(outcomes, eligible_kernel=False, no_kernel_gates=("G1",))
+    assert "not_evaluated_no_eligible_kernel" not in wg.wp5_decision({g: "PASS" for g in wg.GATES},
+                                                                     eligible_kernel=True)

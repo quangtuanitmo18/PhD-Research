@@ -449,8 +449,10 @@ def _world_attest(partial: dict[str, Any], dev: Any, fit_path: Path, fit_sha: st
 def _world_wp5_gates(partial: dict[str, Any], dev: Any, fit_run: Mapping[str, Any], out: Path, *,
                      code_commit: str | None) -> Path:
     """The ELIGIBLE branch (reviewer ruling 2026-12-10 Q47 (2)): ``wp5_gates`` CLI -> ``wp5-contract --rehearsal``
-    dry run -> rehearsal re-sign record -> ``wp5-contract --rehearsal`` write. Returns the written contract's path.
-    A decision that is not ELIGIBLE, or a refused step, raises ``WorldRunRefused``."""
+    dry run -> rehearsal re-sign record -> ``wp5-contract --rehearsal`` write. An UNSUPPORTED decision
+    (``pipeline_v4.WP5_UNSUPPORTED_DECISIONS``) takes the sheet's UNSUPPORTED branch, ``wp5-contract --unsupported``
+    (reviewer ruling 2026-12-14 item 52). Returns the written contract's path. INCOMPLETE, or a refused step, raises
+    ``WorldRunRefused``."""
     import contextlib
     import io
 
@@ -477,13 +479,22 @@ def _world_wp5_gates(partial: dict[str, Any], dev: Any, fit_run: Mapping[str, An
     report = json.loads(decision.read_text(encoding="utf-8")) if decision.is_file() else None
     partial["wp5_decision_path"] = str(decision)
     partial["wp5_decision"] = None if report is None else report["decision"]["decision"]
-    if code != 0:
+    from analysis.main import pipeline_v4 as pv4
+
+    unsupported = code == 1 and partial["wp5_decision"] in pv4.WP5_UNSUPPORTED_DECISIONS
+    if code != 0 and not unsupported:
         raise WorldRunRefused(f"wp5_gates: decision {partial['wp5_decision']} (exit {code}); the 'gates' mode needs "
-                              f"{wg.ELIGIBLE}: {err.getvalue().strip()[-2000:]}", partial=partial, stderr=err.getvalue())
+                              f"{wg.ELIGIBLE} or an UNSUPPORTED decision: {err.getvalue().strip()[-2000:]}",
+                              partial=partial, stderr=err.getvalue())
     dsha = hashlib.sha256(decision.read_bytes()).hexdigest()
     partial["wp5_decision_sha256"] = dsha
     common = ["wp5-contract", "--rehearsal", "--campaign-dir", dev.campaign_dir, "--wp5-decision", decision,
               "--wp5-decision-sha256", dsha, "--dev-fit", fit_path, "--dev-fit-sha256", fit_sha]
+    if unsupported:
+        # reviewer ruling 2026-12-10 Q47 (1) / 2026-12-14 item 52: the UNSUPPORTED branch of the sheet (C.2)
+        written = _step(partial, [*common[:1], "--unsupported", *common[1:], "--out", out / "wp5-contract"])
+        partial["wp5_contract_run"] = written
+        return Path(written["wp5_contract_path"])
     dry_argv = [*common, "--out", out / "wp5-contract-dry", "--dry-run"]
     t0 = time.perf_counter()
     code, dry_out, dry_err = _pv4_out(dry_argv)
@@ -583,19 +594,27 @@ def run_world(world: Any, root: Path, *, design: str, sizes: Mapping[str, int | 
     mf = frz7["model_freeze"]
     parent = ["--parent-manifest", mf["manifest_path"], "--parent-receipt", mf["receipt_path"],
               "--parent-receipt-sha256", mf["receipt_sha256"]]
-    fit3_run = _step(partial, ["fit-dev", "--campaign-dir", dev3.campaign_dir, "--asset-root", dev3.asset_root,
-                             "--config", dev3.config, "--model-id", "external3b", *parent, "--rehearsal",
-                             "--out", out / "fit-3b"])
-    fit3 = pv4.load_dev_fit(Path(fit3_run["dev_fit_path"]), expected_sha256=fit3_run["dev_fit_sha256"])
-    frz3 = _step(partial, ["freeze-3b", "--dev-fit", fit3_run["dev_fit_path"], "--dev-fit-sha256",
-                         fit3_run["dev_fit_sha256"], *parent, "--campaign-dir", dev3.campaign_dir, "--asset-root",
-                         dev3.asset_root, "--config", dev3.config, *common_freeze, "--out", out / "freeze-3b"])
-    m3 = frz3["model_freeze"]
+    if fit7.selection_report is None and wp5 == "gates":
+        # item 52 end to end: the 7B freeze has no M3, so the 3B fit has no 7B family to carry (fit-dev refuses it);
+        # evaluate runs with --external3b-not-frozen
+        fit3_run, fit3, frz3 = None, None, None
+        three_b = ["--external3b-not-frozen"]
+    else:
+        fit3_run = _step(partial, ["fit-dev", "--campaign-dir", dev3.campaign_dir, "--asset-root", dev3.asset_root,
+                                   "--config", dev3.config, "--model-id", "external3b", *parent, "--rehearsal",
+                                   "--out", out / "fit-3b"])
+        fit3 = pv4.load_dev_fit(Path(fit3_run["dev_fit_path"]), expected_sha256=fit3_run["dev_fit_sha256"])
+        frz3 = _step(partial, ["freeze-3b", "--dev-fit", fit3_run["dev_fit_path"], "--dev-fit-sha256",
+                               fit3_run["dev_fit_sha256"], *parent, "--campaign-dir", dev3.campaign_dir,
+                               "--asset-root", dev3.asset_root, "--config", dev3.config, *common_freeze,
+                               "--out", out / "freeze-3b"])
+        m3 = frz3["model_freeze"]
+        three_b = ["--manifest-3b", m3["manifest_path"], "--receipt-3b", m3["receipt_path"], "--receipt-3b-sha256",
+                   m3["receipt_sha256"]]
     partial.update(freeze_7b=frz7, fit_3b=fit3_run, freeze_3b=frz3, final_schedule_hashes_path=str(hashes))
     opening_log = sf.opening_log_path(final.campaign_dir, final.campaign_id)
     ev = _step(partial, ["evaluate", "--manifest", mf["manifest_path"], "--receipt", mf["receipt_path"],
-                       "--receipt-sha256", mf["receipt_sha256"], "--manifest-3b", m3["manifest_path"],
-                       "--receipt-3b", m3["receipt_path"], "--receipt-3b-sha256", m3["receipt_sha256"],
+                       "--receipt-sha256", mf["receipt_sha256"], *three_b,
                        "--campaign-dir", final.campaign_dir, "--copy-receipt", final.copy_receipt,
                        "--asset-root", final.asset_root, "--final-config", final.config, "--opening-log", opening_log,
                        "--dev-campaign-dir", dev.campaign_dir, "--dev-config", dev.config, "--dev-asset-root",

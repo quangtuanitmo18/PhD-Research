@@ -824,8 +824,42 @@ def attested_gate(gate: str, path: Path) -> dict[str, Any]:
     evidence = body.get("evidence")
     if not isinstance(evidence, list):
         raise ValueError(f"{path}: evidence must be a list")  # noqa: TRY004 (malformed file)
-    return {"gate": gate, "outcome": body["outcome"], "evidence": list(evidence), "note": body.get("note"),
-            "path": str(path), "sha256": sha}
+    out = {"gate": gate, "outcome": body["outcome"], "evidence": list(evidence), "note": body.get("note"),
+           "path": str(path), "sha256": sha}
+    if body["outcome"] == NOT_EVALUATED:  # reviewer ruling 2026-12-14 item 52: the reason and the DEV fit it binds
+        out["reason"] = body.get("reason")
+        out["dev_fit_sha256"] = body.get("dev_fit_sha256")
+    return out
+
+
+# reviewer ruling 2026-12-14 item 52 (record 2 of 2026-12-07 §1.1): wp5-attest writes G3-dry-run and G6 as
+# NOT_EVALUATED with this reason when the DEV fit evaluated kernel selection and no kernel is eligible
+NO_ELIGIBLE_KERNEL_REASON: Final = "NO_ELIGIBLE_KERNEL"
+NO_KERNEL_GATES: Final = ("G3", "G6")
+
+
+def no_kernel_gates_of(attested: Mapping[str, Mapping[str, Any]], kernel: Mapping[str, Any] | None) -> list[str]:
+    """The gates (G3, G6) whose attested file is NOT_EVALUATED for NO_ELIGIBLE_KERNEL, checked against the DEV fit
+    given (``eligible_kernel_from_dev_fit``). Without a DEV fit (kernel selection not evaluated) none is returned:
+    the gates stay NOT_EVALUATED and the decision INCOMPLETE. A NOT_EVALUATED file without that reason, or one bound
+    to another DEV fit or to a fit with an eligible kernel, is refused (ValueError)."""
+    out: list[str] = []
+    for gate in NO_KERNEL_GATES:
+        g = attested.get(gate)
+        if g is None or g.get("outcome") != NOT_EVALUATED:
+            continue
+        if g.get("reason") != NO_ELIGIBLE_KERNEL_REASON:
+            raise ValueError(f"{g.get('path')}: {gate} is NOT_EVALUATED without reason {NO_ELIGIBLE_KERNEL_REASON}")
+        if kernel is None:
+            continue
+        if g.get("dev_fit_sha256") != kernel["dev_fit_sha256"]:
+            raise ValueError(f"{g.get('path')}: {gate} {NO_ELIGIBLE_KERNEL_REASON} is bound to DEV fit "
+                             f"{g.get('dev_fit_sha256')}, not to the --dev-fit given ({kernel['dev_fit_sha256']})")
+        if kernel["eligible"] is not False:
+            raise ValueError(f"{g.get('path')}: {gate} {NO_ELIGIBLE_KERNEL_REASON} but the DEV fit has an eligible "
+                             "kernel")
+        out.append(gate)
+    return out
 
 
 def g3_outcome(support: Mapping[str, Any], dry_run_outcome: str | None) -> str:
@@ -846,18 +880,30 @@ def _g5_diagnostic(full: Mapping[str, str]) -> dict[str, Any]:
             "action": G5_MODEL_B_ACTION if model_b else None, "note": G5_DIAGNOSTIC_NOTE, "record": RECORD_2}
 
 
-def wp5_decision(outcomes: Mapping[str, str], *, eligible_kernel: bool | None = None) -> dict[str, Any]:
+def wp5_decision(outcomes: Mapping[str, str], *, eligible_kernel: bool | None = None,
+                 no_kernel_gates: Sequence[str] = ()) -> dict[str, Any]:
     """WP5 record §4 as amended by record 2 of 2026-12-07 §1: TSV gates G1-G4, G6, G7 and the
     eligible-kernel step (``eligible_kernel``: ``True`` when ``select_service_family_v4`` returned a
     kernel, ``False`` when it did not, ``None`` when not evaluated). G5 is carried in ``g5_diagnostic``
-    and never decides. A gate without an outcome is NOT_EVALUATED. Never ``FROZEN_WP5``."""
+    and never decides. A gate without an outcome is NOT_EVALUATED. Never ``FROZEN_WP5``.
+
+    ``no_kernel_gates`` (reviewer ruling 2026-12-14 item 52): G3 / G6 attested NOT_EVALUATED for
+    NO_ELIGIBLE_KERNEL (``no_kernel_gates_of``). With ``eligible_kernel`` False they are not missing (kernel
+    selection was evaluated and found none: UNSUPPORTED unless an earlier rule applies); with ``None`` they
+    stay missing (INCOMPLETE); with ``True`` the input is contradictory and refused."""
     full = {g: outcomes.get(g, NOT_EVALUATED) for g in GATES}
     bad = {g: o for g, o in full.items() if o not in OUTCOMES}
     if bad:
         raise ValueError(f"unknown gate outcome {bad}; allowed {list(OUTCOMES)}")
     if eligible_kernel is not None and not isinstance(eligible_kernel, bool):
         raise ValueError(f"eligible_kernel must be True, False or None, got {eligible_kernel!r}")
-    missing = [g for g in TSV_GATES if full[g] == NOT_EVALUATED]
+    nk = sorted(set(no_kernel_gates))
+    if not set(nk) <= set(NO_KERNEL_GATES):
+        raise ValueError(f"no_kernel_gates must be among G3, G6, got {nk}")
+    if nk and eligible_kernel is True:
+        raise ValueError(f"{nk} attested {NO_ELIGIBLE_KERNEL_REASON} but the DEV fit has an eligible kernel")
+    excused = [g for g in nk if eligible_kernel is False and full[g] == NOT_EVALUATED]
+    missing = [g for g in TSV_GATES if full[g] == NOT_EVALUATED and g not in excused]
     if eligible_kernel is None:
         missing.append(ELIGIBLE_KERNEL_STEP)
     inconclusive = [g for g in TSV_GATES if full[g] == INCONCLUSIVE]
@@ -875,11 +921,14 @@ def wp5_decision(outcomes: Mapping[str, str], *, eligible_kernel: bool | None = 
         decision = ELIGIBLE
     else:
         decision = NOT_FROZEN_GATE_INCONCLUSIVE
-    return {"decision": decision, "outcomes": full, "eligible_kernel": eligible_kernel, "missing_gates": missing,
-            "inconclusive_gates": inconclusive if decision == NOT_FROZEN_GATE_INCONCLUSIVE else [],
-            "not_passing_gates": [g for g in TSV_GATES if full[g] != PASS],
-            "g5_diagnostic": _g5_diagnostic(full),
-            "action": _ACTIONS[decision], "record": WP5_RECORD, "amended_by": RECORD_2, "status_set": None}
+    out = {"decision": decision, "outcomes": full, "eligible_kernel": eligible_kernel, "missing_gates": missing,
+           "inconclusive_gates": inconclusive if decision == NOT_FROZEN_GATE_INCONCLUSIVE else [],
+           "not_passing_gates": [g for g in TSV_GATES if full[g] != PASS],
+           "g5_diagnostic": _g5_diagnostic(full),
+           "action": _ACTIONS[decision], "record": WP5_RECORD, "amended_by": RECORD_2, "status_set": None}
+    if excused:  # item 52; absent otherwise (decision reports of the kernel path unchanged)
+        out["not_evaluated_no_eligible_kernel"] = excused
+    return out
 
 
 DEV_FIT_SCHEMA: Final = "paper1-dev-fit-v4"  # = analysis.main.pipeline_v4.DEV_FIT_SCHEMA
@@ -967,9 +1016,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             gates["G5"] = g5_from_selection_report(args.selection_adequacy_report,
                                                    args.expected_selection_adequacy_sha256)
         attested = {"G1": args.g1, "G3": args.g3_dry_run, "G4": args.g4, "G6": args.g6, "G7": args.g7}
+        read: dict[str, Any] = {}
         for gate, path in attested.items():
             if path is not None:
-                gates["G3_DRY_RUN" if gate == "G3" else gate] = attested_gate(gate, path)
+                read[gate] = attested_gate(gate, path)
+                gates["G3_DRY_RUN" if gate == "G3" else gate] = read[gate]
+        no_kernel = no_kernel_gates_of(read, kernel)  # item 52
     except (RehearsalError, AssetRootMismatchError, ValueError, OSError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
@@ -996,7 +1048,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     for gate in GATES:
         gates.setdefault(gate, {"gate": gate, "outcome": NOT_EVALUATED, "reason": "no input given"})
     outcomes = {g: str(gates[g]["outcome"]) for g in GATES}
-    decision = wp5_decision(outcomes, eligible_kernel=None if kernel is None else kernel["eligible"])
+    decision = wp5_decision(outcomes, eligible_kernel=None if kernel is None else kernel["eligible"],
+                            no_kernel_gates=no_kernel)
     report = {
         "schema_version": "paper1-wp5-gates-v1",
         "record": WP5_RECORD,
