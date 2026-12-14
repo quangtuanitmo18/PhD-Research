@@ -154,7 +154,7 @@ CID = "nvidia-campaign-v4-dev"
 
 
 def _write_run(camp: Path, run_id: str, *, raw_metrics=None, unjoined=False, schema="paper1-vllm-admission-receipt-v2",
-               seal=True) -> dict:
+               seal=True, stray_event=False, drop_queued=False) -> dict:
     from paper1.vllm_admission import collector_receipt_path
 
     n = 3
@@ -163,10 +163,15 @@ def _write_run(camp: Path, run_id: str, *, raw_metrics=None, unjoined=False, sch
     seq = 0
     for i in range(n):
         for kind in ("QUEUED", "FIRST_SCHEDULED", "COMPLETED"):
+            if drop_queued and i == 0 and kind == "QUEUED":
+                continue  # request 0 has no QUEUED event: an unjoined request
             events.append({"event_seq": seq, "event_kind": kind, "engine_request_id": eng[i],
                            "native_queued_ns": 1000 + i, "running_ids": [eng[i]] if kind != "COMPLETED" else [],
                            "waiting_ids": ["stranger"] if (unjoined and i == 0) else []})
             seq += 1
+    if stray_event:  # an event of an engine id that is no request row of the run: an unjoined event
+        events.append({"event_seq": seq, "event_kind": "QUEUED", "engine_request_id": f"eng-{run_id}-stray",
+                       "native_queued_ns": 2000, "running_ids": [], "waiting_ids": []})
     trace = "".join(json.dumps(e, sort_keys=True) + "\n" for e in events).encode()
     session = camp / "logs" / "admission" / f"admission-{run_id}.jsonl"
     session.parent.mkdir(parents=True, exist_ok=True)
@@ -573,3 +578,38 @@ def test_wp5_decision_never_confuses_no_kernel_with_not_evaluated():
         wg.wp5_decision(outcomes, eligible_kernel=False, no_kernel_gates=("G1",))
     assert "not_evaluated_no_eligible_kernel" not in wg.wp5_decision({g: "PASS" for g in wg.GATES},
                                                                      eligible_kernel=True)
+
+
+
+# ---- failing-input tests (reviewer ruling 2026-12-14, "tests written with the code"): each input FAILS its gate ----
+
+
+@pytest.mark.parametrize(("kw", "field"), [
+    ({"stray_event": True}, "unjoined_events"),  # a trace event of an engine id that is no request row
+    ({"drop_queued": True}, "unjoined_requests"),  # a request without its QUEUED event
+])
+def test_g1_fails_when_unjoined_admission_events_are_above_zero(tmp_path, kw, field):
+    camp = _campaign(tmp_path, {"r1": kw})
+    outcome, _ev, checks = _g1(camp, _fit_rows("r1"))
+    assert outcome == wa.FAIL and checks["failed"]["b"]
+    assert checks["runs"]["r1"]["b_join"][field] > 0
+
+
+def _g6_sims(q1, c1=1000, n=1000):
+    flat = [1] * n
+    return [{"run_id": "r1", "attempts": n, "replications": [_rep(q1, c1)]},
+            {"run_id": "r2", "attempts": n, "replications": [_rep(flat)]}]
+
+
+@pytest.mark.parametrize(("case", "sims", "accounting"), [
+    ("a", _g6_sims([1] * 1000, c1=999), None),  # one replication completes fewer than its attempts
+    ("b", _g6_sims([p // 100 for p in range(1000)]), None),  # b_k grow strictly over the last half
+    ("c", _g6_sims([1] * 1000), {"r2": {"passed": False}}),  # the attempt-set / accounting reconciliation fails
+])
+def test_g6_fails_on_each_check(case, sims, accounting):
+    scen = [_scen("r1", "RHO092"), _scen("r2", "RHO040")]
+    acc = {"r1": {"passed": True}, "r2": {"passed": True}, **(accounting or {})}
+    outcome, evidence, _checks = wa.g6_from_sims(sims, scen, META, acc)
+    assert outcome == wa.FAIL
+    failing = {"a": "runs failing ['r1']", "b": "['OPEN-DEV/RHO092']", "c": "runs failing ['r2']"}[case]
+    assert failing in evidence["abc".index(case)]
