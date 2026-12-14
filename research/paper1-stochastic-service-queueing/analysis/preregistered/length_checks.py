@@ -151,6 +151,61 @@ def _percentile(sorted_vals: Sequence[float], q: float) -> float:
     return sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac
 
 
+def bootstrap_index_sets(run_ids: Sequence[str], *, B: int, seed: int) -> list[list[str]]:
+    """The B cluster-bootstrap index sets, drawn in the order the sequential loop drew them (one
+    ``random.Random(seed)``, ``len(run_ids)`` ``randrange`` draws per resample). Drawing them all first and
+    refitting afterwards consumes the RNG identically, because the refit never touches it (reviewer ruling
+    2026-12-14 item 51)."""
+    rng = random.Random(seed)
+    return [[run_ids[rng.randrange(len(run_ids))] for _ in run_ids] for _ in range(B)]
+
+
+# Worker state of the process pool (set once per worker by ``_init_refit_worker``; the parent never uses it).
+_REFIT_STATE: dict[str, Any] = {}
+
+
+def _refit_one(
+    picked: Sequence[str],
+    by_run: Mapping[str, Sequence[Mapping[str, Any]]],
+    cfg: AnalysisContract,
+    ref: Mapping[str, Any],
+) -> tuple[bool, float, float]:
+    """One bootstrap refit: (converged, OR_2, E[N | c_adm 16] - E[N | c_adm 1]); no warm start."""
+    sample: list[Mapping[str, Any]] = []
+    for rid in picked:
+        sample.extend(by_run[rid])
+    m = fit_length(sample, cfg)
+    if not m.converged:
+        return False, math.nan, math.nan
+    return (True, math.exp(_beta_c_adm(m) * math.log(2.0)),
+            _expected_n(m, ref, 16) - _expected_n(m, ref, 1))
+
+
+def _init_refit_worker(by_run: Mapping[str, Sequence[Mapping[str, Any]]], cfg: AnalysisContract,
+                       ref: Mapping[str, Any]) -> None:
+    _REFIT_STATE.update(by_run=by_run, cfg=cfg, ref=ref)
+
+
+def _refit_in_worker(picked: Sequence[str]) -> tuple[bool, float, float]:
+    return _refit_one(picked, _REFIT_STATE["by_run"], _REFIT_STATE["cfg"], _REFIT_STATE["ref"])
+
+
+def _bootstrap_refits(index_sets: Sequence[Sequence[str]], by_run: Mapping[str, Sequence[Mapping[str, Any]]],
+                      cfg: AnalysisContract, ref: Mapping[str, Any], workers: int) -> list[tuple[bool, float, float]]:
+    """The refits of ``index_sets``, returned in index order. ``workers`` 1 runs them in this process;
+    more uses a spawn process pool whose ``map`` yields results in submission order. Each refit is the
+    same pure-Python fit of the same rows, so the results do not depend on ``workers``."""
+    if workers == 1 or len(index_sets) < 2:
+        return [_refit_one(p, by_run, cfg, ref) for p in index_sets]
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=min(workers, len(index_sets)),
+                             mp_context=multiprocessing.get_context("spawn"),
+                             initializer=_init_refit_worker, initargs=(dict(by_run), cfg, dict(ref))) as pool:
+        return list(pool.map(_refit_in_worker, index_sets))
+
+
 def c_adm_equivalence_tost(
     train_rows: Sequence[Mapping[str, Any]],
     *,
@@ -160,6 +215,7 @@ def c_adm_equivalence_tost(
     seed: int = TOST_SEED,
     contract: AnalysisContract | None = None,
     reference_x: Mapping[str, Any] | None = None,
+    workers: int = 1,
 ) -> dict[str, Any]:
     """§1.4: TOST on the hazard odds ratio per doubling of c_adm, OR_2 = exp(beta * ln 2).
 
@@ -171,6 +227,10 @@ def c_adm_equivalence_tost(
     ``MIN_USABLE_FRACTION * B`` converged resamples, or fewer than two runs make the result
     INCONCLUSIVE. Secondary (not a decision criterion): E[N] at the reference covariate for
     ``c_adm`` 1 vs 16 with its interval. The result is reported only (record §1.4 item 6).
+
+    ``workers`` (reviewer ruling 2026-12-14 item 51, Category A): all B index sets are drawn first
+    (``bootstrap_index_sets``), then the refits run in ``workers`` processes and are gathered in index
+    order; the report is identical for every ``workers`` and does not record it.
     """
     require_split(train_rows, "TRAIN", caller="c_adm_equivalence_tost")
     if not (0.0 < alpha < 0.5):
@@ -179,6 +239,8 @@ def c_adm_equivalence_tost(
         raise ValueError("delta must be positive")
     if B < 1:
         raise ValueError("B must be positive")
+    if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
+        raise ValueError("workers must be a positive integer")
     cfg = contract or AnalysisContract(l2_penalty=0.0, max_iter=5000)
     ref = dict(reference_x or TOST_REFERENCE_X)
     rows = _natural_eos_completed(train_rows)
@@ -198,24 +260,19 @@ def c_adm_equivalence_tost(
     en1 = _expected_n(point_model, ref, 1)
     en16 = _expected_n(point_model, ref, 16)
 
-    rng = random.Random(seed)
     or2_samples: list[float] = []
     diff_samples: list[float] = []
     n_failed = 0
     if len(run_ids) < 2:
         flags.append("FEWER_THAN_TWO_RUNS")
     else:
-        for _ in range(B):
-            picked = [run_ids[rng.randrange(len(run_ids))] for _ in run_ids]
-            sample: list[Mapping[str, Any]] = []
-            for rid in picked:
-                sample.extend(by_run[rid])
-            m = fit_length(sample, cfg)
-            if not m.converged:
+        index_sets = bootstrap_index_sets(run_ids, B=B, seed=seed)
+        for converged, or2, diff in _bootstrap_refits(index_sets, by_run, cfg, ref, workers):
+            if not converged:
                 n_failed += 1
                 continue
-            or2_samples.append(math.exp(_beta_c_adm(m) * math.log(2.0)))
-            diff_samples.append(_expected_n(m, ref, 16) - _expected_n(m, ref, 1))
+            or2_samples.append(or2)
+            diff_samples.append(diff)
     n_usable = len(or2_samples)
     if len(run_ids) >= 2 and n_usable < MIN_USABLE_FRACTION * B:
         flags.append("LOW_USABLE_RESAMPLES")
@@ -282,6 +339,7 @@ __all__ = [
     "TOST_B",
     "TOST_DELTA",
     "TOST_SEED",
+    "bootstrap_index_sets",
     "c_adm_equivalence_tost",
     "cap_invariance_check",
 ]

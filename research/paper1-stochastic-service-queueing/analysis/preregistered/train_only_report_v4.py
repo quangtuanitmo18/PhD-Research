@@ -8,7 +8,8 @@ TRAIN rows of the DEV campaign and of the top-up campaign (``pipeline_v4.topup_r
         [--topup-campaign-dir T --topup-config TC] [--dev-fit F --expected-dev-fit-sha256 S] --out <file>
 
 - **§1.4** ``length_checks.c_adm_equivalence_tost`` (B = 2000, cluster bootstrap by run) on the length-model TRAIN
-  rows (``pipeline_v4.dev_row_sets(...).train_length``).
+  rows (``pipeline_v4.dev_row_sets(...).train_length``). ``--workers N`` runs the B refits in N processes after all
+  index sets are drawn (reviewer ruling 2026-12-14 item 51); the report bytes do not depend on N (except ``wall_s``).
 - **§1.5** cap invariance, from the v4 design: TRAIN pairs of the same prompt (``(seed, prompt_id)``) under two
   output caps at concurrency 1 (client concurrency 1 or a sequential run). With no pair the section is
   ``NOT_APPLICABLE`` with the reason and ``n_pairs`` 0, never PASS; with pairs the signed rule N(low cap) ==
@@ -22,7 +23,9 @@ TRAIN rows of the DEV campaign and of the top-up campaign (``pipeline_v4.topup_r
 Not a gate: nothing here enters a selection, a fit, a threshold or a freeze input. SELECTION and FINAL rows are
 refused (``TRAIN_ONLY_REPORT_NON_TRAIN_ROW``); ``sealed-final/`` is never opened. The report is bound by the
 ``train_split_sha256`` of its rows (``analysis.adapter.model_rows.split_sha256`` of the TRAIN kernel rows, the
-DEV fit's provenance key); with ``--dev-fit`` it must equal the fit's. Written once.
+DEV fit's provenance key; with ``--dev-fit`` it must equal the fit's) and by ``analysis_code_hash``
+(``pipeline_v4.analysis_code_hash``, the code that computed it; reviewer ruling 2026-12-14 item 51). Written once. It
+runs off the critical path (ruling item 51 (2)): ``freeze`` does not wait for it and ``evaluate`` does not read it.
 """
 
 from __future__ import annotations
@@ -48,6 +51,14 @@ STOP_AND_ASK: Final = "STOP_AND_ASK_BEFORE_FREEZE"
 AT_OR_ABOVE: Final = "MATCH_RATE_AT_OR_ABOVE_THRESHOLD"
 NOT_A_GATE: Final = ("reporting only (record §1.4 item 6): not a gate; nothing from this report enters a selection, "
                      "a fit, a threshold or a freeze input")
+
+
+_clock = time.perf_counter  # the source of ``wall_s`` (a test fixes it to compare report bytes)
+
+
+def report_bytes(body: Mapping[str, Any]) -> bytes:
+    """The bytes the CLI writes for ``body``."""
+    return (json.dumps(body, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
 class TrainReportRefused(ValueError):
@@ -159,9 +170,12 @@ def train_rows(campaign_dir: Path, asset_root: Path, config: Path, *, topup_camp
 
 def train_only_report(campaign_dir: Path, asset_root: Path, config: Path, *, topup_campaign_dir: Path | None = None,
                       topup_config: Path | None = None, dev_fit: Path | None = None,
-                      expected_dev_fit_sha256: str | None = None, tost_b: int | None = None) -> dict[str, Any]:
-    """The report body (``tost_b`` is the record's B unless a test passes a smaller one; the CLI never does)."""
+                      expected_dev_fit_sha256: str | None = None, tost_b: int | None = None,
+                      workers: int = 1) -> dict[str, Any]:
+    """The report body (``tost_b`` is the record's B unless a test passes a smaller one; the CLI never does).
+    ``workers``: processes for the §1.4 refits; not recorded (the body is the same for every value)."""
     from analysis.adapter.model_rows import split_sha256
+    from analysis.main.pipeline_v4 import analysis_code_hash
     from analysis.preregistered.length_checks import TOST_B, c_adm_equivalence_tost
 
     dev, measured, plans, campaigns = train_rows(campaign_dir, asset_root, config,
@@ -180,15 +194,16 @@ def train_only_report(campaign_dir: Path, asset_root: Path, config: Path, *, top
                                      "the TRAIN rows re-read here are not the DEV fit's (train_split_sha256 differs)")
         fit_binding = {"dev_fit": str(dev_fit), "dev_fit_sha256": str(expected_dev_fit_sha256)}
     b = TOST_B if tost_b is None else int(tost_b)
-    t0 = time.perf_counter()
-    tost = c_adm_equivalence_tost(list(dev.train_length), B=b)
-    tost_s = time.perf_counter() - t0
+    t0 = _clock()
+    tost = c_adm_equivalence_tost(list(dev.train_length), B=b, workers=int(workers))
+    tost_s = _clock() - t0
     train_runs = {str(r["run_id"]) for r in dev.train_kernel} | {str(r.run_id) for r in measured}
     ledgers = {label: hashlib.sha256((Path(c) / "manifest" / "campaign-ledger.json").read_bytes()).hexdigest()
                for label, c in campaigns}
     return json.loads(json.dumps({
         "schema_version": SCHEMA_VERSION, "record": GAP1_RECORD, "ruling": RULING, "role": NOT_A_GATE,
-        "model_id": MAIN_MODEL, "train_split_sha256": train_sha, "dev_fit_binding": fit_binding,
+        "model_id": MAIN_MODEL, "train_split_sha256": train_sha, "analysis_code_hash": analysis_code_hash(),
+        "dev_fit_binding": fit_binding,
         "campaign_ledger_sha256": ledgers, "rows": {"train_kernel": len(dev.train_kernel),
                                                     "train_length": len(dev.train_length)},
         "section_1_4_c_adm_tost": {**tost, "wall_s": round(tost_s, 1)},
@@ -222,6 +237,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--dev-fit", type=Path)
     p.add_argument("--expected-dev-fit-sha256")
     p.add_argument("--rehearsal", action="store_true")
+    p.add_argument("--workers", type=int, default=1,
+                   help="processes for the §1.4 bootstrap refits (results identical for every value)")
     return p
 
 
@@ -234,6 +251,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"refused: TRAIN_ONLY_REPORT_OUT_EXISTS: {args.out}", file=sys.stderr)
         return 2
     try:
+        if args.workers < 1:
+            raise TrainReportRefused("TRAIN_ONLY_REPORT_BAD_WORKERS", f"--workers {args.workers}: must be >= 1")
         for name in ("campaign_dir", "asset_root", "config"):
             if not getattr(args, name).exists():
                 raise TrainReportRefused("TRAIN_ONLY_REPORT_INPUT_MISSING", f"{name}: {getattr(args, name)}")
@@ -244,10 +263,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         with _data_context(args):
             body = train_only_report(args.campaign_dir, args.asset_root, args.config,
                                      topup_campaign_dir=args.topup_campaign_dir, topup_config=args.topup_config,
-                                     dev_fit=args.dev_fit, expected_dev_fit_sha256=args.expected_dev_fit_sha256)
+                                     dev_fit=args.dev_fit, expected_dev_fit_sha256=args.expected_dev_fit_sha256,
+                                     workers=args.workers)
         if args.rehearsal:
             body["rehearsal"] = True
-        sha = write_once(args.out, (json.dumps(body, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+        sha = write_once(args.out, report_bytes(body))
     except TrainReportRefused as exc:
         print(f"refused: {exc.code}: {exc.detail}", file=sys.stderr)
         return 2

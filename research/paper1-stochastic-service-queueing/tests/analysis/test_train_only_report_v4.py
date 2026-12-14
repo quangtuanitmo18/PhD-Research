@@ -113,3 +113,44 @@ def test_cli_refuses_missing_inputs_and_a_foreign_dev_fit(world, tmp_path, capsy
     assert tr.main(["--campaign-dir", str(world.campaign_dir), "--asset-root", str(world.asset_root), "--config",
                     str(world.config), "--dev-fit", str(world.config), "--out", str(out)]) == 2
     assert "go together" in capsys.readouterr().err and not out.exists()
+
+
+# Item 51 (reviewer ruling 2026-12-14 item 51): the B = 10 report is byte-identical sequential vs parallel; the
+# report is bound by train_split_sha256 and analysis_code_hash; the number of workers is not in the report.
+
+
+def test_report_b10_is_byte_identical_sequential_vs_parallel(world, monkeypatch):
+    from analysis.main.pipeline_v4 import analysis_code_hash
+    from analysis.preregistered.campaign_rows import allow_rehearsal_data
+
+    monkeypatch.setattr(tr, "_clock", lambda: 0.0)  # wall_s is the only run-dependent field
+    with allow_rehearsal_data():
+        seq = tr.report_bytes(tr.train_only_report(world.campaign_dir, world.asset_root, world.config, tost_b=10,
+                                                   workers=1))
+        par = tr.report_bytes(tr.train_only_report(world.campaign_dir, world.asset_root, world.config, tost_b=10,
+                                                   workers=4))
+    assert seq == par
+    body = json.loads(seq)
+    assert body["section_1_4_c_adm_tost"]["B"] == 10 and "workers" not in body["section_1_4_c_adm_tost"]
+    assert body["analysis_code_hash"] == analysis_code_hash()
+
+
+def test_cli_takes_workers_and_writes_the_report_bytes(world, tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(*a, **k):
+        seen.update(k)
+        return {"train_split_sha256": "s", "section_1_4_c_adm_tost": {"decision": "INCONCLUSIVE"},
+                "section_1_5_cap_invariance": {"status": tr.NOT_APPLICABLE, "n_pairs": 0},
+                "section_6b2_raw_itl_anomalies": {"status": tr.NOT_COMPUTABLE}}
+
+    import contextlib
+
+    monkeypatch.setattr(tr, "train_only_report", fake)
+    monkeypatch.setattr(tr, "_data_context", lambda args: contextlib.nullcontext())  # no ~/paper1-results write
+    out = tmp_path / "r.json"
+    assert tr.main(["--campaign-dir", str(world.campaign_dir), "--asset-root", str(world.asset_root), "--config",
+                    str(world.config), "--out", str(out), "--rehearsal", "--workers", "6"]) == 0
+    assert seen["workers"] == 6 and out.read_bytes() == tr.report_bytes({**fake(), "rehearsal": True})
+    assert tr._parser().parse_args(["--campaign-dir", "c", "--asset-root", "a", "--config", "f", "--out",
+                                    "o"]).workers == 1

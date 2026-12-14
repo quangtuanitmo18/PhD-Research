@@ -147,3 +147,84 @@ def test_tost_refuses_non_train_rows_and_unconverged_fit() -> None:
     assert rep["point_converged"] is False
     assert rep["decision"] == "INCONCLUSIVE"
     assert "NOT_CONVERGED" in rep["flags"]
+
+
+# Item 51 (reviewer ruling 2026-12-14 item 51): all bootstrap index sets are drawn first in the current order with
+# the current RNG; the refits may then run in a process pool and are gathered in index order. B, the estimator
+# settings and max_iter are unchanged; no warm start. Sequential and parallel must give the identical report.
+
+
+def _pre_change_tost_samples(rows: list[dict[str, Any]], *, B: int, seed: int, contract: AnalysisContract):
+    """The loop as it was before item 51 (draw, refit, draw, refit ...): the reference for the index order."""
+    from collections import defaultdict
+
+    from analysis.main.length_model import fit_length
+    from analysis.preregistered.length_checks import _beta_c_adm, _expected_n
+
+    by_run: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        by_run[str(r["run_id"])].append(r)
+    run_ids = sorted(by_run)
+    rng = random.Random(seed)
+    or2, diff, failed = [], [], 0
+    ref = {"input_tokens": 256, "output_max_tokens": 128, "task_class": "SYNTHETIC_RETRIEVAL"}
+    for _ in range(B):
+        picked = [run_ids[rng.randrange(len(run_ids))] for _ in run_ids]
+        sample = [row for rid in picked for row in by_run[rid]]
+        m = fit_length(sample, contract)
+        if not m.converged:
+            failed += 1
+            continue
+        or2.append(math.exp(_beta_c_adm(m) * math.log(2.0)))
+        diff.append(_expected_n(m, ref, 16) - _expected_n(m, ref, 1))
+    return or2, diff, failed
+
+
+def test_tost_index_sets_are_drawn_in_the_pre_change_order() -> None:
+    from analysis.preregistered.length_checks import bootstrap_index_sets
+
+    run_ids = [f"run-{i}" for i in range(6)]
+    rng = random.Random(20261013)
+    expected = [[run_ids[rng.randrange(len(run_ids))] for _ in run_ids] for _ in range(10)]
+    assert bootstrap_index_sets(run_ids, B=10, seed=20261013) == expected
+
+
+@pytest.mark.parametrize("workers", [1, 3])
+def test_tost_result_equals_the_pre_change_sequential_loop(workers: int) -> None:
+    rows = _hazard_rows(n_runs=6, per_run=30, per_doubling_or=0.8, seed=5)
+    cfg = AnalysisContract(l2_penalty=0.0, max_iter=5000)
+    or2, diff, failed = _pre_change_tost_samples(rows, B=10, seed=20261013, contract=cfg)
+    rep = c_adm_equivalence_tost(rows, B=10, seed=20261013, workers=workers)
+    from analysis.preregistered.length_checks import _percentile
+
+    assert rep["n_usable"] == len(or2) and rep["n_failed_resamples"] == failed
+    assert list(rep["or2_ci"]) == [_percentile(sorted(or2), 0.05), _percentile(sorted(or2), 0.95)]
+    assert list(rep["secondary_expected_n"]["difference_ci"]) == [_percentile(sorted(diff), 0.05),
+                                                                  _percentile(sorted(diff), 0.95)]
+
+
+def test_tost_b10_report_is_identical_sequential_vs_parallel() -> None:
+    import json
+
+    rows = _hazard_rows(n_runs=7, per_run=25, per_doubling_or=0.9, seed=11)
+    seq = c_adm_equivalence_tost(rows, B=10, workers=1)
+    par = c_adm_equivalence_tost(rows, B=10, workers=4)
+    assert json.dumps(seq, sort_keys=True).encode() == json.dumps(par, sort_keys=True).encode()
+    assert "workers" not in seq  # the number of processes is not part of the report
+
+
+def test_tost_parallel_keeps_failed_resamples_in_index_order() -> None:
+    import json
+
+    rows = _hazard_rows(n_runs=4, per_run=12, per_doubling_or=1.0, seed=2)
+    cfg = AnalysisContract(l2_penalty=0.0, max_iter=3)
+    seq = c_adm_equivalence_tost(rows, B=10, contract=cfg, workers=1)
+    par = c_adm_equivalence_tost(rows, B=10, contract=cfg, workers=3)
+    assert seq["n_failed_resamples"] == par["n_failed_resamples"]
+    assert json.dumps(seq, sort_keys=True) == json.dumps(par, sort_keys=True)
+
+
+def test_tost_workers_must_be_positive() -> None:
+    rows = _hazard_rows(n_runs=3, per_run=10, per_doubling_or=1.0, seed=1)
+    with pytest.raises(ValueError, match="workers"):
+        c_adm_equivalence_tost(rows, B=2, workers=0)
