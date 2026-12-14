@@ -535,9 +535,24 @@ class Rehearsal:
     def stop_verify(self, cid: str, *, verify: bool = True) -> None:
         self.run(f"{cid}.stop-owned", cid, [self.ctl, "stop-owned", "--campaign", cid, "--root", str(self.root)],
                  timeout=600)
+        self.session_status(cid, after_step=f"{cid}.stop-owned")
         if verify:
             self.run(f"{cid}.verify", cid, [self.ctl, "verify", "--campaign", cid, "--root", str(self.root),
                                             "--measurement-only"], timeout=1800)
+
+    def session_status(self, cid: str, *, after_step: str) -> None:
+        """Reviewer ruling 2026-12-14 item 54 (3): every run's session status, counted per status
+        (``t9_post_checks.run_session_statuses``), printed and appended to ``session-status.jsonl``; not an
+        outcomes row (the step order stays as pinned) and never a stop."""
+        from tests.t3_fake_vllm.t9_post_checks import print_session_statuses, run_session_statuses
+
+        try:
+            rec = run_session_statuses(self.camp(cid))
+        except Exception as exc:  # noqa: BLE001 - a print, never a stop
+            rec = {"campaign_id": cid, "runs": {}, "counts": {}, "problem": f"{type(exc).__name__}: {exc}"}
+        print_session_statuses(rec)
+        with (self.out / "session-status.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"campaign": cid, "after_step": after_step, **rec}, sort_keys=True) + "\n")
 
     def export(self, cid: str, *, reuse_existing: bool = False) -> bool:
         dest = self.scratch / "exports" / cid

@@ -114,6 +114,68 @@ def g3_sealed(camp: Path) -> tuple[bool, dict]:
     return bool(traces) and not bad and seal_files >= 1, rec
 
 
+# Reviewer ruling 2026-12-14 item 54 (3): every run's session status, counted per status (printed by T9 and by the
+# R2 driver after each stop-owned). Labels besides nvidia_raw_evidence.ADMISSION_SESSION_STATUSES:
+FINAL_NOT_OPENED = "FINAL_NOT_OPENED"  # a FINAL run's bundle is never opened here
+NO_BUNDLE = "NO_BUNDLE"  # no raw/<run>/bundle.json (a run that never started, or a PARTIAL run without one)
+SESSION_NOT_RECORDED = "SESSION_NOT_RECORDED"  # the bundle names no session trace
+SESSION_MISSING = "SESSION_MISSING"  # the named session trace is not in the campaign
+
+
+def run_session_statuses(camp: Path) -> dict:
+    """Each ledger run -> the session trace its bundle records (``raw_evidence.admission_trace_source_path``) and
+    that trace's ``nvidia_raw_evidence.admission_session_status``; counts per status. Statuses, run ids and
+    campaign-relative paths only; FINAL bundles are not opened."""
+    from collections import Counter
+
+    from paper1 import nvidia_raw_evidence as nre
+
+    camp = Path(camp)
+    ledger_path = camp / "manifest" / "campaign-ledger.json"
+    try:
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"campaign_id": camp.name, "runs": {}, "counts": {}, "problem": "NO_LEDGER"}
+    cid = ledger.get("campaign_id") if isinstance(ledger.get("campaign_id"), str) else camp.name
+    runs: dict = {}
+    for rid, entry in sorted((ledger.get("runs") or {}).items()):
+        entry = entry if isinstance(entry, dict) else {}
+        session, status = None, NO_BUNDLE
+        bundle_path = camp / "raw" / str(rid) / "bundle.json"
+        if entry.get("split") == "FINAL":
+            status = FINAL_NOT_OPENED
+        elif bundle_path.is_file() and not bundle_path.is_symlink():
+            try:
+                raw = (json.loads(bundle_path.read_bytes()).get("outcome") or {}).get("raw_evidence")
+            except (OSError, ValueError, AttributeError):
+                raw = None
+            src = nre._campaign_relative_source(camp, raw.get("admission_trace_source_path"), cid) \
+                if isinstance(raw, dict) else None
+            if src is None:
+                status = SESSION_NOT_RECORDED
+            elif not src.is_file():
+                session, status = nre.admission_session_label(camp, src), SESSION_MISSING
+            else:
+                session, status = nre.admission_session_label(camp, src), nre.admission_session_status(src)
+        runs[str(rid)] = {"ledger_status": entry.get("status"), "session": session, "session_status": status}
+    counts = Counter(v["session_status"] for v in runs.values())
+    return {"campaign_id": cid, "runs": runs, "counts": dict(sorted(counts.items()))}
+
+
+def session_status_lines(rec: dict) -> list[str]:
+    cid = rec["campaign_id"]
+    lines = [f"SESSION_STATUS {cid} {rid} {v['session_status']}" + (f" {v['session']}" if v["session"] else "")
+             for rid, v in rec["runs"].items()]
+    if rec.get("problem"):
+        lines.append(f"SESSION_STATUS {cid} {rec['problem']}")
+    return [*lines, f"SESSION_STATUS_COUNTS {cid} {json.dumps(rec['counts'], sort_keys=True)}"]
+
+
+def print_session_statuses(rec: dict) -> None:
+    for line in session_status_lines(rec):
+        print(line, flush=True)
+
+
 def g5_mono(camp: Path) -> tuple[bool, dict]:
     """G5: every row of logs/kv-sampler/*.jsonl (error rows included) carries an integer t_mono_ns."""
     rows = missing = 0
@@ -241,6 +303,14 @@ def main(argv: list[str] | None = None) -> int:
     ):
         checks[label] = passed
         out.setdefault("evidence_integrity", {})[label] = rec_
+
+    # reviewer ruling 2026-12-14 item 54 (3): every run's session status, counted per status (printed, recorded)
+    statuses = [run_session_statuses(camp)]
+    if reh_camp.is_dir():
+        statuses.append(run_session_statuses(reh_camp))
+    out["run_session_status"] = statuses
+    for rec_s in statuses:
+        print_session_statuses(rec_s)
 
     out["checks"] = checks
     args.out.write_text(json.dumps(out, indent=2, default=str) + "\n", encoding="utf-8")
