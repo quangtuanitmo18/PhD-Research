@@ -145,6 +145,88 @@ def preflight_seam_main(argv: list[str]) -> int:
     return cmds.campaign_main(["preflight", "--campaign", campaign, "--root", root, "--release", release])
 
 
+# R2 run 3 tiny loss probe (2026-12-14): on the Mac host the production ``resolve-unconfirmed-stop`` refuses
+# PROC_SCAN_UNAVAILABLE (no /proc; nor /proc/net/tcp, ``ss`` or ``nvidia-smi``). The pod is Linux and is not affected.
+# ``resolve-seam`` runs the production command with Mac stand-ins for the three system probes (module docstring of
+# tests/test_rehearsal_mac_resolve_seam.py); ``main`` uses it only off Linux.
+MAC_GPU_PROBE_ANSWER = ""  # FAKED_ON_MAC: no NVIDIA GPU, so no foreign GPU compute process
+
+
+def parse_ps_rows(text: str) -> list[tuple[int, int, list[str]]]:
+    """``ps -axww -o pid=,ppid=,command=`` lines -> (pid, ppid, argv split on white space)."""
+    rows = []
+    for line in text.splitlines():
+        toks = line.split()
+        if len(toks) >= 3 and toks[0].isdigit() and toks[1].isdigit():
+            rows.append((int(toks[0]), int(toks[1]), toks[2:]))
+    return rows
+
+
+def mac_ps_rows() -> list[tuple[int, int, list[str]]]:
+    import subprocess
+
+    done = subprocess.run(["ps", "-axww", "-o", "pid=,ppid=,command="], capture_output=True, text=True, check=True)
+    return parse_ps_rows(done.stdout)
+
+
+def mac_proc_snapshot(proc_root: Path, rows: Sequence[tuple[int, int, list[str]]]) -> Path:
+    """A ``/proc``-shaped directory of ``rows``: ``<pid>/cmdline`` (argv NUL-separated) and ``<pid>/stat`` (ppid in
+    field 4), the two files the production scan and ``own_ancestor_pids`` read."""
+    proc_root.mkdir(parents=True, exist_ok=False)
+    for pid, ppid, args in rows:
+        d = proc_root / str(pid)
+        d.mkdir()
+        (d / "cmdline").write_bytes(b"\0".join(a.encode("utf-8") for a in args) + b"\0")
+        comm = Path(args[0]).name if args else "?"
+        (d / "stat").write_text(f"{pid} ({comm}) S {ppid} 0 0\n", encoding="utf-8")
+    return proc_root
+
+
+def parse_lsof_listening_ports(text: str) -> str:
+    """``lsof -nP -iTCP -sTCP:LISTEN`` -> the listening ports, space-separated and sorted (the format of
+    ``nvidia_qualification._probe_listening_ports``)."""
+    ports = set()
+    for line in text.splitlines()[1:]:
+        m = re.search(r":(\d+) \(LISTEN\)\s*$", line)
+        if m:
+            ports.add(int(m.group(1)))
+    return " ".join(str(p) for p in sorted(ports))
+
+
+def mac_listening_ports() -> str:
+    import subprocess
+
+    done = subprocess.run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN"], capture_output=True, text=True, check=False)
+    if done.returncode not in (0, 1):  # 1: nothing listens
+        return "ERROR:LISTENING_PORTS_PROBE_FAILED"
+    return parse_lsof_listening_ports(done.stdout)
+
+
+def resolve_seam_main(argv: list[str]) -> int:
+    """``paper1ctl resolve-unconfirmed-stop --campaign <cid> --root <root> --operator <op>`` (the production command,
+    ``nvidia_commands.campaign_main``) with the Mac stand-ins for /proc, the port probe and the GPU probe."""
+    import functools
+    import tempfile
+
+    import paper1.nvidia_campaign as camp
+    import paper1.nvidia_qualification as q
+    from paper1 import nvidia_commands as cmds
+
+    root, campaign, operator = argv
+    tmp = Path(tempfile.mkdtemp(prefix="p1-r2-mac-proc-"))
+    saved = (camp.resolve_unconfirmed_stop, q._probe_foreign_gpu_pids, q._probe_listening_ports)
+    try:
+        proc = mac_proc_snapshot(tmp / "proc", mac_ps_rows())
+        camp.resolve_unconfirmed_stop = functools.partial(saved[0], proc_root=proc)
+        q._probe_foreign_gpu_pids = lambda *_a, **_k: MAC_GPU_PROBE_ANSWER
+        q._probe_listening_ports = lambda *_a, **_k: mac_listening_ports()
+        return cmds.campaign_main(["resolve-unconfirmed-stop", "--campaign", campaign, "--root", root,
+                                   "--operator", operator])
+    finally:
+        camp.resolve_unconfirmed_stop, q._probe_foreign_gpu_pids, q._probe_listening_ports = saved
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def collect_tiny_main(argv: list[str]) -> int:
     """Production ``collect`` with the target-override test hook only (as ``reduced_collect``)."""
     from paper1 import nvidia_commands as cmds
@@ -393,6 +475,19 @@ class Rehearsal:
         """The fake-engine env of every step that took ``chain.SERVICE_TIME_ESTIMATE_ENV``."""
         env = getattr(self, "_service_env", None)
         return dict(env) if env else dict(self.chain.SERVICE_TIME_ESTIMATE_ENV)
+
+    def set_resolve_seam(self, on: bool) -> None:
+        """``resolve-seam`` for every ``resolve-unconfirmed-stop`` (the Mac host; see ``resolve_seam_main``)."""
+        self._resolve_seam = bool(on)
+
+    def resolve_argv(self) -> tuple[list[str], dict[str, str] | None]:
+        """The operator's ``resolve-unconfirmed-stop`` for DEV, or its Mac seam."""
+        if not getattr(self, "_resolve_seam", False):
+            return [self.ctl, "resolve-unconfirmed-stop", "--campaign", DEV, "--root", str(self.root), "--operator",
+                    REHEARSAL_OPERATOR], None
+        env = {"PYTHONPATH": os.pathsep.join([str(self.chain.TESTS_ROOT), *[p for p in [self.env.get("PYTHONPATH")] if p]])}
+        return [self.py, "-m", "tests.t3_fake_vllm.rehearsal_three_campaigns", "resolve-seam", str(self.root), DEV,
+                REHEARSAL_OPERATOR], env
 
     def set_sizes(self, *, all_planned_runs: bool = False) -> None:
         """``--all-planned-runs`` (``split_size_options``); the default keeps the 2026-12-07 tiny picks."""
@@ -718,13 +813,12 @@ class Rehearsal:
         root = str(self.root)
         self.run(f"{DEV}.stop-owned-at-stop", DEV, [self.ctl, "stop-owned", "--campaign", DEV, "--root", root],
                  timeout=600)
-        resolve = [self.ctl, "resolve-unconfirmed-stop", "--campaign", DEV, "--root", root, "--operator",
-                   REHEARSAL_OPERATOR]
-        if not self.run(f"{DEV}.resolve-unconfirmed-stop", DEV, resolve, timeout=600):
+        resolve, seam_env = self.resolve_argv()
+        if not self.run(f"{DEV}.resolve-unconfirmed-stop", DEV, resolve, extra_env=seam_env, timeout=600):
             return False
         if not self.py_step(f"{DEV}.l4-checks", DEV, self._dev_l4_checks):
             return False
-        self.run(f"{DEV}.probe-resolve-again", DEV, resolve, timeout=600)  # refused by design
+        self.run(f"{DEV}.probe-resolve-again", DEV, resolve, extra_env=seam_env, timeout=600)  # refused by design
         self.py_step(f"{DEV}.probe-already-resolved", DEV, self._probe_already_resolved)
         return True
 
@@ -736,9 +830,8 @@ class Rehearsal:
         ``unsafe_unconfirmed_stop`` False, ``stop_confirmed`` True and ``unconfirmed_stop_id`` None, so
         ``valid_unconfirmed_stop_resolution`` no longer matches (stop id, runs' statuses) and
         ``ledger_records_unconfirmed_stop`` is False: ``NOTHING_TO_RESOLVE``."""
-        resolve = [self.ctl, "resolve-unconfirmed-stop", "--campaign", DEV, "--root", str(self.root), "--operator",
-                   REHEARSAL_OPERATOR]
-        self.run(f"{DEV}.probe-resolve-after-resume", DEV, resolve, timeout=600)  # any answer is recorded
+        resolve, seam_env = self.resolve_argv()
+        self.run(f"{DEV}.probe-resolve-after-resume", DEV, resolve, extra_env=seam_env, timeout=600)  # any answer
         self.py_step(f"{DEV}.probe-after-resume-recorded", DEV, self._probe_after_resume_answer)
 
     def _probe_after_resume_answer(self) -> dict[str, Any]:
@@ -1145,11 +1238,14 @@ def main(argv: list[str]) -> int:
         return preflight_seam_main(rest)
     if mode == "collect-tiny":
         return collect_tiny_main(rest)
+    if mode == "resolve-seam":
+        return resolve_seam_main(rest)
     if mode == "mac-fit-dev":
         return mac_fit_dev_main(rest)
     if mode == "run":
         scratch, out = Path(rest[0]), Path(rest[1])
         r = Rehearsal(scratch, out)
+        r.set_resolve_seam(not r.chain.ON_LINUX)  # the Mac host has no /proc (resolve_seam_main)
         if len(rest) > 2 and rest[2] == "--probe-final-reuse":
             r.final_probe_reuse_path()
             return 0
