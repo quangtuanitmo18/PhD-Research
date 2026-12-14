@@ -6074,6 +6074,22 @@ def is_v4_campaign(campaign_id: object, cfg: Any | None = None) -> bool:
     )
 
 
+def _v4_final_no_model_freeze() -> str:
+    """The refusal text of a v4 FINAL that carries a model freeze: the manifest check's text
+    (``nvidia_evidence.V4_FINAL_NO_MODEL_FREEZE``) plus the operator's remedy."""
+    from paper1.nvidia_evidence import V4_FINAL_NO_MODEL_FREEZE
+
+    return f"{V4_FINAL_NO_MODEL_FREEZE}; remove model_freeze_receipt_sha256 from the runtime config and approvals"
+
+
+def v4_final_contract(contract_mode: object, campaign_id: object, cfg: Any | None = None) -> bool:
+    """The one v4 FINAL condition of the manifest build and the collect path (reviewer round-16 ruling item 55 (1)):
+    ``nvidia_evidence.v4_final_contract``, which the main-manifest check and build use too."""
+    from paper1.nvidia_evidence import v4_final_contract as shared
+
+    return shared(contract_mode, campaign_id, cfg)
+
+
 def external3b_receipt_path(
     campaign_dir: Path,
     runtime_hooks: Mapping[str, Any] | None,
@@ -8503,15 +8519,12 @@ def prepare_candidate_main_manifest(
             rt_cfg.get("model_freeze_receipt_sha256") if isinstance(rt_cfg, Mapping) else None
         )
         model_freeze_evidence: dict[str, object] | None = None
-        v4_final = contract_mode == "FINAL" and is_v4_campaign(campaign_id, phase_cfg)
+        v4_final = v4_final_contract(contract_mode, campaign_id, phase_cfg)
         if v4_final:
             # Sample-size record 2026-12-04 §6A.1 C1 (decision (e)): the FINAL scenario freeze of
             # a campaign v4 resolves no model-freeze bundle; a receipt named for it is refused.
             if model_freeze_raw is not None:
-                raise ValueError(
-                    "a campaign v4 FINAL manifest carries no model freeze (sample-size record §6A.1 C2); "
-                    "remove model_freeze_receipt_sha256 from the runtime config and approvals"
-                )
+                raise ValueError(_v4_final_no_model_freeze())
             model_freeze_receipt_sha256: str | None = None
         elif contract_mode == "FINAL":
             combined_hooks = {**dict(rt_cfg), **dict(hooks)}
@@ -8625,7 +8638,7 @@ def prepare_candidate_main_manifest(
             raise ValueError(agreement_refusal)
         # the top-up and the replacement (batch plan I3) carry the DEV calibration unchanged, as FINAL does
         v4_topup = is_v4_topup_campaign(campaign_id, phase_cfg) or is_v4_replacement_campaign(campaign_id, phase_cfg)
-        if (contract_mode == "FINAL" or v4_topup) and is_v4_campaign(campaign_id, phase_cfg):
+        if v4_final or (v4_topup and is_v4_campaign(campaign_id, phase_cfg)):  # item 55 (1): the shared condition
             from paper1.nvidia_evidence import scenario_freeze_payload
 
             binding_refusal = v4_dev_freeze_copy_binding_refusal(
@@ -8642,9 +8655,8 @@ def prepare_candidate_main_manifest(
             if equality_refusal is not None:
                 raise ValueError(equality_refusal)
         if v4_topup or (
-            contract_mode == "FINAL"
+            v4_final
             and phase_cfg is not None
-            and is_v4_campaign(campaign_id, phase_cfg)
             and any(str(c.stage) == "E5" for c in phase_cfg.cells)
         ):
             copy_refusal = v4_dev_7b_copy_refusal(
@@ -8716,7 +8728,7 @@ def _run_freeze_cmd(
         if frz_cfg is not None and (
             is_v4_dev_contingent_campaign(args.campaign, frz_cfg)
             or (
-                frz_cfg.resolved_contract_mode.value == "FINAL"
+                v4_final_contract(frz_cfg.resolved_contract_mode, args.campaign, frz_cfg)  # item 55 (1)
                 and any(str(c.stage) == "E5" for c in frz_cfg.cells)
             )
         ):
@@ -9096,7 +9108,17 @@ def _run_collect_cmd(
                     rt_cfg=rt_cfg,
                     campaign_id=args.campaign,
                 )
-            if manifest_contract_mode == "FINAL":
+            if v4_final_contract(manifest_contract_mode, args.campaign, phase_col_cfg):
+                # D8 (reviewer round-16 ruling item 55 (1), Category A): the same v4 FINAL exemption as the
+                # manifest build (sample-size record §6A.1 C1/C2): no model-freeze bundle is resolved here, and a
+                # model-freeze receipt named by the manifest, the runtime config or a hook is refused. For v4 the
+                # O2 deadline-grid check runs at the sealed gate (analysis.preregistered.campaign_rows.
+                # open_sealed_final_gate, _check_o2) and for 3B in pipeline_v4._evaluate_pre_opening_checks.
+                if any(src.get(key) is not None
+                       for src in (main_manifest, rt_cfg, runtime_hooks)
+                       for key in ("model_freeze_receipt_sha256", "model_freeze_evidence")):
+                    raise ValueError(_v4_final_no_model_freeze())
+            elif manifest_contract_mode == "FINAL":
                 m_freeze_p, r_freeze_p = resolve_final_model_freeze_paths(
                     campaign_dir,
                     hooks={**dict(rt_cfg), **dict(runtime_hooks)},
@@ -9122,7 +9144,7 @@ def _run_collect_cmd(
                     ),
                 )
 
-        v4_final_collect = is_v4_campaign(args.campaign) and manifest_contract_mode == "FINAL"
+        v4_final_collect = v4_final_contract(manifest_contract_mode, args.campaign)
         if v4_final_collect:
             # Sample-size record 2026-12-04 §6A.9: the FINAL session logs go under the seal from the
             # start (also on a resumed collect), set before the lifecycle manager reads them.

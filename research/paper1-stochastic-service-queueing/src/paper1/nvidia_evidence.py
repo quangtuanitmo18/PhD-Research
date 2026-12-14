@@ -1237,6 +1237,17 @@ def is_v4_campaign_id(campaign_id: str) -> bool:
     return str(campaign_id).startswith(V4_CAMPAIGN_ID_PREFIX)
 
 
+def v4_final_contract(contract_mode: object, campaign_id: object, cfg: Any | None = None) -> bool:
+    """The one v4 FINAL condition (reviewer round-16 ruling item 55 (1)): of the main-manifest check and build here
+    and of ``paper1ctl freeze`` / ``collect`` (``nvidia_commands`` re-exports it). A campaign v4 by its id, or by the
+    schema 1.3.0 of its resolved config, with the FINAL contract mode. Sample-size record 2026-12-04 §6A.1 C1/C2,
+    decision (e): a campaign v4 FINAL resolves no model-freeze bundle; the model freezes come after the sealed collect
+    and its export. v2/v3 FINAL are not v4."""
+    return str(getattr(contract_mode, "value", contract_mode)) == "FINAL" and (
+        is_v4_campaign_id(str(campaign_id)) or getattr(cfg, "schema_version", None) == "1.3.0"
+    )
+
+
 def resolve_final_model_freeze_paths(
     campaign_dir: Path,
     hooks: Mapping[str, Any] | None = None,
@@ -1903,7 +1914,7 @@ def verify_manifest_integrity(
             or manifest.get("model_freeze_evidence") is not None
         ):
             raise ValueError("PILOT_ONLY manifest must not carry a model_freeze_receipt_sha256")
-        v4_final = contract_mode == "FINAL" and is_v4_campaign_id(cid)
+        v4_final = v4_final_contract(contract_mode, cid)
         if v4_final:
             # Sample-size record 2026-12-04 §6A.1 C2 (decision (e)): the model freezes are bound
             # on the analysis side; a v4 FINAL manifest carrying any model-freeze key is refused.
@@ -2236,7 +2247,7 @@ def build_main_manifest(
     ):
         raise ValueError("PILOT_ONLY manifest must not carry a model_freeze_receipt_sha256")
     clean_freeze_ev: dict[str, object] | None = None
-    v4_final = contract_mode == "FINAL" and is_v4_campaign_id(cid)
+    v4_final = v4_final_contract(contract_mode, cid)
     if v4_final:
         if model_freeze_receipt_sha256 is not None or model_freeze_evidence is not None:
             raise ValueError(V4_FINAL_NO_MODEL_FREEZE)
