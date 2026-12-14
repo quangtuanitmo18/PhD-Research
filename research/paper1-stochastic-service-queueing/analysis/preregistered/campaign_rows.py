@@ -471,6 +471,21 @@ def check_asset_root(campaign_dir: Path, asset_root: Path) -> None:
     _require_campaign_inventory(Path(campaign_dir), Path(asset_root), _sha256(manifest) if manifest.is_file() else None)
 
 
+COMPANION_WORKLOAD_DIR: Final = "workload"
+
+
+def companion_asset_root(campaign_dir: Path) -> Path:
+    """The asset root of a companion campaign (top-up, replacement): its export's own pinned workload inventory
+    ``<campaign>/workload`` (D9, reviewer round-16 ruling item 56 (1), Category A). Each export pins its own
+    ``workload/manifest.json`` in its scenario freeze, so the DEV asset root is not the companion's inventory."""
+    root = Path(campaign_dir) / COMPANION_WORKLOAD_DIR
+    manifest = root / "manifest.json"
+    if not manifest.is_file() or manifest.is_symlink():
+        raise ValueError(f"COMPANION_ASSET_ROOT_MISSING: {manifest} is not a file; a companion campaign's rows are "
+                         "read with its own exported workload inventory")
+    return root
+
+
 def _require_campaign_inventory(campaign_dir: Path, asset_root: Path, asset_manifest_sha256: str | None) -> None:
     """G-1 (T9 on image 2g): when the campaign's scenario freeze pins its workload manifest, the asset
     root must be that manifest (the export carries it under ``workload/``). Another inventory, such as

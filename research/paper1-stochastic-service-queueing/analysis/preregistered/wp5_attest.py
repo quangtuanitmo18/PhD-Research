@@ -453,8 +453,12 @@ def selection_scenarios(args: Any, fit: Any, dev: Any, replacement_of: Mapping[s
                                             plans=run_plans(Path(args.config)),
                                             freeze=load_scenario_freeze(Path(args.campaign_dir)), run_ids=ids)
     if replacement_of:
+        # D9, round-16 ruling item 56: the replacement export's own asset root
+        from analysis.preregistered.campaign_rows import companion_asset_root
+
         _rr, rep_b, _r2 = selection_bundles(
-            Path(args.replacement_campaign_dir), Path(args.asset_root), plans=run_plans(Path(args.replacement_config)),
+            Path(args.replacement_campaign_dir), companion_asset_root(args.replacement_campaign_dir),
+            plans=run_plans(Path(args.replacement_config)),
             freeze=load_scenario_freeze(Path(args.replacement_campaign_dir)), run_ids=sorted(replacement_of))
         bundles = [*bundles, *rep_b]
     anchors = {str(b["run_id"]): str(b["schedule_sha256"]) for b in bundles}
@@ -651,14 +655,16 @@ def accounting_check(args: Any, scen: Sequence[tuple[Any, Mapping]], sims: Seque
     """Note §3 point 3: (i) the simulated attempt set equals the run's scheduled measurement attempt set (the
     campaign inventory); (ii) measured completed + failed + unresolved = scheduled attempts (completed from the
     SELECTION records, failed = sent and not completed, unresolved = scheduled and never sent, from the bundle)."""
-    from analysis.preregistered.campaign_rows import inventory_rows
+    from analysis.preregistered.campaign_rows import companion_asset_root, inventory_rows
     from analysis.preregistered.raw_bundle_fields_v4 import read_run
 
     out: dict[str, dict[str, Any]] = {}
     for sim, (_sc, bundle) in zip(sims, scen, strict=True):
         rid = str(sim["run_id"])
         camp = Path(args.replacement_campaign_dir) if rid in replacement_of else Path(args.campaign_dir)
-        inv, _sha = inventory_rows(Path(args.asset_root), [rid])
+        # D9 (reviewer round-16 ruling item 56): a replacement run's inventory is its export's own
+        root = companion_asset_root(camp) if rid in replacement_of else Path(args.asset_root)
+        inv, _sha = inventory_rows(root, [rid])
         scheduled = sorted(str(r["request_id"]) for r in inv.get(rid, []) if r.get("phase", "MEASUREMENT")
                            == "MEASUREMENT")
         same_set = sorted(sim["request_ids"]) == scheduled

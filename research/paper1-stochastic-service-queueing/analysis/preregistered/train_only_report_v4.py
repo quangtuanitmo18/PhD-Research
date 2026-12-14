@@ -145,7 +145,7 @@ def train_rows(campaign_dir: Path, asset_root: Path, config: Path, *, topup_camp
     from analysis.adapter.common import run_plans
     from analysis.adapter.model_rows import model_rows_v4
     from analysis.main import pipeline_v4 as pv4
-    from analysis.preregistered.campaign_rows import load_rows
+    from analysis.preregistered.campaign_rows import companion_asset_root, load_rows
 
     plans = dict(run_plans(Path(config)))
     rows, _report = model_rows_v4(Path(campaign_dir), Path(asset_root), splits=["TRAIN"], plans=plans)
@@ -155,11 +155,12 @@ def train_rows(campaign_dir: Path, asset_root: Path, config: Path, *, topup_camp
         raise TrainReportRefused("TRAIN_ONLY_REPORT_INPUT_MISSING", "--topup-campaign-dir and --topup-config go "
                                  "together")
     if topup_campaign_dir is not None:
-        top_rows, _block = pv4.topup_rows_v4(Path(topup_campaign_dir), Path(topup_config), Path(asset_root),
-                                             MAIN_MODEL)
+        top_rows, _block = pv4.topup_rows_v4(Path(topup_campaign_dir), Path(topup_config), MAIN_MODEL)
         rows = [*rows, *top_rows]
         top_ids = {str(r["run_id"]) for r in top_rows}
-        measured += [r for r in load_rows(Path(topup_campaign_dir), Path(asset_root), splits=["TRAIN"]).rows
+        # D9 (reviewer round-16 ruling item 56): the top-up export's own asset root
+        measured += [r for r in load_rows(Path(topup_campaign_dir), companion_asset_root(topup_campaign_dir),
+                                          splits=["TRAIN"]).rows
                      if r.run_id in top_ids]
         plans.update(run_plans(Path(topup_config)))
         campaigns.append(("TOPUP", Path(topup_campaign_dir)))

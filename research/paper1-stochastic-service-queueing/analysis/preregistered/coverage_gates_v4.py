@@ -171,7 +171,7 @@ def build_coverage_report(campaign_dir: Path, asset_root: Path, *, model_id: str
     if topup_campaign_dir is not None:
         from analysis.main.pipeline_v4 import TOPUP_KEY, topup_gate_changes, topup_loaded_v4
 
-        top_loaded, block = topup_loaded_v4(Path(topup_campaign_dir), Path(asset_root), model_id)
+        top_loaded, block = topup_loaded_v4(Path(topup_campaign_dir), model_id)
         top_rows = coverage_rows(top_loaded, model_id=model_id)
         before = coverage_report(rows)
         rows = [*rows, *top_rows]

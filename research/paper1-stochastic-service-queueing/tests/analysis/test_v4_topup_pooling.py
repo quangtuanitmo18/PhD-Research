@@ -168,10 +168,10 @@ def test_a_partial_top_up_run_is_listed_and_never_used(small):
     rid = topup_id(*RHO092)
     top = build_topup_campaign(root / "topup", tree.assets, [RHO092],
                                statuses={rid: ("PARTIAL", "CLIENT_TIMEOUT_CONFIRMED_STOP")})
-    loaded, block = pv4.topup_loaded_v4(top, tree.assets, "main7b")
+    loaded, block = pv4.topup_loaded_v4(top, "main7b")
     assert loaded.rows == [] and block["run_ids_pooled"] == []
     assert block["runs"][0]["ledger_status"] == "PARTIAL" and block["runs"][0]["used"] is False
-    rows, block2 = pv4.topup_rows_v4(top, TOPUP_CONFIG, tree.assets, "main7b")
+    rows, block2 = pv4.topup_rows_v4(top, TOPUP_CONFIG, "main7b")
     assert rows == [] and block2["run_ids_pooled"] == []
 
 

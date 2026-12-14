@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import random
+import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -49,12 +50,14 @@ def build_topup_campaign(
     root: Path, dev_assets: Path, cells: Sequence[tuple[str, str]], *, n_req: int = 30,
     n_req_by_cell: Mapping[tuple[str, str], int] | None = None, burst: bool = False, seed: int = 113,
     statuses: Mapping[str, tuple[str, str | None]] | None = None, may_start: Mapping[str, bool] | None = None,
-    selection: Sequence[tuple[str, str]] | None = None,
+    selection: Sequence[tuple[str, str]] | None = None, merge_into_dev: bool = True,
 ) -> Path:
     """The top-up campaign of ``cells`` ((stage, cell_id)); returns its directory. ``burst``: OPEN-DEV runs admit in
     bursts of K (every C_adm level once per burst); ``statuses``: run id -> (ledger status, reason);
     ``may_start``: model -> ``topup_collect_may_start`` (default True for every topped-up model); ``selection``:
-    the cells named in the selection file (default ``cells``)."""
+    the cells named in the selection file (default ``cells``). The campaign carries its own asset tree under
+    ``workload/`` (as an export does; the analysis reads its rows with it, reviewer round-16 ruling item 56);
+    ``merge_into_dev=False`` keeps its prompts out of the DEV asset tree."""
     from analysis.adapter.common import run_plans
 
     plans = run_plans(TOPUP_CONFIG)
@@ -86,7 +89,9 @@ def build_topup_campaign(
         for rid, (status, reason) in statuses.items():
             ledger["runs"][rid]["status"], ledger["runs"][rid]["reason"] = status, reason
         path.write_text(json.dumps(ledger))
-    inv = Path(dev_assets) / "workloads" / "measurement-closed-inventory.jsonl"
-    inv.write_text(inv.read_text() + (assets / "workloads" / "measurement-closed-inventory.jsonl").read_text())
-    rehash_assets(Path(dev_assets))
+    shutil.copytree(assets, campaign / "workload")
+    if merge_into_dev:
+        inv = Path(dev_assets) / "workloads" / "measurement-closed-inventory.jsonl"
+        inv.write_text(inv.read_text() + (assets / "workloads" / "measurement-closed-inventory.jsonl").read_text())
+        rehash_assets(Path(dev_assets))
     return campaign

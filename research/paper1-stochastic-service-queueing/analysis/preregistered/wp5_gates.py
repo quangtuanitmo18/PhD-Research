@@ -562,7 +562,7 @@ def g3_support_pooled(
         return g3_support(rows, k=k, **kwargs)
     from analysis.main.pipeline_v4 import TOPUP_KEY, topup_loaded_v4
 
-    top_loaded, block = topup_loaded_v4(Path(topup_campaign_dir), Path(asset_root), model_id)
+    top_loaded, block = topup_loaded_v4(Path(topup_campaign_dir), model_id)
     before = g3_support(rows, k=k, **kwargs)
     support = g3_support([*rows, *coverage_rows(top_loaded, model_id=model_id, with_stage=with_stage)], k=k, **kwargs)
     support[TOPUP_KEY] = {**block, "before_topup": {"max_supported_c_adm": before["max_supported_c_adm"],
@@ -585,6 +585,7 @@ def _g2_addendum_runs(
         fewer_selection_runs_v4,
         replacement_rows_v4,
     )
+    from analysis.preregistered.campaign_rows import companion_asset_root
     from paper1.nvidia_contract import V4_TOPUP_SEED
 
     slots = _g2_dev_slots()
@@ -603,10 +604,13 @@ def _g2_addendum_runs(
     # §1: a COMPLETE replacement run stands in its lost run's slot (the replacement checks of the DEV fit)
     if replacement_campaign_dir is not None and replacement_campaign_config is not None:
         _rows, _adm, replacement_of, block = replacement_rows_v4(
-            campaign_dir, replacement_campaign_dir, replacement_campaign_config, asset_root)
+            campaign_dir, replacement_campaign_dir, replacement_campaign_config)
         sources["replacement"] = block
         if (replacement_campaign_dir / "manifest" / "campaign-ledger.json").is_file():
-            rep_loaded, rep_raws = _extra_campaign_runs(replacement_campaign_dir, asset_root, split="SELECTION")
+            # D9 (reviewer round-16 ruling item 56): the replacement export's own asset root
+            rep_loaded, rep_raws = _extra_campaign_runs(replacement_campaign_dir,
+                                                        companion_asset_root(replacement_campaign_dir),
+                                                        split="SELECTION")
             keys["replacement_excluded_runs"] = list(rep_loaded.excluded)
         else:
             rep_loaded, rep_raws = None, {}
@@ -636,7 +640,7 @@ def _g2_addendum_runs(
         from analysis.main.pipeline_v4 import topup_identity, topup_loaded_v4
         from analysis.preregistered.raw_bundle_fields_v4 import read_raw_fields
 
-        top_loaded, top_block = topup_loaded_v4(topup_campaign_dir, asset_root, MAIN_MODEL)
+        top_loaded, top_block = topup_loaded_v4(topup_campaign_dir, MAIN_MODEL)
         top_raws = read_raw_fields(topup_campaign_dir, top_loaded)
         keys["topup_excluded_runs"] = list(top_loaded.excluded)
         sources["topup"] = {"ledger_sha256": top_loaded.ledger_sha256,

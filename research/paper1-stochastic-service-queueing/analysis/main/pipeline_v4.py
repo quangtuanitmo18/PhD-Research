@@ -661,7 +661,7 @@ def _mu_hat_of_model(campaign_dir: Path, asset_root: Path, model_id: str, *,
     runs = meta_of(loaded, raws)
     if topup_campaign_dir is None:
         return of_model(mu_hat_section(campaign_dir, runs, raws, k=MU_HAT_K))
-    top_loaded, block = topup_loaded_v4(Path(topup_campaign_dir), Path(asset_root), model_id)
+    top_loaded, block = topup_loaded_v4(Path(topup_campaign_dir), model_id)
     top_raws = read_raw_fields(Path(topup_campaign_dir), top_loaded)
     before = of_model(mu_hat_section(campaign_dir, runs, raws, k=MU_HAT_K))
     after = of_model(mu_hat_section(campaign_dir, {**runs, **meta_of(top_loaded, top_raws)}, {**raws, **top_raws},
@@ -729,16 +729,18 @@ def _check_replacement_entries(entries: Sequence[Mapping[str, Any]], dev_ledger_
 
 
 def replacement_rows_v4(
-    campaign_dir: Path, replacement_campaign_dir: Path, replacement_campaign_config: Path, asset_root: Path,
+    campaign_dir: Path, replacement_campaign_dir: Path, replacement_campaign_config: Path,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, str], dict[str, Any]]:
     """(rows, admissions_by_run, replacement_of, provenance block) of the replacement campaign (batch plan I3).
 
     SELECTION rows of the COMPLETE replacement runs only (``model_rows_v4``: a lost replacement's PARTIAL rows
     are dropped by the loader and never used; record 1 §6.1 a accepts it). ``replacement_of`` maps each
     replacement run with rows to the DEV run it replaces (signed note of 2026-12-08 line 1); the provenance
-    block binds the replacement ledger, the selection file and that mapping."""
+    block binds the replacement ledger, the selection file and that mapping. The rows are read with the replacement
+    export's own asset root (``companion_asset_root``; D9, reviewer round-16 ruling item 56)."""
     from analysis.adapter.common import run_plans
     from analysis.adapter.model_rows import model_rows_v4
+    from analysis.preregistered.campaign_rows import companion_asset_root
 
     entries, selection_sha = _read_replacement_selection(replacement_campaign_dir)
     ledger = json.loads((Path(campaign_dir) / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
@@ -750,7 +752,8 @@ def replacement_rows_v4(
         block = {"ledger_sha256": None, "asset_manifest_sha256": None, "selection_sha256": selection_sha,
                  "replacement_of": {}, "not_present": sorted(str(e["replacement_run_id"]) for e in entries)}
         return [], {}, {}, block
-    rows, report = model_rows_v4(Path(replacement_campaign_dir), Path(asset_root), splits=["SELECTION"],
+    rows, report = model_rows_v4(Path(replacement_campaign_dir), companion_asset_root(replacement_campaign_dir),
+                                 splits=["SELECTION"],
                                  plans=run_plans(Path(replacement_campaign_config)))
     named = {str(e["replacement_run_id"]): str(e["lost_run_id"]) for e in entries}
     present = {str(r["run_id"]) for r in rows}
@@ -1056,15 +1059,16 @@ def _pooled_check(block: dict[str, Any], present: Collection[str]) -> dict[str, 
     return block
 
 
-def topup_loaded_v4(topup_campaign_dir: Path, asset_root: Path, model_id: str) -> tuple[Any, dict[str, Any]]:
+def topup_loaded_v4(topup_campaign_dir: Path, model_id: str) -> tuple[Any, dict[str, Any]]:
     """(``load_rows`` TRAIN result restricted to the model's eligible COMPLETE runs, the top-up block with
     ``run_ids_pooled`` and the asset digest). For the steps that read ``load_rows`` rows (coverage gates, G3 support,
-    mu-hat, G2)."""
-    from analysis.preregistered.campaign_rows import load_rows
+    mu-hat, G2). The rows are read with the top-up export's own asset root (``companion_asset_root``; D9, reviewer
+    round-16 ruling item 56)."""
+    from analysis.preregistered.campaign_rows import companion_asset_root, load_rows
 
     block = topup_eligibility_v4(topup_campaign_dir, model_id)
     used = {r["run_id"] for r in block["runs"] if r["used"]}
-    loaded = load_rows(Path(topup_campaign_dir), Path(asset_root), splits=["TRAIN"])
+    loaded = load_rows(Path(topup_campaign_dir), companion_asset_root(topup_campaign_dir), splits=["TRAIN"])
     loaded = dataclasses.replace(
         loaded, rows=[r for r in loaded.rows if r.run_id in used],
         used_runs=[r for r in loaded.used_runs if r in used],
@@ -1076,12 +1080,14 @@ def topup_loaded_v4(topup_campaign_dir: Path, asset_root: Path, model_id: str) -
     return loaded, _pooled_check(block, list(loaded.used_runs))
 
 
-def topup_rows_v4(topup_campaign_dir: Path, topup_campaign_config: Path, asset_root: Path,
+def topup_rows_v4(topup_campaign_dir: Path, topup_campaign_config: Path,
                   model_id: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(``model_rows_v4`` TRAIN rows of the model's eligible COMPLETE top-up runs, the top-up block) for the DEV fit
-    (kernel, length/hazard, empPMF, train_rho, S0) and its re-reads."""
+    (kernel, length/hazard, empPMF, train_rho, S0) and its re-reads. The rows are read with the top-up export's own
+    asset root (``companion_asset_root``; D9, reviewer round-16 ruling item 56); the block records its digest."""
     from analysis.adapter.common import run_plans
     from analysis.adapter.model_rows import model_rows_v4
+    from analysis.preregistered.campaign_rows import companion_asset_root
 
     block = topup_eligibility_v4(topup_campaign_dir, model_id)
     used = {r["run_id"] for r in block["runs"] if r["used"]}
@@ -1089,7 +1095,7 @@ def topup_rows_v4(topup_campaign_dir: Path, topup_campaign_config: Path, asset_r
         block["asset_manifest_sha256"] = None
         block["excluded_runs"] = []
         return [], _pooled_check(block, [])
-    rows, report = model_rows_v4(Path(topup_campaign_dir), Path(asset_root), splits=["TRAIN"],
+    rows, report = model_rows_v4(Path(topup_campaign_dir), companion_asset_root(topup_campaign_dir), splits=["TRAIN"],
                                  plans=run_plans(Path(topup_campaign_config)))
     if report["ledger_sha256"] != block["ledger_sha256"]:
         raise _topup_refusal("TOPUP_LEDGER_CHANGED", "the top-up ledger changed between the check and the read")
@@ -1165,7 +1171,7 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
         raise ValueError("fit_dev_v4: replacement_campaign_dir and replacement_campaign_config go together")
     if replacement_campaign_dir is not None:
         rep_rows, rep_adm, replacement_of, replacement_block = replacement_rows_v4(
-            campaign_dir, Path(replacement_campaign_dir), Path(replacement_campaign_config), asset_root)
+            campaign_dir, Path(replacement_campaign_dir), Path(replacement_campaign_config))
         rows = [*rows, *rep_rows]
         rows_report = {**rows_report, "admissions_by_run": {**rows_report["admissions_by_run"], **rep_adm}}
         # signed FEWER_SELECTION_RUNS record of 2026-12-09 §1 (None when nothing stays lost)
@@ -1174,8 +1180,7 @@ def fit_dev_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, m
     if (topup_campaign_dir is None) != (topup_campaign_config is None):
         raise ValueError("fit_dev_v4: topup_campaign_dir and topup_campaign_config go together")
     if topup_campaign_dir is not None:
-        top_rows, topup_block = topup_rows_v4(Path(topup_campaign_dir), Path(topup_campaign_config), asset_root,
-                                              model_id)
+        top_rows, topup_block = topup_rows_v4(Path(topup_campaign_dir), Path(topup_campaign_config), model_id)
         rows = [*rows, *top_rows]
     dev = dev_row_sets(rows, model_id=model_id, require_selection=True, replacement_of=replacement_of,
                        fewer_selection_runs=fewer)
@@ -1496,14 +1501,14 @@ def _dev_rows_of_provenance(
         if replacement_campaign_config is None:
             raise ValueError(f"{label}: replacement_campaign_dir needs replacement_campaign_config")
         rep_rows, _adm, replacement_of, block = replacement_rows_v4(
-            Path(campaign_dir), Path(replacement_campaign_dir), Path(replacement_campaign_config), Path(asset_root))
+            Path(campaign_dir), Path(replacement_campaign_dir), Path(replacement_campaign_config))
         if _jsonable(block) != fit_block:
             raise ValueError(f"{label}: the replacement campaign is not the one the DEV fit read")
         rows = [*rows, *rep_rows]
         if main:
             fewer = fewer_selection_runs_v4(Path(campaign_dir), Path(replacement_campaign_dir))
     # reviewer ruling 2026-12-09 Q41: the top-up TRAIN runs the fit pooled, re-read through the same check
-    rows = [*rows, *_topup_rows_of_provenance(provenance, model_id, label, asset_root, topup_campaign_dir,
+    rows = [*rows, *_topup_rows_of_provenance(provenance, model_id, label, topup_campaign_dir,
                                               topup_campaign_config)]
     # signed FEWER_SELECTION_RUNS record §3: the lost runs re-derived from the campaigns are the fit's
     recorded = provenance.get(FEWER_SELECTION_RUNS_KEY)
@@ -1518,7 +1523,7 @@ def _dev_rows_of_provenance(
 
 
 def _topup_rows_of_provenance(
-    provenance: Mapping[str, Any], model_id: str, label: str, asset_root: Path, topup_campaign_dir: Path | None,
+    provenance: Mapping[str, Any], model_id: str, label: str, topup_campaign_dir: Path | None,
     topup_campaign_config: Path | None,
 ) -> list[dict[str, Any]]:
     """The top-up TRAIN rows a DEV fit pooled (reviewer ruling 2026-12-09 Q41), re-read; refused when the fit and
@@ -1531,7 +1536,7 @@ def _topup_rows_of_provenance(
         return []
     if topup_campaign_config is None:
         raise ValueError(f"{label}: topup_campaign_dir needs topup_campaign_config")
-    rows, block = topup_rows_v4(Path(topup_campaign_dir), Path(topup_campaign_config), Path(asset_root), model_id)
+    rows, block = topup_rows_v4(Path(topup_campaign_dir), Path(topup_campaign_config), model_id)
     if _jsonable(block) != fit_block:
         raise ValueError(f"{label}: the top-up campaign is not the one the DEV fit read")
     return rows
@@ -1557,8 +1562,12 @@ def _g5_inputs_from_campaign(
     records, bundles, _report = selection_bundles(
         campaign_dir, asset_root, plans=plans, freeze=load_scenario_freeze(Path(campaign_dir)), run_ids=dev_ids)
     if replacement_of:
+        # D9, round-16 ruling item 56: the replacement export's own asset root
+        from analysis.preregistered.campaign_rows import companion_asset_root
+
         rep_records, rep_bundles, _rep_report = selection_bundles(
-            Path(replacement_campaign_dir), asset_root, plans=run_plans(Path(replacement_campaign_config)),
+            Path(replacement_campaign_dir), companion_asset_root(replacement_campaign_dir),
+            plans=run_plans(Path(replacement_campaign_config)),
             freeze=load_scenario_freeze(Path(replacement_campaign_dir)), run_ids=sorted(replacement_of))
         records, bundles = [*records, *rep_records], [*bundles, *rep_bundles]
     return fit, dev, records, bundles
@@ -2217,8 +2226,7 @@ def fit_3b_v4(campaign_dir: Path, asset_root: Path, campaign_config: Path, *, pa
         raise ValueError("fit_3b_v4: topup_campaign_dir and topup_campaign_config go together")
     topup_block = None
     if topup_campaign_dir is not None:
-        top_rows, topup_block = topup_rows_v4(Path(topup_campaign_dir), Path(topup_campaign_config), asset_root,
-                                              model_id)
+        top_rows, topup_block = topup_rows_v4(Path(topup_campaign_dir), Path(topup_campaign_config), model_id)
         rows = [*rows, *top_rows]
     dev = dev_row_sets(rows, model_id=model_id, require_selection=False)
     length_model = fit_length(list(dev.train_length), cfg)

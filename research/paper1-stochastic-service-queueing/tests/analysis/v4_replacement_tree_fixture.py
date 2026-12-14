@@ -38,7 +38,7 @@ class ReplacementWorld:
 
 def build_dev_tree_with_replacement(root: Path, *, cell: str = "RHO075", lost_seed: int = 61,
                                     lost_reason: str = "CLIENT_TIMEOUT_CONFIRMED_STOP",
-                                    n_req: int = 30, seed: int = 7) -> ReplacementWorld:
+                                    n_req: int = 30, seed: int = 7, merge_into_dev: bool = True) -> ReplacementWorld:
     tree = build_dev_tree(Path(root) / "tree", n_req=n_req, seed=seed)
     lost = f"nvidia-campaign-v4-dev-main7b-OPEN-DEV-{cell}-NATURAL_EOS-seed{lost_seed}"
     ledger_path = tree.campaign / "manifest" / "campaign-ledger.json"
@@ -64,9 +64,12 @@ def build_dev_tree_with_replacement(root: Path, *, cell: str = "RHO075", lost_se
         "replacements": [{"lost_run_id": lost, "lost_reason": "CLIENT_TIMEOUT_CONFIRMED_STOP", "stage": "OPEN-DEV",
                           "cell_id": cell, "seed": 127, "replacement_run_id": rid}],
     }))
-    # one asset tree for both campaigns
-    inv = tree.assets / "workloads" / "measurement-closed-inventory.jsonl"
-    extra = (assets / "workloads" / "measurement-closed-inventory.jsonl").read_text()
-    inv.write_text(inv.read_text() + extra)
-    rehash_assets(tree.assets)
+    # the replacement's own asset tree under workload/, as its export carries it (the analysis reads its rows with
+    # it, reviewer round-16 ruling item 56); merge_into_dev=False keeps its prompts out of the DEV asset tree
+    shutil.copytree(assets, campaign / "workload")
+    if merge_into_dev:
+        inv = tree.assets / "workloads" / "measurement-closed-inventory.jsonl"
+        extra = (assets / "workloads" / "measurement-closed-inventory.jsonl").read_text()
+        inv.write_text(inv.read_text() + extra)
+        rehash_assets(tree.assets)
     return ReplacementWorld(tree, campaign, REPLACEMENT_CONFIG, lost, rid)

@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import shutil
 from pathlib import Path
 
 import pytest
@@ -166,6 +167,8 @@ def _world(tmp_path: Path, *, replacement: str | None = None, lost_train: tuple[
             "schema": SELECTION_SCHEMA,
             "cells": [{"stage": "OPEN-DEV", "cell_id": cell, "gate": "C_ADM"} for cell in topup_cells]}))
         write_start_report(top, "main7b", [("OPEN-DEV", cell) for cell in topup_cells])
+        # the top-up's own asset tree, as its export carries it (reviewer round-16 ruling item 56, D9)
+        shutil.copytree(top_assets, top / "workload")
         inv = assets / "workloads" / "measurement-closed-inventory.jsonl"
         inv.write_text(inv.read_text() + (top_assets / "workloads" / "measurement-closed-inventory.jsonl").read_text())
         rehash_assets(assets)
