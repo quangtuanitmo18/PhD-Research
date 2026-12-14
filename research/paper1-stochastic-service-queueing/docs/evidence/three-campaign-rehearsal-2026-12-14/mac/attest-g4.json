@@ -1,0 +1,38 @@
+{
+  "checks": {
+    "analysis_code_hash": "2e6b940ce41beba35bafc257dfd1460fafe35cc858ccf51404d8a71b1fef298c",
+    "commit": "aa335509fcd806ff6263b20d9bb69b6a3bb0a25c",
+    "node_id": "tests/analysis/test_measurement_integrity_reproducers.py::TestConfirmedBugs::test_gap8a_k1_serial_and_state_simulators_must_agree_on_campaign_poisson_rho_scenario",
+    "pytest_log": "<scratchpad>/r2run3/home/paper1-results/rehearsal/r2run3/attest/g4.json.pytest.log",
+    "pytest_log_sha256": "54d9b3beaa0aafb8d61dc6049728dc37b9221e8854077925c29322d2adf09d7d",
+    "pytest_outcome": "passed",
+    "pytest_returncode": 0,
+    "python": "<main-checkout-P>/.venv/bin/python"
+  },
+  "code_commit": "aa335509fcd806ff6263b20d9bb69b6a3bb0a25c",
+  "evidence": [
+    "tests/analysis/test_measurement_integrity_reproducers.py::TestConfirmedBugs::test_gap8a_k1_serial_and_state_simulators_must_agree_on_campaign_poisson_rho_scenario on aa335509fcd806ff6263b20d9bb69b6a3bb0a25c: passed (rc 0)",
+    "analysis_code_hash 2e6b940ce41beba35bafc257dfd1460fafe35cc858ccf51404d8a71b1fef298c; pytest log SHA-256 54d9b3beaa0aafb8d61dc6049728dc37b9221e8854077925c29322d2adf09d7d"
+  ],
+  "gate": "G4",
+  "inputs": [
+    {
+      "name": "repo",
+      "path": "."
+    },
+    {
+      "name": "python",
+      "path": "<main-checkout-P>/.venv/bin/python"
+    },
+    {
+      "name": "pytest_log",
+      "path": "<scratchpad>/r2run3/home/paper1-results/rehearsal/r2run3/attest/g4.json.pytest.log",
+      "sha256": "54d9b3beaa0aafb8d61dc6049728dc37b9221e8854077925c29322d2adf09d7d"
+    }
+  ],
+  "note": "computed by wp5_attest (gate readings note \u00a74): the reproducer run on the release commit",
+  "outcome": "PASS",
+  "readings": "docs/decisions/2026-12-11-paper1-wp5-gate-readings-note.md (signed 2026-12-11)",
+  "record": "docs/decisions/2026-11-11-paper1-wp5-q1-state-contract.md",
+  "schema_version": "paper1-wp5-attest-v1"
+}

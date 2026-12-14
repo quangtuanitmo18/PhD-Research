@@ -1,0 +1,17 @@
+[2026-12-14T14:56:50Z] service-profile: INFO rc=0 5s
+[2026-12-14T14:56:50Z] nvidia-campaign-v4-dev.unconfirmed-stop: PASS rc=0 0s
+[2026-12-14T14:56:50Z] nvidia-campaign-v4-dev.stop-owned-at-stop: PASS rc=0 1s
+[2026-12-14T14:56:51Z] nvidia-campaign-v4-dev.resolve-unconfirmed-stop: PASS rc=0 1s
+[2026-12-14T14:56:51Z] nvidia-campaign-v4-dev.l4-checks: PASS rc=0 0s
+[2026-12-14T14:56:52Z] nvidia-campaign-v4-dev.probe-resolve-again: REFUSED rc=2 1s resolve-unconfirmed-stop refused: ALREADY_RESOLVED: <scratchpad>/r2run3/probe/scratch/campaigns/nvidia-campaign-v4-dev/manifest/unconfirmed-stop-resolutions/1.json
+[2026-12-14T14:56:52Z] nvidia-campaign-v4-dev.probe-already-resolved: PASS rc=0 0s
+[2026-12-14T14:56:52Z] nvidia-campaign-v4-dev.probe-resolve-after-resume: REFUSED rc=2 1s resolve-unconfirmed-stop refused: ALREADY_RESOLVED: <scratchpad>/r2run3/probe/scratch/campaigns/nvidia-campaign-v4-dev/manifest/unconfirmed-stop-resolutions/1.json
+[2026-12-14T14:56:52Z] nvidia-campaign-v4-dev.probe-after-resume-recorded: PASS rc=0 0s
+[2026-12-14T14:56:52Z] nvidia-campaign-v4-dev.loss-check: PASS rc=0 0s
+[2026-12-14T14:56:53Z] nvidia-campaign-v4-dev.stop-owned: PASS rc=0 1s
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO020-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47 SESSION_NOT_RECORDED
+SESSION_STATUS_COUNTS nvidia-campaign-v4-dev {"SEALED": 2, "SESSION_NOT_RECORDED": 1}
+[2026-12-14T14:56:53Z] nvidia-campaign-v4-dev.verify: PASS rc=0 0s
+[2026-12-14T14:56:53Z] probe-dev-result-2: INFO rc=0 0s dev_ok=True

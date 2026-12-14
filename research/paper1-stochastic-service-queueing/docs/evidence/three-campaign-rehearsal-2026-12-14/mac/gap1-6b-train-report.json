@@ -1,0 +1,265 @@
+{
+  "analysis_code_hash": "2e6b940ce41beba35bafc257dfd1460fafe35cc858ccf51404d8a71b1fef298c",
+  "campaign_ledger_sha256": {
+    "DEV": "4162fe716e9e2e82f7ee906706f5b2f00783afa9c5c97c1826dac17b27fd5138"
+  },
+  "dev_fit_binding": null,
+  "model_id": "main7b",
+  "record": "docs/decisions/2026-11-09-paper1-gap1-gap6b-methodology-amendment.md (signed 2026-11-09)",
+  "role": "reporting only (record \u00a71.4 item 6): not a gate; nothing from this report enters a selection, a fit, a threshold or a freeze input",
+  "rows": {
+    "train_kernel": 440,
+    "train_length": 440
+  },
+  "ruling": "reviewer ruling 2026-12-11 round 13 (Gap 1/6B TRAIN-only report, Category A)",
+  "schema_version": "paper1-gap1-6b-train-report-v4",
+  "section_1_4_c_adm_tost": {
+    "B": 2000,
+    "alpha": 0.05,
+    "beta_c_adm": 0.06244984020195572,
+    "ci_level": 0.9,
+    "decision": "INCONCLUSIVE",
+    "decision_is_reporting_only": true,
+    "delta": 0.05,
+    "equivalence_bounds": [
+      0.9523809523809523,
+      1.05
+    ],
+    "estimand": "hazard odds ratio per doubling of c_adm, OR_2 = exp(beta_c_adm * ln 2)",
+    "estimator": {
+      "l2_penalty": 0.0,
+      "learning_rate": 0.15,
+      "max_iter": 5000,
+      "tol": 1e-06
+    },
+    "flags": [
+      "CI_STRADDLES_EQUIVALENCE_BOUND"
+    ],
+    "n_failed_resamples": 0,
+    "n_rows": 440,
+    "n_runs": 20,
+    "n_usable": 2000,
+    "or2_ci": [
+      1.010770640733456,
+      1.1004489419163277
+    ],
+    "or2_point": 1.0442374756196904,
+    "point_converged": true,
+    "point_iterations": 7,
+    "procedure": "c_adm_equivalence_tost",
+    "record": "docs/decisions/2026-11-09-paper1-gap1-gap6b-methodology-amendment.md \u00a71.4, \u00a74a",
+    "secondary_expected_n": {
+      "c_adm_1": {
+        "point": 127.40581061099576
+      },
+      "c_adm_16": {
+        "point": 127.2941403927351
+      },
+      "difference_ci": [
+        -0.22967707939402474,
+        -0.029701399686705095
+      ],
+      "difference_point": -0.11167021826065593,
+      "reference": {
+        "input_tokens": 256,
+        "output_max_tokens": 128,
+        "task_class": "SYNTHETIC_RETRIEVAL"
+      }
+    },
+    "seed": 20261013,
+    "wall_s": 1210.4
+  },
+  "section_1_5_cap_invariance": {
+    "caps_at_concurrency_1": [
+      1024
+    ],
+    "match_rate": null,
+    "n_pairs": 0,
+    "procedure": "cap_invariance (record \u00a71.5) on the v4 design",
+    "reason": "no TRAIN prompt runs under two output caps at concurrency 1 in this campaign (the v4 caps there: [1024]); the check has nothing to compare and is not a PASS",
+    "record": "docs/decisions/2026-11-09-paper1-gap1-gap6b-methodology-amendment.md (signed 2026-11-09)",
+    "status": "NOT_APPLICABLE",
+    "threshold": 0.95
+  },
+  "section_6b2_raw_itl_anomalies": {
+    "anomalies": 0,
+    "input": "bundle.json outcome.observations[*].raw_metrics['mean_itl_ms'] (bundle verified against the ledger's bundle_sha256); include_final=False",
+    "observations": 528,
+    "per_run": {
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K01",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed29": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K01",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K02",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed29": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K02",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K04",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed29": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K04",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K08",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed29": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K08",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K12",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed29": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K12",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K16",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed29": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "K16",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-E1-P02-FIXED_LENGTH-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "P02",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-E1-P03-FIXED_LENGTH-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "P03",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-E1-P04-FIXED_LENGTH-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "P04",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-E1-P05-FIXED_LENGTH-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "P05",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO020-NATURAL_EOS-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "RHO020",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO020-NATURAL_EOS-seed29": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "RHO020",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "RHO040",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed29": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "RHO040",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "RHO075",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed29": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "RHO075",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "RHO092",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed29": {
+        "anomalies": 0,
+        "campaign": "DEV",
+        "cell_id": "RHO092",
+        "observations": 22,
+        "with_mean_itl_ms": 22
+      }
+    },
+    "procedure": "nvidia_evidence.count_raw_itl_anomalies (record 6B-2 \u00a72.4)",
+    "record": "docs/decisions/2026-11-09-paper1-gap1-gap6b-methodology-amendment.md (signed 2026-11-09)",
+    "runs": 24,
+    "status": "COMPUTED",
+    "with_mean_itl_ms": 528
+  },
+  "train_split_sha256": "603ba722a51559b06d05c2c7a97d482ef0ace5dd2e7c1cadd1a9054e3061034d"
+}

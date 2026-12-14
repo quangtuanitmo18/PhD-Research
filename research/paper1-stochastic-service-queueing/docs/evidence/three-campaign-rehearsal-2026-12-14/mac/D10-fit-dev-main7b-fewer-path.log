@@ -1,0 +1,7 @@
+$ <main-checkout-P>/.venv/bin/python -m analysis.main.pipeline_v4 fit-dev --model-id main7b --out <scratchpad>/r2run3/home/paper1-results/rehearsal/r2run3-without-topup/fit-dev-main7b --campaign-dir <scratchpad>/r2run3/home/paper1-results/rehearsal/r2run3-without-topup/copies/nvidia-campaign-v4-dev --asset-root <scratchpad>/r2run3/home/paper1-results/rehearsal/r2run3-without-topup/copies/nvidia-campaign-v4-dev/workload --config <scratchpad>/r2run3/home/paper1-results/rehearsal/r2run3-without-topup/copies/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml
+rc=2
+--- stdout
+
+--- stderr
+refused: ValueError: dev_row_sets: the family selection needs 9 OPEN-DEV SELECTION runs, one per seed [47, 61, 79] and load [0.4, 0.75, 0.92]; got [(47, 0.75), (47, 0.92), (61, 0.4), (61, 0.75), (61, 0.92), (79, 0.4), (79, 0.75), (79, 0.92)]. A lost run without a completed replacement is accepted only under the signed FEWER_SELECTION_RUNS record (docs/decisions/2026-12-09-paper1-fewer-selection-runs-record.md (signed 2026-12-09)), with its flag block naming exactly the missing runs (lost per the block: [])
+

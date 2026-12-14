@@ -1,0 +1,80 @@
+[2026-12-14T14:57:18Z] service-profile: INFO rc=0 5s
+[2026-12-14T14:57:18Z] environment: INFO rc=0 0s
+[2026-12-14T14:57:22Z] nvidia-campaign-v4-dev.init: PASS rc=0 4s
+[2026-12-14T14:57:32Z] nvidia-campaign-v4-dev.preflight: PASS rc=0 10s
+[2026-12-14T14:57:33Z] nvidia-campaign-v4-dev.stage-qualify: PASS rc=0 1s
+[2026-12-14T14:57:34Z] nvidia-campaign-v4-dev.install-qualify: PASS rc=0 0s
+[2026-12-14T14:57:34Z] nvidia-campaign-v4-dev.sign-qualify: PASS rc=0 0s
+[2026-12-14T15:11:13Z] nvidia-campaign-v4-dev.qualify: PASS rc=0 819s
+[2026-12-14T15:11:14Z] nvidia-campaign-v4-dev.stage-estimate: PASS rc=0 1s
+[2026-12-14T15:11:15Z] nvidia-campaign-v4-dev.install-estimate: PASS rc=0 0s
+[2026-12-14T15:11:15Z] nvidia-campaign-v4-dev.sign-estimate: PASS rc=0 0s
+[2026-12-14T15:27:35Z] nvidia-campaign-v4-dev.estimate: PASS rc=0 980s
+[2026-12-14T15:28:21Z] nvidia-campaign-v4-dev.candidate-main: PASS rc=0 46s
+[2026-12-14T15:28:21Z] nvidia-campaign-v4-dev.sign-approvals: PASS rc=0 0s
+[2026-12-14T15:28:21Z] nvidia-campaign-v4-dev.sign-main: PASS rc=0 0s
+[2026-12-14T15:29:16Z] nvidia-campaign-v4-dev.freeze: PASS rc=0 55s
+[2026-12-14T16:20:21Z] nvidia-campaign-v4-dev.collect: REFUSED rc=2 3065s collect refused: CAMPAIGN_NOT_COMPLETE: final campaign state PARTIAL
+[2026-12-14T16:20:21Z] nvidia-campaign-v4-dev.unconfirmed-stop: PASS rc=0 0s
+[2026-12-14T16:20:22Z] nvidia-campaign-v4-dev.stop-owned-at-stop: PASS rc=0 1s
+[2026-12-14T16:20:22Z] nvidia-campaign-v4-dev.resolve-unconfirmed-stop: PASS rc=0 1s
+[2026-12-14T16:20:22Z] nvidia-campaign-v4-dev.l4-checks: PASS rc=0 0s
+[2026-12-14T16:20:23Z] nvidia-campaign-v4-dev.probe-resolve-again: REFUSED rc=2 1s resolve-unconfirmed-stop refused: ALREADY_RESOLVED: <scratchpad>/r2run3/full/scratch/campaigns/nvidia-campaign-v4-dev/manifest/unconfirmed-stop-resolutions/1.json
+[2026-12-14T16:20:23Z] nvidia-campaign-v4-dev.probe-already-resolved: PASS rc=0 0s
+[2026-12-14T16:34:58Z] nvidia-campaign-v4-dev.collect-resume: REFUSED rc=2 875s collect refused: CAMPAIGN_NOT_COMPLETE: final campaign state PARTIAL
+[2026-12-14T16:34:59Z] nvidia-campaign-v4-dev.probe-resolve-after-resume: REFUSED rc=2 1s resolve-unconfirmed-stop refused: NOTHING_TO_RESOLVE: the ledger records no unconfirmed stop
+[2026-12-14T16:34:59Z] nvidia-campaign-v4-dev.probe-after-resume-recorded: PASS rc=0 0s
+[2026-12-14T16:34:59Z] nvidia-campaign-v4-dev.loss-check: REFUSED rc=None 0s ValueError: LOSS_NOT_AS_FORCED: nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47 is ('PARTIAL', 'BUDGET_CEILING_EXCEEDED'), not ('PARTIAL', 'CLIENT_TIMEOUT_CONFIRMED_STOP') nor a resolved ('PARTIAL', 'BUDGET_CEILING_EXCEEDED')
+[2026-12-14T16:34:59Z] nvidia-campaign-v4-dev.stop-owned: PASS rc=0 1s
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed29 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-S-NATURAL_EOS-seed47 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed29 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed47 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed61 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed29 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed47 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed61 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed29 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed47 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed61 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed29 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed47 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed61 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed29 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-S-NATURAL_EOS-seed47 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-S-NATURAL_EOS-seed61 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-E1-P02-FIXED_LENGTH-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-E1-P03-FIXED_LENGTH-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-E1-P04-FIXED_LENGTH-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-E1-P05-FIXED_LENGTH-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO020-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO020-NATURAL_EOS-seed29 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed29 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47 SESSION_NOT_RECORDED
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed61 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed79 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed29 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed61 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed79 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed29 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed47 SEALED logs/admission/admission-main7b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed61 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-dev nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed79 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS_COUNTS nvidia-campaign-v4-dev {"SEALED": 43, "SESSION_NOT_RECORDED": 1}
+[2026-12-14T16:35:00Z] nvidia-campaign-v4-dev.verify: PASS rc=0 0s
+[2026-12-14T16:35:00Z] nvidia-campaign-v4-dev-3b.*: NOT_RUN rc=None 0s DEV did not pass (DEV-3B copies DEV's frozen 7B calibration)
+[2026-12-14T16:35:00Z] nvidia-campaign-v4-dev-replacement.*: NOT_RUN rc=None 0s DEV or DEV-3B did not pass (the replacement copies both DEV calibrations)
+[2026-12-14T16:35:00Z] pre-FINAL-gate: NOT_RUN rc=None 0s Mac-side analysis (sample-size record §6A.4); see the Mac part of the sheet
+[2026-12-14T16:35:00Z] nvidia-campaign-v4-dev-topup.*: NOT_RUN rc=None 0s DEV or DEV-3B did not pass (the top-up copies both DEV calibrations)
+[2026-12-14T16:35:00Z] nvidia-campaign-v4-final.*: NOT_RUN rc=None 0s DEV or DEV-3B did not pass (FINAL copies both DEV calibrations)
+[2026-12-14T16:35:00Z] total: INFO rc=None 5862s exports_ok=False

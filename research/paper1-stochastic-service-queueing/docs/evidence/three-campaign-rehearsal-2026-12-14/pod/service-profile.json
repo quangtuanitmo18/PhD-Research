@@ -1,0 +1,32 @@
+{
+  "ceiling": {
+    "ceiling_requests_per_s": 266.29,
+    "client": {
+      "client_latency_ms_median": 3.716709,
+      "client_latency_ms_p99": 4.467875,
+      "completed": 1332,
+      "errors": 0,
+      "k": 16,
+      "mode": "closed_loop",
+      "requests_per_s": 266.29,
+      "sse_chunks_per_s": 272683.2,
+      "tokens": 1024,
+      "wall_s": 5.0
+    },
+    "persist": {
+      "bound_requests_per_s": 2316.2,
+      "calls": 50,
+      "campaign_dir": "<scratchpad>/r2run3/full/scratch/ceiling-probe",
+      "persist_ms_max": 0.38,
+      "persist_ms_median": 0.216,
+      "persist_ms_p90": 0.25,
+      "persist_ms_p99": 0.356
+    }
+  },
+  "ceiling_requests_per_s": 266.29,
+  "env": {
+    "FAKE_VLLM_BASE_MS": "1000",
+    "FAKE_VLLM_PER_TOKEN_MS": "0.4"
+  },
+  "profile": "scenario"
+}

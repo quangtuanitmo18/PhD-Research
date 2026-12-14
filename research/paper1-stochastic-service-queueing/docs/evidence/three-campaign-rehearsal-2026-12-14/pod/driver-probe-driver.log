@@ -1,0 +1,21 @@
+[2026-12-14T14:14:12Z] service-profile: INFO rc=0 5s
+[2026-12-14T14:14:12Z] environment: INFO rc=0 0s
+[2026-12-14T14:14:20Z] nvidia-campaign-v4-dev.init: PASS rc=0 8s
+[2026-12-14T14:14:29Z] nvidia-campaign-v4-dev.preflight: PASS rc=0 10s
+[2026-12-14T14:14:30Z] nvidia-campaign-v4-dev.stage-qualify: PASS rc=0 1s
+[2026-12-14T14:14:31Z] nvidia-campaign-v4-dev.install-qualify: PASS rc=0 0s
+[2026-12-14T14:14:31Z] nvidia-campaign-v4-dev.sign-qualify: PASS rc=0 0s
+[2026-12-14T14:28:13Z] nvidia-campaign-v4-dev.qualify: PASS rc=0 822s
+[2026-12-14T14:28:14Z] nvidia-campaign-v4-dev.stage-estimate: PASS rc=0 1s
+[2026-12-14T14:28:15Z] nvidia-campaign-v4-dev.install-estimate: PASS rc=0 0s
+[2026-12-14T14:28:15Z] nvidia-campaign-v4-dev.sign-estimate: PASS rc=0 0s
+[2026-12-14T14:44:36Z] nvidia-campaign-v4-dev.estimate: PASS rc=0 981s
+[2026-12-14T14:45:21Z] nvidia-campaign-v4-dev.candidate-main: PASS rc=0 46s
+[2026-12-14T14:45:22Z] nvidia-campaign-v4-dev.sign-approvals: PASS rc=0 0s
+[2026-12-14T14:45:22Z] nvidia-campaign-v4-dev.sign-main: PASS rc=0 0s
+[2026-12-14T14:46:16Z] nvidia-campaign-v4-dev.freeze: PASS rc=0 55s
+[2026-12-14T14:54:35Z] nvidia-campaign-v4-dev.collect: REFUSED rc=2 498s collect refused: CAMPAIGN_NOT_COMPLETE: final campaign state PARTIAL
+[2026-12-14T14:54:35Z] nvidia-campaign-v4-dev.unconfirmed-stop: PASS rc=0 0s
+[2026-12-14T14:54:35Z] nvidia-campaign-v4-dev.stop-owned-at-stop: PASS rc=0 1s
+[2026-12-14T14:54:36Z] nvidia-campaign-v4-dev.resolve-unconfirmed-stop: REFUSED rc=2 0s resolve-unconfirmed-stop refused: PROC_SCAN_UNAVAILABLE: {"error": "PROC_UNAVAILABLE", "passed": false, "proc_root": "/proc"}
+[2026-12-14T14:54:36Z] probe-dev-result: INFO rc=1 0s dev_ok=False
