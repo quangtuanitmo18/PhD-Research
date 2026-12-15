@@ -613,3 +613,59 @@ def test_g6_fails_on_each_check(case, sims, accounting):
     assert outcome == wa.FAIL
     failing = {"a": "runs failing ['r1']", "b": "['OPEN-DEV/RHO092']", "c": "runs failing ['r2']"}[case]
     assert failing in evidence["abc".index(case)]
+
+
+# --- Reviewer round-19 ruling item 70: G6 INCONCLUSIVE is never the deciding gate ----------------------------------
+
+
+@pytest.mark.parametrize("kernel", [True, False])
+def test_g3_fail_with_g6_inconclusive_is_unsupported(kernel):
+    """Case (i): a SELECTION run out of the support makes G6 INCONCLUSIVE (no completions to count) and the same
+    sims make the G3 dry run FAIL; the decision is UNSUPPORTED (G1-G3 fail first), never the inconclusive branch."""
+    n = 1000
+    scen = [_scen("r1", "RHO092"), _scen("r2", "RHO040")]
+    sims = [{"run_id": "r1", "attempts": n, "replications": [{"out_of_support": True, "reason": "c_adm > 4"}]},
+            {"run_id": "r2", "attempts": n, "replications": [_rep([1] * n)]}]
+    ok = {"r1": {"passed": True}, "r2": {"passed": True}}
+    assert wa.g6_from_sims(sims, scen, META, ok)[0] == wa.INCONCLUSIVE
+    assert wa.g3_from_sims(sims, scen, META)[0] == wa.FAIL
+    outcomes = {"G1": wg.PASS, "G2": wg.PASS, "G3": wg.FAIL, "G4": wg.PASS, "G6": wg.INCONCLUSIVE, "G7": wg.PASS}
+    got = wg.wp5_decision(outcomes, eligible_kernel=kernel)
+    assert got["decision"] == wg.UNSUPPORTED_SUPPORT_OR_TELEMETRY
+    assert got["inconclusive_gates"] == []  # reported only on the NOT_FROZEN_GATE_INCONCLUSIVE branch
+
+
+def _selection_floor() -> int:
+    """The smallest attempt count of a COMPLETE OPEN-DEV SELECTION run G6 reads: every such run of the DEV and the
+    replacement configs has a completion target of at least 2 000, and a COMPLETE run measured at least its target
+    (attempts >= completions >= target)."""
+    from paper1 import nvidia_contract as nc
+
+    root = Path(__file__).resolve().parents[2] / "configs"
+    targets = []
+    for name in ("nvidia-campaign-v4-dev.toml", "nvidia-campaign-v4-dev-replacement.toml"):
+        for run in nc.expand_runs(nc.load_campaign(root / name)):
+            if run.stage == "OPEN-DEV" and str(getattr(run.split, "value", run.split)) == "SELECTION":
+                assert run.attempt_budget >= run.completion_target
+                targets.append(run.completion_target)
+    assert targets and min(targets) >= 2000
+    return min(targets)
+
+
+def test_case_ii_fewer_than_two_drift_blocks_cannot_occur_at_the_selection_floor():
+    """Case (ii): fewer than 200 attempts in the second half (two blocks of ``DRIFT_BLOCK`` = 100) makes G6
+    INCONCLUSIVE. At the SELECTION floor (2 000 attempts) the second half holds 1 000 attempts = 10 blocks, so the
+    case cannot occur for a COMPLETE SELECTION run; it needs 398 attempts or fewer."""
+    floor = _selection_floor()
+    assert floor == 2000 and wa.DRIFT_BLOCK == 100
+    for n in range(floor, 2201):
+        row = wa.drift_row([[1] * n], n)
+        assert row["blocks"] >= 2 and row["status"] != "NOT_EVALUABLE_FEWER_THAN_TWO_BLOCKS", n
+    assert wa.drift_row([[1] * floor], floor)["blocks"] == 10
+    # the boundary of case (ii), far below the floor
+    assert wa.drift_row([[1] * 399], 399)["blocks"] == 2  # second half = attempts 200..399: 200 attempts
+    assert wa.drift_row([[1] * 398], 398)["status"] == "NOT_EVALUABLE_FEWER_THAN_TWO_BLOCKS"  # 199 attempts
+    # a flat in-support run at the floor: PASS, never INCONCLUSIVE
+    scen = [_scen("r1", "RHO092")]
+    sims = [{"run_id": "r1", "attempts": floor, "replications": [_rep([1] * floor, floor)]}]
+    assert wa.g6_from_sims(sims, scen, META, {"r1": {"passed": True}})[0] == wa.PASS
