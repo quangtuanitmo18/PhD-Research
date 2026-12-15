@@ -467,3 +467,36 @@ Answers to the three evidence questions: (1) the probe attempt never resumed (al
 - **68.** Sheet writer test leaves 16 MISSING_WRITER hits pinned with reasons (pod authorizations/approvals, assets and FINAL copy receipts, WP5 re-sign record, 3B freeze manifest/receipt (prose only), `$MR_FINAL_SCHEDULE_HASHES` from `analysis.adapter schedule-hashes`, never tried on v4). Should the 3B freeze and schedule-hashes become sheet lines (needs a rehearsal check)?
 - **69.** The 3 release pins are G1 items already ruled (Records 1: 112 → 122; 99 → official descriptor count); they change at G1. Note: the guide count is now 104 at HEAD, before the official re-sync.
 - **70.** G6 INCONCLUSIVE exists in code (84899b0) but not in the signed gate-readings note §3. Record it (addendum to the note) or change the code?
+
+## G1 report (main session, 2026-12-15)
+
+**Verdict: G1 PASS on `3d6b8de`, with 13 tests not runnable on this Mac (all listed in `tests/baseline-failures.txt`).** Descriptor `7038d171…` (104 tracked files, build_code `b42975f7…`) is declared official at `3d6b8de`; `scripts/sync_release_hashes.py` rewrote nothing.
+
+Environment: fresh worktree `.worktrees/paper1-g1-gate`, detached at `3d6b8de`, git status clean. Untracked trees copied in and checked identical with `diff -rq`: `.venv-mlx`, `.venv`, `data/interim`, `environment/nvidia/release-assets-v1/{workloads,snapshots,source}`, `environment/nvidia/release-assets-v2/{slice,snapshots,source,workloads}`, `release-assets-v2-i6/...`. T3 harness venv: a copy of `t3-harness-venv-code` re-pointed to the G1 worktree (`import paper1` resolves to the G1 src). Asset root `~/paper1-builds/assets-7038d171`. Port 8000 free; free disk 80 GB at start, 82 GB at end.
+
+Note on the accepted G1 environment proposal: it named three trees to copy; a first run (out-run1) showed the v2 asset trees, the project `.venv`, two v1 sub-trees and a worktree-bound harness venv were also needed (about 80 environment failures, no code failures). Run 2 below is a clean rerun of the whole suite on the complete environment.
+
+Command (per part, own `--basetemp`, removed after the part): `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:.:tests .venv/bin/pytest -q --tb=short -p no:cacheprovider --basetemp=/private/tmp/p1-pytest-g1<part>-<ts>`; 4 parallel parts + 1 serial part (T3, port 8000).
+
+| Part | Result | Time |
+|---|---|---|
+| 1 | 1162 passed | 18 min |
+| 2 | 890 passed, 1 skipped | 76 min |
+| 3 | 1266 passed | 19 min |
+| 4 | 1130 passed | 19 min |
+| serial | 1636 passed, 13 failed, 9 skipped | 75 min |
+| **total** | **6084 passed, 13 failed, 10 skipped** | 2 h 31 min wall |
+
+- The 13 failures are all in `tests/baseline-failures.txt` (MLX / engine-overhead tests that need the pinned source root `paper1-wp0-wp1`, which no longer exists): 1 in `test_engine_event_launcher.py`, 11 in `test_engine_overhead_child_environment.py`, 1 in `test_engine_overhead_prepare.py`. They are "not run / environment", not "pass". 2 baseline ids now pass (`test_mlx_namespace_shadowing_is_rejected_without_metal_import`, `test_native_runtime_shadowing_is_rejected_without_import`).
+- No failure outside the baseline. This includes the stale-descriptor test ids listed earlier in this plan (I6 seven, F12 two `--gate` chain tests, the original four): all pass at the official descriptor.
+- The 10 skips: reasons not printed (run with `-q`, no `-rs`). The skip sites in `tests/` are Linux /proc, the image's vLLM Python, a mounted `/workspace`, Linux-only post-qualify stages and the rental-1 export; they run in the image and at T9.
+- Golden and v2/v3 byte-identity: covered by the suite's golden and rehearsal tests (all passed); not rerun separately.
+
+Pins changed at G1 (`3d6b8de`): `tests/test_nvidia_release_v4_campaigns.py:43` 112 -> 122 (signed record 1, `2026-12-07-paper1-pre-release-campaign-amendment.md:123`); operator guide `verified_file_count` 99 -> 104 (two places; the guide is not a release file).
+
+Findings for the reviewer (not fixed):
+- G1-a. `ruff check src analysis tests scripts`: 8 findings. 4 in `src/paper1/nvidia_qualification.py` (SIM102/SIM103/SIM114; also on `main`, file is in the release descriptor, so not touched); 4 in `tests/test_nvidia_preflight_pass2d.py` (I001/RUF100; branch-only test file).
+- G1-b. `git diff --check 5274003 3d6b8de`: trailing whitespace / blank lines at EOF in the round-17 Mac-rerun evidence logs (verbatim logs, left as is) and a blank line at EOF in `tests/test_operator_sheet_file_writers.py:241`.
+- G1-c. The 13 baseline tests cannot run anywhere now. Decide: keep them as documented baseline, or restore a pinned source root for them.
+
+Next per the accepted order: image build -> T9 -> Task 16 -> rental. The image build and T9 are billable and wait for the researcher's explicit yes.
