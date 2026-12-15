@@ -11,6 +11,10 @@
 #   mr-mac.sh error-stop               mr-error.sh stop on the pod
 #   mr-mac.sh verify-spool [archive sums]   paper1ctl verify-spool from the repo; receipt in $MR_DIR/receipts/
 #   mr-mac.sh stop-after-run [reason]  write STOP_AFTER_RUN (token line + reason) on the pod spool path
+#   mr-mac.sh set-campaign             write MR_CAMPAIGN_ID to $MR_DIR/current-campaign (atomic): the campaign that
+#                                      mr-spool-pull-loop.sh pulls (P1 §10a); run at each campaign change
+#   mr-mac.sh handover key=value ...   rewrite $MR_DIR/HANDOVER.md (atomic; fields of P1 §10b, mr_checks.py
+#                                      HANDOVER_FIELDS) after every step, so that a new session can continue
 # A FINAL spool's member names and sizes are never printed: counts and pass/fail only. A leftover SEAL_FAILED session
 # blocks qualify for the life of that campaign. MR_DRYRUN=1 prints the remote commands instead of running them.
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -92,5 +96,9 @@ verify-spool)
 stop-after-run)
   reason=$(printf '%s' "${1:-operator stop}" | tr -d '\n' | cut -c1-500)
   ssh_pod "umask 077; d=$MR_SPOOL_REMOTE; printf 'P1-STOP-AFTER-RUN-V1\\n%s\\n' $(printf %q "$reason") > \$d/STOP_AFTER_RUN.tmp.\$\$ && mv \$d/STOP_AFTER_RUN.tmp.\$\$ \$d/STOP_AFTER_RUN && echo stop-after-run written" ;;
+set-campaign)
+  printf '%s\n' "$MR_CAMPAIGN_ID" > "$MR_DIR/.current-campaign.tmp.$$" && mv "$MR_DIR/.current-campaign.tmp.$$" "$MR_DIR/current-campaign" \
+    && echo "current-campaign: $(cat "$MR_DIR/current-campaign")" ;;
+handover) $CHK handover "$MR_DIR" "$@" ;;
 *) echo "unknown subcommand $cmd (see the header)"; exit 2 ;;
 esac

@@ -195,6 +195,63 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+# Hand-over note (P1 02c6961 §10b; round-20 ruling C.2 (1)(ii)): ``$MR_DIR/HANDOVER.md``, rewritten by the operator
+# session after every step (``mr-mac.sh handover key=value ...``), so that a new session can continue from it and P1.
+# Key -> the field label of P1 §10b, in P1's order. ``updated`` is set by the tool.
+HANDOVER_FIELDS: dict[str, str] = {
+    "updated": "updated (UTC)",
+    "pod": "pod: id, host, port, price of the day, created (UTC)",
+    "step": "current step (§10 R-number) and campaign; `current-campaign` file content",
+    "last_command": "last command run, its rc and log path",
+    "next_command": "**next command** (verbatim)",
+    "balance": "last balance read (USD, UTC) and the §5.2 formula line",
+    "topups": "top-ups done (UTC, USD; researcher's console action)",
+    "spool": "last spool pull (UTC, new units) and the loop's PID",
+    "self_resolves": "self-resolves used per campaign (§6 items 3–4)",
+    "signed": "files signed under §6 item 16 (path, SHA-256, reported in chat at UTC)",
+    "open": "open stops / questions waiting for the researcher",
+    "cost_checkpoint": "cost checkpoint (§5.4) result, when done",
+}
+HANDOVER_MD = "HANDOVER.md"
+HANDOVER_JSON = "handover.json"  # the same fields as data; HANDOVER.md is rendered from it
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def render_handover(fields: dict[str, str]) -> str:
+    def cell(v: str) -> str:
+        return v.replace("|", "\\|").replace("\n", " ")
+
+    rows = [f"| {label} | {cell(fields.get(key, '—') or '—')} |" for key, label in HANDOVER_FIELDS.items()]
+    return ("# Main rental hand-over note (P1 §10b)\n\n"
+            "Read P1 first, then this note; continue from the next command. Rewritten after every step.\n\n"
+            "| Field | Value |\n|---|---|\n" + "\n".join(rows) + "\n")
+
+
+def update_handover(mr_dir: Path, pairs: Iterable[str], now: datetime) -> dict[str, str]:
+    """Merge ``key=value`` pairs into the note (keys of ``HANDOVER_FIELDS`` except ``updated``) and rewrite both
+    files atomically (write a temp file, then rename). An unknown key or a pair without ``=`` refuses (nothing written)."""
+    updates: dict[str, str] = {}
+    for pair in pairs:
+        key, sep, value = str(pair).partition("=")
+        if not sep or key not in HANDOVER_FIELDS or key == "updated":
+            raise ValueError(f"HANDOVER_FIELD_UNKNOWN: {key!r} (fields: {', '.join(list(HANDOVER_FIELDS)[1:])})")
+        updates[key] = value
+    if not updates:
+        raise ValueError("HANDOVER_NOTHING_TO_UPDATE: give at least one key=value")
+    data_path = Path(mr_dir) / HANDOVER_JSON
+    fields = json.loads(data_path.read_text(encoding="utf-8")) if data_path.is_file() else {}
+    fields.update(updates)
+    fields["updated"] = _utc_iso(now)
+    _atomic_write(data_path, json.dumps(fields, indent=2, sort_keys=True) + "\n")
+    _atomic_write(Path(mr_dir) / HANDOVER_MD, render_handover(fields))
+    return fields
+
+
 def main(argv: list[str]) -> int:
     cmd, args = (argv[0] if argv else ""), argv[1:]
     if cmd == "error-tail":
@@ -242,13 +299,21 @@ def main(argv: list[str]) -> int:
             print("NO SUCCESSFUL PULL FOR 12 H. " + _FLOOR_ALARM)
             return 3
         return 0
+    if cmd == "handover":  # <mr_dir> key=value ...
+        try:
+            update_handover(Path(args[0]), args[1:], _now())
+        except ValueError as exc:
+            print(f"STOP: {exc}")
+            return 3
+        print(f"HANDOVER updated: {Path(args[0]) / HANDOVER_MD}")
+        return 0
     if cmd == "free-space":
         st = os.statvfs(args[0])
         free, need = st.f_bavail * st.f_frsize, int(args[1])
         ok = free_space_ok(free, need)
         print(f"FREE-SPACE {'OK' if ok else 'STOP'}: free {free} bytes, need {FREE_SPACE_FACTOR} x {need}")
         return 0 if ok else 3
-    print("usage: mr_checks.py error-tail|failure-keys|balance|creation|ingest|progress|pull-log|pull-age|free-space ...",
+    print("usage: mr_checks.py error-tail|failure-keys|balance|creation|ingest|progress|pull-log|pull-age|handover|free-space ...",
           file=sys.stderr)
     return 2
 
