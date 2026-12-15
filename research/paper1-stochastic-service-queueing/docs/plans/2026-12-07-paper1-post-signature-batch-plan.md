@@ -500,3 +500,14 @@ Findings for the reviewer (not fixed):
 - G1-c. The 13 baseline tests cannot run anywhere now. Decide: keep them as documented baseline, or restore a pinned source root for them.
 
 Next per the accepted order: image build -> T9 -> Task 16 -> rental. The image build and T9 are billable and wait for the researcher's explicit yes.
+
+## Round-18 ruling (reviewer, 2026-12-15, on the G1 report 4b24114)
+
+1. G1 accepted as PASS for release `3d6b8de` (descriptor `7038d171…`, 104 files).
+2. Reviewer correction: items 66-68 do not touch release files (only six analysis files are in file_digests: evaluate.py, length_model.py, probability_scores.py, queue_models.py, service_model.py, uncertainty.py; h1b_scv1.py, wp5_gates.py, wp5_attest.py, pipeline_v4.py are not). G1 on `3d6b8de` stands.
+3. The reviewer's ruling on items 66-70 (2026-12-15) is to be recorded here and done now. Conditions: no fix may touch any of the 104 release files (if one must, e.g. service_model.py so that freeze accepts an H1b NOT_EVALUATED report, stop and report first); afterwards verify_release_descriptor still gives `7038d171…`; rerun the Mac side on copies of R2 run 4 with the commands taken from the operator sheet (item 68.4); the full suite of Task 16 covers these fixes when the analysis code hash is pinned.
+   - Status 2026-12-15: the text of the 66-70 ruling has not reached this session; asked the researcher to paste it.
+4. G1-c: keep the 13 MLX tests as documented baseline; do not restore the source root. Reviewer checked that the 24 engine_event_* / engine_overhead_* modules and their three test files are byte-identical between `3de5ceb` (baseline list, 2026-11-20) and `3d6b8de`. Add this line to the G1 report.
+5. G1-a/G1-b: leave the 4 ruff findings in src/paper1/nvidia_qualification.py (release file). Fix the 4 ruff findings in tests/test_nvidia_preflight_pass2d.py and the EOF blank line in tests/test_operator_sheet_file_writers.py together with items 66-68. Evidence logs stay as they are.
+6. Rerun the 10 skipped ids with -rs; record each reason in the G1 report and the T9 step that runs it.
+7. Before the image build and T9 the reviewer needs: (a) every number P1 will set, and for each whether it lives in a release file or is a runtime input (a number in a release file must be fixed before the build); (b) the T9 sheet: steps, expected time and cost, cost cap; it must contain the image test suite (including tests added after 2026-11-30), the three-campaign chain to the end of FINAL export on the fake engine, different runtime_sha256 per campaign with equal stable fields, sealed sessions and session-state counts, spool, a forced unconfirmed stop resolved with resolve-unconfirmed-stop on real /proc, the 10 skipped tests, and which checks still do not run for real on a CPU pod.
