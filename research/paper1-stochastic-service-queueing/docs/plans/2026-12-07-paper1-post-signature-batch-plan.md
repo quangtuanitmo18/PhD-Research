@@ -726,3 +726,24 @@ C. Image build allowed after the researcher's "đồng ý" and a G1 that matches
 - Agent tests: 23 files 331 passed, 13 failed (12 test_unconfirmed_stop_resolution.py PORT 8000 held by the Claude Science app, 1 t11 known).
 - Open (agent): mr-caps.env still has the half-split qualify/estimate values (9 360 s / 9 540 s), not P1's interim per-campaign 3.9 h / 4.9 h; qualify repeats in every campaign, so P1's lower bound 132.9 h looks low (about 135.5 h likely; note added in P1); signer string date question; P1 §1 still names 3d6b8de / 7038d171 as the G1 cut.
 - Next: G1 on 833f431 (worktree paper1-g1-gate moved there; env copies unchanged and identical); needs port 8000 free.
+
+### G1 report on release cut 833f431 (descriptor b248208d…), 2026-12-16
+
+Verdict: **PASS** against the criteria of the round-22 ruling C.1. Run by the main session in worktree `paper1-g1-gate` (detached at 833f431; same environment copies as the 3d6b8de G1, the two v2 asset trees byte-identical to the code worktree), port 8000 free, 4 parallel parts + 1 serial part, one basetemp per part.
+
+| Part | Result | Time |
+|---|---|---|
+| 1 | 1184 passed | 19 min |
+| 2 | 891 passed, 1 skipped | 79 min |
+| 3 | 1266 passed | 20 min |
+| 4 | 1134 passed | 20 min |
+| serial | 1636 passed, 13 failed, 9 skipped | 74 min |
+| **Total** | **6111 passed, 13 failed, 10 skipped** | 2 h 34 min (22:53-01:27) |
+
+- The 13 failures are exactly ids of `tests/baseline-failures.txt` (MLX engine_event_* / engine_overhead_*; none outside the list). Byte-identity of those modules since 3de5ceb as checked by the reviewer at the 3d6b8de G1; nvidia_rehearsal.py is the only release file changed since 3d6b8de.
+- 10 skipped, the same count as the 3d6b8de G1 (reasons and T9 steps as in the G1 addendum e83f170).
+- `verify_release_descriptor`: descriptor_verified=True, release_descriptor_sha256 b248208d21737a5d…, build_code 2553b120…, 104 files (release_ready=False: no built image yet, as at 3d6b8de).
+- Pins changed by the re-sync `aee0083` (none by hand at G1): descriptor 7038d171 -> b248208d, build_code b42975f7 -> 2553b120, nvidia_rehearsal.py digest 11ea0726 -> bb722a74; files release.json, 2026-10-16 acceptance note :113-114, test_m4_2_adversarial_challenger.py, test_nvidia_remediation_audit.py; t9-mac.sh (r20 set) release check. File count unchanged (104).
+- Pass count vs the 3d6b8de G1 (6084): +27 from tests added since (rounds 19-22).
+- Logs: scratchpad g1/out-run3/ (not committed).
+- Next, per round 22 C: image build only after the researcher's "đồng ý"; then container dry-run on the Mac; T9 pod only after "go" with price and balance read then.
