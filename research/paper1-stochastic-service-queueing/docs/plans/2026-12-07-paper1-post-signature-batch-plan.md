@@ -511,3 +511,15 @@ Next per the accepted order: image build -> T9 -> Task 16 -> rental. The image b
 5. G1-a/G1-b: leave the 4 ruff findings in src/paper1/nvidia_qualification.py (release file). Fix the 4 ruff findings in tests/test_nvidia_preflight_pass2d.py and the EOF blank line in tests/test_operator_sheet_file_writers.py together with items 66-68. Evidence logs stay as they are.
 6. Rerun the 10 skipped ids with -rs; record each reason in the G1 report and the T9 step that runs it.
 7. Before the image build and T9 the reviewer needs: (a) every number P1 will set, and for each whether it lives in a release file or is a runtime input (a number in a release file must be fixed before the build); (b) the T9 sheet: steps, expected time and cost, cost cap; it must contain the image test suite (including tests added after 2026-11-30), the three-campaign chain to the end of FINAL export on the fake engine, different runtime_sha256 per campaign with equal stable fields, sealed sessions and session-state counts, spool, a forced unconfirmed stop resolved with resolve-unconfirmed-stop on real /proc, the 10 skipped tests, and which checks still do not run for real on a CPU pod.
+
+### G1 report addendum (round-18 items 4 and 6, 2026-12-15)
+
+- Item 4 (G1-c): the 13 MLX tests stay as documented baseline. Reviewer checked that the 24 engine_event_* / engine_overhead_* modules and their three test files are byte-identical between `3de5ceb` (baseline list, 2026-11-20) and `3d6b8de`.
+- Item 6, the 10 skips. Rerun with `-rs` on the G1 worktree (`3d6b8de`) of the ten non-T3 skip-site files: 196 passed, 7 skipped, 5 failed. The 5 failures are `PORT_IN_USE: port 8000 is held` (the Claude Science app held the port during the rerun); the same tests passed in G1 run 2. Reasons printed by `-rs`, mapped to the T9 sheet `docs/plans/2026-12-15-paper1-t9-v4-sheet-plan.md` §5:
+
+| # | Test | Reason (-rs) | T9 step |
+|---|---|---|---|
+| 1 | test_lifecycle_server_stop.py::test_the_vllm_holding_the_port_is_found_without_a_registry | port owners are read from /proc (Linux); runs in the image and on the pod | S3 |
+| 4-7 | test_nvidia_preflight_pass2d.py: four `test_real_linux_*` probes | needs a real Linux /proc (runs in the Docker exercise and on the pod) | S3 |
+| 8-9 | test_nvidia_preflight_pass2d.py: two `test_in_image_vllm_*` | needs the image's upstream Python with vLLM | S3, after they are added to the in-image list (sheet gap G-b) |
+| 2, 3, 10 | test_estimate_v4_chain_scenarios.py (2) and test_t3_rental_day_chain.py::test_full_rental_day_chain_on_linux | post-qualify stages run on Linux only (macOS sleep overshoot); reason from the G1 JUnit files, not rerun with -rs because port 8000 was held | S9 |
