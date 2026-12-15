@@ -1,12 +1,14 @@
-# Pinned in-image test list (reviewer notes 2026-12-07): exactly the pytest files that the T9 scripts
-# docs/evidence/t9-2k-dryrun-2026-11-30/scripts/ run inside the image today:
+# Pinned in-image test list (reviewer notes 2026-12-07). The entries ABOVE the marker line are exactly the pytest
+# files that the T9 scripts docs/evidence/t9-2k-dryrun-2026-11-30/scripts/ run inside the image:
 #   run-t9.sh   two pytest lines (D4 suite; rental-day chain + estimate-v4 chain scenarios)
 #   after-t9.sh one pytest line with a -k filter (unit tests after T9)
 #   t9-mac.sh   one pytest line with a -k filter (cgroup and mount probes)
+# ALL entries (both sections) are exactly what the v4 T9 scripts docs/evidence/t9-v4-dryrun-2026-12-15/scripts/ run
+# (reviewer round-19 ruling B.1, gap G-a; all in run-t9.sh, steps S3, S4, S9).
 #
 # Format: one test file per line, path relative to the Paper 1 directory. A file run with a -k filter
 # carries it after " | " on the same line: "<path> | <k expression>". Lines starting with "#" and
-# blank lines are ignored. tests/test_in_image_suite.py checks this list against the scripts (files and
+# blank lines are ignored. tests/test_in_image_suite.py checks this list against both script sets (files and
 # -k filters, no more and no less) and refuses any listed file or tests/ helper it imports that runs
 # git or reads .git.
 #
@@ -31,8 +33,10 @@ tests/test_lifecycle_server_stop.py | signal_mid_command or sigkill or holding_t
 # t9-mac.sh, cgroup and mount probes
 tests/test_nvidia_preflight_pass2d.py | cgroup_cpu_accounting or workspace_disk_probe or listening_sockets or default_mounts
 # == added after the 2026-11-30 T9 scripts (reviewer ruling 2026-12-10 Q44, Q46) ==
-# Entries below this marker line are in-image tests the 2026-11-30 T9 scripts do not run; the next T9 sheet runs
-# them (with --gate). tests/test_in_image_suite.py compares only the entries above the marker with the scripts.
+# Entries below this marker line are in-image tests the 2026-11-30 T9 scripts do not run; the v4 T9 scripts run them
+# (S4, with --gate; S3 for the in_image_vllm line, gap G-b, with PAPER1_UPSTREAM_PYTHON set to the image's Python).
+# tests/test_in_image_suite.py compares only the entries above the marker with the 2026-11-30 scripts.
 tests/test_t3_final_qualify_v4.py
 tests/test_q44_replacement_installed_layout.py
 tests/test_v4_final_collect_model_freeze.py
+tests/test_nvidia_preflight_pass2d.py | in_image_vllm

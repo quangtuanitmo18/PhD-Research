@@ -2,6 +2,9 @@
 
 (a) The list equals what the T9 scripts of ``docs/evidence/t9-2k-dryrun-2026-11-30/scripts/`` run: the
     same test files with the same -k filters, no more and no less.
+(a') Reviewer round-19 ruling B.1 (gap G-a): ALL entries of the list (both sections) equal what the v4 T9 scripts of
+    ``docs/evidence/t9-v4-dryrun-2026-12-15/scripts/`` run, each once; and ``run-t9.sh`` runs the sheet's S5 command
+    (gap G-c: S5 is a sheet step whose command is pinned in run-t9.sh).
 (b) No listed file, and no tests/ helper they import (conftest.py, t3_fake_vllm/*.py, basetemp_disk.py and
     every tests/ module reached through imports, resolved with ast), runs git or reads ``.git``: the image
     has no git checkout.
@@ -21,6 +24,10 @@ TESTS = ROOT / "tests"
 SUITE = TESTS / "in_image_suite.txt"
 T9_SCRIPTS = ROOT / "docs" / "evidence" / "t9-2k-dryrun-2026-11-30" / "scripts"
 SCRIPT_NAMES = ("run-t9.sh", "after-t9.sh", "t9-mac.sh")
+# Reviewer round-19 ruling B.1 (G-a, G-c): the v4 T9 script set and the sheet whose S5 command run-t9.sh pins.
+T9_V4_SCRIPTS = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15" / "scripts"
+T9_V4_SHEET = ROOT / "docs" / "plans" / "2026-12-15-paper1-t9-v4-sheet-plan.md"
+S5_MODULE = "tests.t3_fake_vllm.rehearsal_three_campaigns run"
 ALWAYS_CHECKED_HELPERS = ("tests/conftest.py", "tests/basetemp_disk.py")
 # Reviewer ruling 2026-12-10 Q44/Q46: in-image tests added after the 2026-11-30 T9 scripts follow this marker line.
 POST_T9_MARKER = "# == added after the 2026-11-30 T9 scripts"
@@ -66,12 +73,37 @@ def pytest_calls_of(script_text: str) -> list[tuple[list[str], str | None]]:
     return calls
 
 
-def script_suite() -> list[tuple[str, str | None]]:
+def script_suite(scripts: Path = T9_SCRIPTS) -> list[tuple[str, str | None]]:
     entries: list[tuple[str, str | None]] = []
     for name in SCRIPT_NAMES:
-        for files, k_expr in pytest_calls_of((T9_SCRIPTS / name).read_text(encoding="utf-8")):
+        for files, k_expr in pytest_calls_of((scripts / name).read_text(encoding="utf-8")):
             entries.extend((f, k_expr) for f in files)
     return entries
+
+
+def sheet_s5_command(sheet_text: str) -> list[str]:
+    """The S5 row's command of the T9 sheet: the backticked ``python -m tests.t3_fake_vllm.rehearsal_three_campaigns
+    run ...`` text, split as the shell would."""
+    rows = [ln for ln in sheet_text.splitlines() if ln.startswith("| S5 |")]
+    if len(rows) != 1:
+        raise ValueError(f"{len(rows)} S5 rows in the sheet")
+    m = re.search(r"`(python -m " + re.escape(S5_MODULE) + r"[^`]*)`", rows[0])
+    if m is None:
+        raise ValueError("no S5 command in the S5 row")
+    return shlex.split(m.group(1))
+
+
+def script_s5_commands(script_text: str) -> list[list[str]]:
+    """Each command line of a script that runs the R2 driver (``-m tests.t3_fake_vllm.rehearsal_three_campaigns run``),
+    from ``python`` on, without the redirections."""
+    calls: list[list[str]] = []
+    for line in script_text.splitlines():
+        if line.lstrip().startswith("#") or f"-m {S5_MODULE} " not in line:
+            continue
+        rest = line[line.index("/bin/python -m ") + len("/bin/"):]
+        end = _COMMAND_END.search(rest)
+        calls.append(shlex.split(rest[: end.start()] if end else rest))
+    return calls
 
 
 def _module_paths(module: str) -> list[Path]:
@@ -145,18 +177,41 @@ def test_suite_list_equals_what_the_t9_scripts_run() -> None:
 
 
 def test_entries_added_after_t9_are_new_files_and_listed_once() -> None:
-    """Reviewer ruling 2026-12-10 Q44/Q46: the added section names existing test files that the T9 scripts do not
-    run yet, each once; the whole list (both sections) is what the no-git check below reads."""
+    """Reviewer ruling 2026-12-10 Q44/Q46: the added section names entries (file and -k filter) of existing test files
+    that the 2026-11-30 T9 scripts do not run, each once; the whole list (both sections) is what the no-git check below
+    reads. Round-19 ruling B.1 (G-b) adds ``test_nvidia_preflight_pass2d.py | in_image_vllm``: the file is run by the
+    2026-11-30 scripts with another -k filter, the entry is new."""
     text = SUITE.read_text(encoding="utf-8")
     t9, added = split_suite(text)
     assert added, "no entry after the POST_T9_MARKER line"
     assert len(set(added)) == len(added)
-    assert not {rel for rel, _k in added} & {rel for rel, _k in script_suite()}
+    assert not set(added) & set(script_suite())
     assert parse_suite(text) == t9 + added
     for rel, _k in added:
         assert (ROOT / rel).is_file(), rel
     assert ("tests/test_t3_final_qualify_v4.py", None) in added
     assert ("tests/test_q44_replacement_installed_layout.py", None) in added
+    assert ("tests/test_nvidia_preflight_pass2d.py", "in_image_vllm") in added
+
+
+def test_the_v4_t9_scripts_run_every_list_entry_once() -> None:
+    """Round-19 ruling B.1 (G-a): every entry of both sections is a pytest call of the v4 script set, no more and no
+    less, and no entry runs twice."""
+    listed = parse_suite(SUITE.read_text(encoding="utf-8"))
+    from_scripts = script_suite(T9_V4_SCRIPTS)
+    assert len(set(from_scripts)) == len(from_scripts), "an entry runs twice in the v4 T9 scripts"
+    assert sorted(listed, key=str) == sorted(from_scripts, key=str)
+    assert len(listed) == 20
+
+
+def test_run_t9_runs_the_sheets_s5_command_once() -> None:
+    """Round-19 ruling B.1 (G-c): S5 is a sheet step; run-t9.sh runs exactly the sheet's command (the interpreter is
+    the pod's venv Python), once, and no other script of the set runs the driver."""
+    want = sheet_s5_command(T9_V4_SHEET.read_text(encoding="utf-8"))
+    assert "--nvidia-smi-stub" in want and "--all-planned-runs" in want and "--service-profile" in want
+    calls = {name: script_s5_commands((T9_V4_SCRIPTS / name).read_text(encoding="utf-8")) for name in SCRIPT_NAMES}
+    assert calls["run-t9.sh"] == [want]
+    assert calls["after-t9.sh"] == [] and calls["t9-mac.sh"] == []
 
 
 def test_listed_files_and_their_tests_helpers_do_not_use_git() -> None:
@@ -176,6 +231,13 @@ def test_the_parsers_and_the_git_check_catch_what_they_must(tmp_path: Path) -> N
     )
     assert pytest_calls_of(script) == [(["tests/test_a.py"], "a or b"),
                                        (["tests/test_b.py", "tests/sub/test_c.py"], None)]
+    driver = ('# /v/bin/python -m tests.t3_fake_vllm.rehearsal_three_campaigns run /c /d\n'
+              '/v/bin/python -m tests.t3_fake_vllm.rehearsal_three_campaigns run /a /b --x "y z" > "$EV/l" 2>&1\n')
+    assert script_s5_commands(driver) == [["python", "-m", "tests.t3_fake_vllm.rehearsal_three_campaigns", "run", "/a",
+                                           "/b", "--x", "y z"]]
+    row = "| S5 | **chain**: `python -m tests.t3_fake_vllm.rehearsal_three_campaigns run /a /b --x` (note) | x |"
+    assert sheet_s5_command(row) == ["python", "-m", "tests.t3_fake_vllm.rehearsal_three_campaigns", "run", "/a", "/b",
+                                     "--x"]
     assert parse_suite("# c\n\ntests/test_a.py | a or b\ntests/test_b.py\n") == [
         ("tests/test_a.py", "a or b"), ("tests/test_b.py", None)]
     bad = tmp_path / "bad.py"

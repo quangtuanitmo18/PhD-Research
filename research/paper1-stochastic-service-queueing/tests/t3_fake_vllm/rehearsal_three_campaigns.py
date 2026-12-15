@@ -34,6 +34,14 @@ is unchanged:
                                     operator procedure (stop-owned, resolve-unconfirmed-stop --operator, the L4
                                     checks of its record, a probe that a second resolve refuses ALREADY_RESOLVED)
                                     and resumes; the run stays PARTIAL and is not replaced (item 50 (b))
+    --nvidia-smi-stub               T9 CPU pod only (reviewer round-19 ruling B.1, gap G-e): at that stop, first a
+                                    negative probe (the same resolve, without the stub) that must refuse
+                                    GPU_COMPUTE_PROCESS_OR_PROBE_FAILED and write no record; then every
+                                    resolve-unconfirmed-stop of S5a runs with tests/t9/fake_nvidia_smi first on
+                                    PATH (a FAKE nvidia-smi: no compute process, 0 MiB used), so the production GPU
+                                    probe runs its real code path on a faked answer. No other step sees the stub.
+                                    Off Linux the resolve-seam fakes the GPU answer already: the option is noted
+                                    and not used
     --topup STAGE/CELL (repeatable) the cells the (Mac-side) pre-FINAL gate failed: after the gate, the top-up
                                     (nvidia-campaign-v4-dev-topup): manifest/topup-selection.json -> init ->
                                     preflight -> qualify (A/B/C) -> seated as the replacement -> freeze -> per model
@@ -64,7 +72,7 @@ into the evidence; it keeps rc and the ``refused`` lines only.
 Usage (inside the container, from the code root; see the sheet):
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns run <scratch> <out> [--only STEP,...]
         [--lose-open-dev-selection-run [--loss-request-infix measurement]] [--topup STAGE/CELL ...] [--all-planned-runs]
-        [--resume-after-dev] [--service-profile {estimate,scenario}]
+        [--resume-after-dev] [--service-profile {estimate,scenario}] [--nvidia-smi-stub]
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns mac-fit-dev <dev campaign copy> <asset root> <out>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns preflight-seam <root> <release> <campaign>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns collect-tiny <root> <manifest> <release> <campaign>
@@ -107,6 +115,10 @@ COLLECT_TIMEOUT_PER_RUN_S = 900.0
 # R2 run 3, D6 (d) (reviewer ruling 2026-12-11 item 50 (d)): the operator name the driver gives
 # ``resolve-unconfirmed-stop`` at the forced unconfirmed stop (a rehearsal stand-in, never the researcher's name)
 REHEARSAL_OPERATOR = "REHEARSAL_DRIVER (three-campaign rehearsal; not an operator signature)"
+# reviewer round-19 ruling B.1 (gap G-e): the FAKE nvidia-smi the T9 CPU pod puts on PATH for step S5a only
+NVIDIA_SMI_STUB_DIR = Path(__file__).resolve().parents[1] / "t9" / "fake_nvidia_smi"
+NVIDIA_SMI_STUB_LOG = "fake-nvidia-smi-calls.log"  # under <out>: one line per stub call
+NEGATIVE_GPU_PROBE_REFUSAL = "GPU_COMPUTE_PROCESS_OR_PROBE_FAILED"
 # reviewer ruling 2026-12-14 item 53: the post-resume probe's answer when resolve wrote a new record
 PROBE_WROTE_A_RECORD = "PROBE_WROTE_A_RECORD"
 # the lost run's ledger shape at the unconfirmed stop of item 50 (D6): not the replaceable CLIENT_TIMEOUT_CONFIRMED_STOP
@@ -309,6 +321,12 @@ def split_closing_auth_option(argv: Sequence[str]) -> tuple[dict[str, Any], list
     return {"closing_auth": "--no-closing-auth" not in argv}, rest
 
 
+def split_gpu_stub_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
+    """``--nvidia-smi-stub`` (T9 CPU pod, reviewer round-19 ruling B.1): returns the option and the other options."""
+    rest = [a for a in argv if a != "--nvidia-smi-stub"]
+    return {"nvidia_smi_stub": len(rest) != len(argv)}, rest
+
+
 def split_service_profile_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
     """``--service-profile {estimate,scenario}`` (default ``estimate``). Returns the option and the remaining
     ``run`` options; an unknown profile raises ``ValueError`` (SERVICE_PROFILE_UNKNOWN)."""
@@ -503,6 +521,25 @@ class Rehearsal:
         env = {"PYTHONPATH": os.pathsep.join([str(self.chain.TESTS_ROOT), *[p for p in [self.env.get("PYTHONPATH")] if p]])}
         return [self.py, "-m", "tests.t3_fake_vllm.rehearsal_three_campaigns", "resolve-seam", str(self.root), DEV,
                 REHEARSAL_OPERATOR], env
+
+    def set_gpu_probe_stub(self, on: bool) -> None:
+        """``--nvidia-smi-stub`` (``split_gpu_stub_option``): the negative probe, then the stub on PATH for S5a."""
+        self._gpu_probe_stub = bool(on)
+
+    def gpu_probe_stub_env(self) -> dict[str, str]:
+        """PATH with ``NVIDIA_SMI_STUB_DIR`` first, and the stub's call log under ``<out>``."""
+        base = self.env.get("PATH", os.environ.get("PATH", ""))
+        return {"PATH": os.pathsep.join([str(NVIDIA_SMI_STUB_DIR), *([base] if base else [])]),
+                "T9_FAKE_NVIDIA_SMI_LOG": str(self.out / NVIDIA_SMI_STUB_LOG)}
+
+    def _stub_in_use(self) -> bool:
+        return bool(getattr(self, "_gpu_probe_stub", False)) and not getattr(self, "_resolve_seam", False)
+
+    def resolve_env(self, seam_env: dict[str, str] | None) -> dict[str, str] | None:
+        """The env of a resolve call of S5a: the seam's (Mac) or, with the stub in use, the stub's PATH."""
+        if not self._stub_in_use():
+            return seam_env
+        return {**(seam_env or {}), **self.gpu_probe_stub_env()}
 
     def set_sizes(self, *, all_planned_runs: bool = False) -> None:
         """``--all-planned-runs`` (``split_size_options``); the default keeps the 2026-12-07 tiny picks."""
@@ -829,11 +866,18 @@ class Rehearsal:
         self.run(f"{DEV}.stop-owned-at-stop", DEV, [self.ctl, "stop-owned", "--campaign", DEV, "--root", root],
                  timeout=600)
         resolve, seam_env = self.resolve_argv()
-        if not self.run(f"{DEV}.resolve-unconfirmed-stop", DEV, resolve, extra_env=seam_env, timeout=600):
+        if getattr(self, "_gpu_probe_stub", False) and not self._stub_in_use():
+            self.not_run(f"{DEV}.negative-gpu-probe", DEV, "--nvidia-smi-stub: the Mac resolve-seam fakes the GPU "
+                                                          "answer already; the stub is for the Linux pod only")
+        if self._stub_in_use() and not self.negative_gpu_probe(resolve):
+            return False  # the probe did not refuse as designed: stop and report (ruling B.1)
+        if not self.run(f"{DEV}.resolve-unconfirmed-stop", DEV, resolve, extra_env=self.resolve_env(seam_env),
+                        timeout=600):
             return False
         if not self.py_step(f"{DEV}.l4-checks", DEV, self._dev_l4_checks):
             return False
-        self.run(f"{DEV}.probe-resolve-again", DEV, resolve, extra_env=seam_env, timeout=600)  # refused by design
+        self.run(f"{DEV}.probe-resolve-again", DEV, resolve, extra_env=self.resolve_env(seam_env),
+                 timeout=600)  # refused by design
         self.py_step(f"{DEV}.probe-already-resolved", DEV, self._probe_already_resolved)
         return True
 
@@ -846,8 +890,33 @@ class Rehearsal:
         ``valid_unconfirmed_stop_resolution`` no longer matches (stop id, runs' statuses) and
         ``ledger_records_unconfirmed_stop`` is False: ``NOTHING_TO_RESOLVE``."""
         resolve, seam_env = self.resolve_argv()
-        self.run(f"{DEV}.probe-resolve-after-resume", DEV, resolve, extra_env=seam_env, timeout=600)  # any answer
+        self.run(f"{DEV}.probe-resolve-after-resume", DEV, resolve, extra_env=self.resolve_env(seam_env),
+                 timeout=600)  # any answer
         self.py_step(f"{DEV}.probe-after-resume-recorded", DEV, self._probe_after_resume_answer)
+
+    def negative_gpu_probe(self, resolve: list[str]) -> bool:
+        """Reviewer round-19 ruling B.1: before the stub is used, the same ``resolve-unconfirmed-stop`` without it must
+        refuse ``GPU_COMPUTE_PROCESS_OR_PROBE_FAILED`` (the three checks before the GPU check pass on the pod: lock
+        released, no process references the campaign, real /proc) and write no resolution record."""
+        import shutil as _shutil
+
+        before = self._dev_resolution_count()
+        base = self.env.get("PATH", os.environ.get("PATH", ""))
+        found = _shutil.which("nvidia-smi", path=base)
+        self.run(f"{DEV}.negative-gpu-probe", DEV, resolve, timeout=600)  # refused by design
+        return self.py_step(f"{DEV}.negative-gpu-probe-check", DEV,
+                            lambda: self._negative_probe_answer(before, found))
+
+    def _negative_probe_answer(self, before: int, nvidia_smi_on_path: str | None) -> dict[str, Any]:
+        rows = [json.loads(x) for x in self.outcomes.read_text(encoding="utf-8").splitlines()]
+        (probe,) = [r for r in rows if r["step"] == f"{DEV}.negative-gpu-probe"][-1:]
+        after = self._dev_resolution_count()
+        refused = probe["status"] == "REFUSED" and f"refused: {NEGATIVE_GPU_PROBE_REFUSAL}" in str(probe.get("reason"))
+        if not refused or after != before:
+            raise ValueError(f"NEGATIVE_GPU_PROBE_NOT_AS_DESIGNED: {probe['status']} {probe.get('reason')!r}; "
+                             f"resolution records {before} -> {after}; nvidia-smi on PATH: {nvidia_smi_on_path!r}")
+        return {"refusal": NEGATIVE_GPU_PROBE_REFUSAL, "resolution_records": after,
+                "nvidia_smi_on_path": nvidia_smi_on_path}
 
     def _probe_after_resume_answer(self) -> dict[str, Any]:
         rows = [json.loads(x) for x in self.outcomes.read_text(encoding="utf-8").splitlines()]
@@ -1311,6 +1380,8 @@ def main(argv: list[str]) -> int:
         scratch, out = Path(rest[0]), Path(rest[1])
         r = Rehearsal(scratch, out)
         r.set_resolve_seam(not r.chain.ON_LINUX)  # the Mac host has no /proc (resolve_seam_main)
+        stub, rest = split_gpu_stub_option(rest)
+        r.set_gpu_probe_stub(stub["nvidia_smi_stub"])
         if len(rest) > 2 and rest[2] == "--probe-final-reuse":
             r.final_probe_reuse_path()
             return 0

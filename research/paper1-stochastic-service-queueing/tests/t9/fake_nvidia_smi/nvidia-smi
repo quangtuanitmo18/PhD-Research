@@ -1,0 +1,17 @@
+#!/bin/sh
+# FAKE nvidia-smi for the T9 CPU pod (reviewer round-19 ruling B.1, gap G-e). NOT A GPU ANSWER.
+# The R2 driver puts this directory on PATH only for the resolve-unconfirmed-stop calls of step S5a
+# (tests/t3_fake_vllm/rehearsal_three_campaigns.py, --nvidia-smi-stub). The production GPU probe
+# (paper1.nvidia_qualification._probe_foreign_gpu_pids) then runs its real code path end to end and reads
+# this answer: no compute application and 0 MiB of GPU memory in use. A CPU pod has no GPU, so the
+# "no_gpu_compute_process" check passes on a fake answer; any other argument set is refused.
+# Every call is appended to $T9_FAKE_NVIDIA_SMI_LOG when that is set (evidence that the stub answered).
+if [ -n "${T9_FAKE_NVIDIA_SMI_LOG:-}" ]; then
+  printf '%s FAKE-nvidia-smi %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$T9_FAKE_NVIDIA_SMI_LOG"
+fi
+case "$*" in
+  "--query-compute-apps=pid,used_memory --format=csv,noheader,nounits") exit 0 ;;
+  "--query-gpu=memory.used --format=csv,noheader,nounits") echo 0; exit 0 ;;
+esac
+echo "fake nvidia-smi (T9 stub, tests/t9/fake_nvidia_smi): arguments not answered: $*" >&2
+exit 2
