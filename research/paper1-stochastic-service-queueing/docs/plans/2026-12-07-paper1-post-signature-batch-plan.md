@@ -523,3 +523,135 @@ Next per the accepted order: image build -> T9 -> Task 16 -> rental. The image b
 | 4-7 | test_nvidia_preflight_pass2d.py: four `test_real_linux_*` probes | needs a real Linux /proc (runs in the Docker exercise and on the pod) | S3 |
 | 8-9 | test_nvidia_preflight_pass2d.py: two `test_in_image_vllm_*` | needs the image's upstream Python with vLLM | S3, after they are added to the in-image list (sheet gap G-b) |
 | 2, 3, 10 | test_estimate_v4_chain_scenarios.py (2) and test_t3_rental_day_chain.py::test_full_rental_day_chain_on_linux | post-qualify stages run on Linux only (macOS sleep overshoot); reason from the G1 JUnit files, not rerun with -rs because port 8000 was held | S9 |
+
+## Round-19 ruling (reviewer, 2026-12-15, on question 7 (a), the T9 sheet 58b8b7a, and the resent ruling on items 66-70)
+
+A. 7 (a) accepted: no number P1 sets lives in a release file, so the image build does not wait for P1. The 7 (a) table is recorded below. Fix the wrong sentence in P1 (the code reruns automatically only on WARMUP_TIMEOUT, never on a drain failure).
+
+B. T9 sheet accepted as the basis. Answers to §9:
+1. G-a, G-b, G-d, G-f accepted (test code and lists only). G-c: S5 is a sheet step, its command pinned in run-t9.sh; the G-a check confirms the new script set runs every list line and the S5 command. G-e: a fake nvidia-smi is accepted if it lives under tests/, is put on PATH for step S5a only, a negative probe without the stub runs first and must refuse GPU_COMPUTE_PROCESS_OR_PROBE_FAILED and write no record, and the README states the GPU answer is fake. In the dry-run, confirm whether the L4 checks inside collect reach the same probe. Question: does the preflight on the A100 pod call this same GPU-process probe? If yes, its real path runs at every preflight of the rental; if not, P1 adds a read-only step at the start of the rental that runs the probe once.
+2. `--service-profile scenario` and `--all-planned-runs` at tiny size accepted for point 2.
+3. Drop the 2k network-volume comparison.
+4. Order accepted: new parts (S4-S8) before the 2k chain (S9).
+5. S7 runs the real mr-mac.sh with a separate HOME, not a copy of the script.
+6. Reviewer advises the researcher to pre-authorize deleting the T9 pod when all three hold: evidence bundle copied to the Mac and SHA-256 matched; every R2 export passed verify-copy; the list of copied files printed. The pod is also deleted at the sheet's hard cap. The researcher decides in the "đồng ý" reply.
+7. Noted.
+Add to the sheet: 8. S13 uses the commands from the operator sheet after item 68 is done, including the production schedule-hashes command. 9. Point 4's pass criterion: no UNSEALED session in any COMPLETE run. 10. Re-read pod price and balance just before "go"; if the price differs from 1.28 USD/h, print the expected cost and cap again before creating the pod.
+
+C. Order before the researcher's "đồng ý" (all non-billable): 1. items 66-68 (text in D), Mac rerun; 2. close G-a..G-f, write the new T9 script set; 3. answer the B.1 (G-e) preflight question; if the answer needs a release-file change, stop and report before the build; 4. reviewer reads the P1 draft (66390fe); a release-file change caused by P1 after the build forces a rebuild and a T9 rerun. Then: image build -> container dry-run on the Mac -> T9.
+
+D. Ruling on items 66-70 (2026-12-15, resent). Added condition from the G1 ruling: no fix may touch any of the 104 release files; if one must, stop and report.
+
+Item 66. Confirmed: rule Q41 does not apply to H1b. Signed DR-1 names the data (TRAIN CL-MIX1 k = 1, seeds 11 and 29), so h1b_scv1 does not read top-up. But h1b_scv1 raises when one of the two seeds is missing, and freeze needs its report: one lost K01 run blocks the freeze. Fix, Category A:
+ 1. When one of the two K01 runs is not COMPLETE and has no L5 rerun still due, h1b_scv1 writes a report with status NOT_EVALUATED, the reason and the run id; it never computes SCV on other data.
+ 2. freeze accepts that report; no prediction is written; H1b is NOT_EVALUATED at evaluate.
+ 3. End-to-end test to evaluate. P1 lists this as a reading of DR-1 H1b with a missing input.
+
+Item 67. Not null. G2 addendum §3 lists "the number of preempted attempts". Print the number of distinct request ids with a PREEMPTED event in the lost run's trace segment, labelled "trace-derived; not the definition of G2 (c)". Print null with a reason only when the trace does not carry that event type.
+
+Item 68. Yes: every command the operator runs on the Mac, from after the DEV export to rendering, must be a command line on the operator sheet, including fit-dev 3B, wp5-attest G1-3B, freeze-3b, sealed-final digest and schedule-hashes.
+ 1. schedule-hashes: the production command has never run on v4. Say where R2 run 4 took final_schedule_hashes from. The next Mac rerun must use that production command; if it does not run on v4, stop and report.
+ 2. Extend the sheet-vs-driver test to the Mac-side steps (argv of the Mac-side script vs the sheet's command lines).
+ 3. Entries still pinned in KNOWN_UNWRITTEN may only be inputs made by a signer or by the copy step (authorizations, approvals, the WP5 re-sign record, asset receipts and the FINAL copy receipt). For each, P1's rental-day sheet says who makes it and at which step.
+ 4. Then rerun the Mac side once on copies of R2 run 4, with the commands taken from the sheet.
+
+Item 69. Noted; three pins changed at G1.
+
+Item 70. Keep the code; no addendum. G6 = INCONCLUSIVE happens only when (i) a SELECTION run leaves the support, and then the G3 dry run has already FAILED so the decision is UNSUPPORTED; or (ii) the second half of a run has fewer than 200 attempts, which cannot happen for a COMPLETE SELECTION run (floor 2 000). It is never the deciding gate. Required:
+ 1. Test the precedence: G3 FAIL together with G6 INCONCLUSIVE gives UNSUPPORTED.
+ 2. Test that at the SELECTION attempt floor case (ii) cannot occur.
+ 3. Record both cases in the wp5-attest criteria table and in P1's "tool behaviour" list.
+
+Also (round 18 item 5): fix the 4 ruff findings in tests/test_nvidia_preflight_pass2d.py and the EOF blank line in tests/test_operator_sheet_file_writers.py together with items 66-68.
+
+### Answer to round-18 question 7 (a) (from the agent report; code lines verified by reading)
+
+## (a) Numbers P1 sets or relies on, and where the code reads them
+
+Legend for "Code reads it": **R** = release file (in file_digests; file:line); **RT** = runtime input (CLI flag, env, operator file, manifest written at a step); **OP** = nowhere in code (operator-only rule). Non-release helper scripts (`docs/plans/2026-12-05-paper1-main-rental-scripts/mr_checks.py`, `mr-mac.sh`) are marked **OP-script**: code, but not in the release (checked: not in file_digests), so changeable without an image build.
+
+### A. Authorizations and caps
+
+| # | Number (P1) | Value | P1 / signed source | Code reads it | Notes |
+|---|---|---|---|---|---|
+| A1 | Stage caps (setup, qualify, estimate, rehearsal, DEV collect, DEV export, top-ups, FINAL collect, export reserve) | §6A.6: 2.5 h/5.5; 5.2/11.4; 5.3/11.6; 4.33/9.5; 56.7/124.2; 2.0/4.4; 6.0/13.1; 89.6/196.2; 3.0/6.6 | P1 §3.1; sample-size `:316-327` | **RT**: `stage --max-seconds --max-usd --hourly-rate-usd` (`environment/nvidia/prepare-operator-inputs.py:2245-2247`, read at `:489-497`) → stage manifest → signed authorization | The CLI parser lives in a release file but the values are flags. |
+| A2 | Per-campaign cost approval (DEV, DEV-3B, FINAL, top-up, replacement) | not fixed (P1 §9 item 5) | P1 §3.3, §9.5; plan Q11 | **RT**: operator-written `cost-approval.json` (`max_seconds`, `max_usd`, `hourly_rate_usd`, `operator_cost_approved`, `approved_by`), read by `candidate-main` (`prepare-operator-inputs.py:597-629`) → manifest `max_seconds/max_usd` + main authorization; runtime uses min(auth, manifest) (`src/paper1/nvidia_campaign.py:762-781`, `:874-876`) | |
+| A3 | Whole-rental cap | 174.6 h / ≈ 382 USD | P1 §3.1 | **OP** (no cross-campaign cap found by grep in `src/paper1`, `prepare-operator-inputs.py`; inferred) | |
+| A4 | FINAL qualify cap line | none (P1 §9 item 8); expected 3.92 h | P1 §3.3, §9.8 | **RT**: FINAL `stage --scope qualify` flags | |
+| A5 | Top-up qualify cap `MR_TOPUP_QUALIFY_S/_USD`, replacement `MR_REPL_QUALIFY_S/_USD`, closing `MR_FINAL_CLOSING_S/_USD` | no figure | P1 §9.8; operator sections `:44`, `:112`, `:150` | **RT**: same `stage` flags via env vars in the sheet | |
+| A6 | Top-up cap | 6.0 h / 13.1 USD (qualify included) | P1 §3.1, §9.7 | **RT** (stage flags) | |
+| A7 | Hourly rate | 2.19 USD/h (planning); price of the day | P1 §1, §3.4 item 6 | **RT**: `--hourly-rate-usd` at stage and `hourly_rate_usd` in cost-approval.json; v4 refuses without it (`src/paper1/nvidia_commands.py:1127-1140`; `nvidia_campaign.py:790-796`). **OP-script**: `RATE_USD_PER_H = 2.19` in `mr_checks.py:20` (missed-read formula) | mr_checks' 2.19 must be updated by hand if the day's price differs. |
+| A8 | L6 share | 70 % | P1 §3.3; run-limits `:123` | **R**: `FEASIBILITY_MAX_SHARE = 0.70` `src/paper1/nvidia_feasibility.py:289` | equals the signed value; P1 proposes no change. |
+| A9 | L6 per-phase ratio (warm-up and drain timeout vs expected) | 1.5 | run-limits L6 `:123` | **R**: `FEASIBILITY_MIN_RATIO = 1.5` `nvidia_feasibility.py:288`, applied only to warm-up/drain rows (`:399-406`) | |
+| A10 | **L8.1 stage cap ≥ 1.5 × worst-case expected** | 1.5 | P1 §3.3; run-limits `:137` | **OP** — no code compares a stage cap with an expected time (read: `nvidia_feasibility.py:288` applies 1.5 to warm-up/drain only; no other 1.5 near caps in `nvidia_commands.py`, `nvidia_runtime.py`, `prepare-operator-inputs.py`) | **L8.1 is an operator rule.** P1's finding "signed caps fail L8.1" is a sizing question for A1/A6/A3, all runtime inputs: raising caps needs no build. L6 (A8) is coded but measures the ETA, not the cost model (P1 §3.3). |
+| A11 | Rehearsal cap | 4.33 h / 9.5 USD | P1 §3.1, §9.9 | **R** ceiling: `REHEARSAL_MAX_SECONDS = 15600.0`, `REHEARSAL_MAX_USD = 10.0` (`src/paper1/nvidia_rehearsal.py:37-38`), applied as min(auth, these) (`nvidia_campaign.py:783-789`); plus **RT** stage flags | 4.33 h ≈ 15 588 s ≤ 15 600 and 9.5 ≤ 10, so the signed cap binds. Any P1 choice above 15 600 s or 10 USD would be **silently clipped** by the release value. |
+
+### B. Balance and spool (Mac side)
+
+| # | Number | Value | Source | Code reads it |
+|---|---|---|---|---|
+| B1 | Balance at pod creation | ≥ 79 USD | §6C `:526` | **OP-script** `CREATION_MIN_USD = 79` `mr_checks.py:21` |
+| B2 | Level not to fall below | 53 USD | §6C `:527` | **OP** |
+| B3 | Alert | below 60 USD | 6D.9 `:754` | **OP-script** `ALERT_BELOW_USD = 60` `mr_checks.py:22` |
+| B4 | Floor action | at or below 33 USD | 6D.9 `:755` | **OP-script** `FLOOR_AT_OR_BELOW_USD = 33` `mr_checks.py:23` |
+| B5 | Floor | 26 USD | §6C `:528` | **OP-script** `MISSED_READ_BASE_USD = 26` `mr_checks.py:25` (used only in the missed-read formula) |
+| B6 | Missed-read rule | gap > 3 h → floor 26 + 2.19 × h | 6D.9 `:781`; 6D.12 item 2 | **OP-script** `MISSED_READ_GAP_H = 3`, `:24` with B5 and A7 |
+| B7 | Read cadence | every 3 h | §6C, 6D.9 | **OP** (`mr-mac.sh` header) |
+| B8 | Top-ups | 53 USD at ≈ 0/12/36/60/84 h (+108 h proposed); M1 ≈ 143, M2 ≈ 195 options | P1 §5.2–5.3 | **OP** (console action) |
+| B9 | Researcher's 10 USD request | recorded, not adopted | P1 §9.2 | would be **OP-script** (`mr_checks.py:23`, `:25`) + signed amendment |
+| B10 | Spool pull cadence | ≈ 2 h | 6D.12 item 1 | **OP** |
+| B11 | No unit pulled for 12 h → floor action | 12 h | 6D.12 item 1 a | **OP-script** `SPOOL_FLOOR_H = 12` `mr_checks.py:26` |
+| B12 | Spool bandwidth | 4 000 KB/s | — | **OP-script** env default `mr-mac.sh:21` |
+| B13 | Mac free space | ≥ 5 × export (10.3 GB default) | 6D.7 / 6D.11 item 18 | **OP-script** `FREE_SPACE_FACTOR = 5` `mr_checks.py:27`; `mr-mac.sh:80` |
+| B14 | FINAL progress line | every 3 h | 6D.12 item 5 | **OP** |
+
+### C. Pre-authorization counts
+
+| # | Number | Value | Source | Code reads it |
+|---|---|---|---|---|
+| C1 | Self-resolve | once per campaign | P1 §6 items 3–4 | **OP**. Code refuses only `ALREADY_RESOLVED` for the **current** stop (L9; `src/paper1/nvidia_campaign.py:2654-2661`); a second stop gets a second record. Counting records is the operator's rule (P1 §6 item 4), as P1 already says. |
+| C2 | Admission-defect re-export | one per campaign | P1 §6 item 12 | **OP** |
+| C3 | Top-up | one round, seed 113, ≤ 1 extra seed per gate/cell | P1 §6 item 9 | seed **R**: `configs/nvidia-campaign-v4-dev-topup.toml:12` (`seeds = [113]`); "one round" **OP** |
+| C4 | Replacement seeds | 127 → 131 → 137, at most three | P1 §6 item 8 | **R**: `src/paper1/nvidia_contract.py:1105` (`V4_REPLACEMENT_SEEDS`), `configs/nvidia-campaign-v4-dev-replacement.toml:12` |
+| C5 | L5 rerun | once, same seed, end of campaign | P1 §4.9, §6 item 2 | **R**: `MAX_ATTEMPTS = 2`, `RERUN_AUTOMATIC_REASONS = {"WARMUP_TIMEOUT"}` (`nvidia_campaign.py:284-285`). **Discrepancy:** P1 §4.9 says "(warm-up, drain)"; the code reruns automatically only `WARMUP_TIMEOUT`, not a drain failure (run-limits L5 allows class B only "with a cause found and fixed", which the code leaves to no one). P1 wording should say so. |
+| C6 | Circuit breaker | 3 consecutive failed runs | P1 §4.7 | **R**: `CONSECUTIVE_FAILURE_LIMIT = 3` `nvidia_campaign.py:278` |
+
+### D. Thresholds the continue/stop rules use
+
+| # | Number | Value | Source | Code reads it |
+|---|---|---|---|---|
+| D1 | Replicates disagree | d > 0.05 | P1 §4.1; R1 §2 | **R** `REPLICATE_AGREEMENT_MAX = 0.05` `src/paper1/nvidia_capacity_qualification.py:54` |
+| D2 | Resize | d > 0.03 → 3 200 | P1 §4.2 | **R** `:55-56`; `nvidia_contract.py:230` `(1600, 3200)` |
+| D3 | FINAL-start / top-up / replacement ratio | 1 ± 0.05 | P1 §4.3–4.4 | **R** `FINAL_START_STOP_ABOVE = 0.05` `nvidia_capacity_qualification.py:106` (check at `:848`); host identity `HOST_IDENTITY_TOLERANCE = 0.05` `nvidia_calibration.py:443`. That the top-up and replacement start checks use the same constant is inferred, not traced. |
+| D4 | Closing report | > 5 % reported | — | **R** `CLOSING_REPORT_ABOVE = 0.05` `:93` |
+| D5 | Replicate seeds | 1101, 1102 | P1 §10 R5 | **R** configs (`nvidia-campaign-v4-dev.toml:70-72`, `replicates = 2`) |
+| D6 | §1.5 match rate | 0.95 | P1 §4.20 | `CAP_INVARIANCE_THRESHOLD = 0.95` `analysis/preregistered/length_checks.py:30` — **not a release file**; in the analysis code hash (Task 16) |
+
+### E. Timeouts the rental day depends on
+
+| # | Number | Value | Source | Code reads it |
+|---|---|---|---|---|
+| E1 | Request watchdog / client timeout | 300 s | P1 §4.11, §7 item 1 | **R** `NOMINAL_REQUEST_TIMEOUT_S = 300.0` `src/paper1/nvidia_runtime.py:63` (used `:1893-1895`, `:7415`, `:7529`); per-run `request_timeout_s = 300` in every v4 config (`nvidia-campaign-v4-dev.toml:55`, `-dev-3b.toml:54`, `-final.toml:62`, `-dev-topup.toml:56`, `-dev-replacement.toml:56`, `-main.toml:63`) and `DEFAULT_LIMITS` `nvidia_contract.py:323`; calibration traffic `DEFAULT_CALIBRATION_REQUEST_TIMEOUT_S = 300.0` `nvidia_calibration.py:1508` |
+| E2 | Warm-up timeout | 3 600 s | B3 amendment (P1 relies via §4.6) | **R** `nvidia_runtime.py:65`; configs `warmup_timeout_s = 3600` (`dev.toml:60` etc.); `nvidia_contract.py:328` |
+| E3 | L2 warm-up watchdog margin | 60 s | run-limits L2 / B3 | **R** `WARMUP_WATCHDOG_MARGIN_S = 60.0` `nvidia_campaign.py:270` |
+| E4 | Warm-up minimum completions | 200 | — | **R** configs `warmup_min_completions = 200` (`dev.toml:57` etc.) |
+| E5 | Drain timeout | 600 s | — | **R** `nvidia_runtime.py:64`; configs `drain_timeout_s = 600` |
+| E6 | Server start timeout | 600 s | memory "vLLM 600s" | **R** `NOMINAL_STARTUP_TIMEOUT_S = 600.0` `nvidia_runtime.py:66` |
+| E7 | L4 quiescence probe wait / interval | 60 s / 1 s | run-limits L4 (final review I2) | **R** `nvidia_campaign.py:274-275` |
+| E8 | GPU probe subprocess timeout | 10 s | — | **R** `nvidia_qualification.py:791` area (`timeout=10.0`) |
+
+### Release-file numbers (must be final before the image build)
+
+All read; "equal" = the release value equals what P1 proposes or relies on.
+
+1. `FEASIBILITY_MAX_SHARE = 0.70` — `src/paper1/nvidia_feasibility.py:289` — equal (L6).
+2. `FEASIBILITY_MIN_RATIO = 1.5` — `nvidia_feasibility.py:288` — equal (L6 per-phase). **Not** the L8.1 cap rule.
+3. `REHEARSAL_MAX_SECONDS = 15600.0`, `REHEARSAL_MAX_USD = 10.0` — `src/paper1/nvidia_rehearsal.py:37-38` — compatible with P1's 4.33 h / 9.5 USD; a raised rehearsal cap would be clipped.
+4. `NOMINAL_REQUEST_TIMEOUT_S = 300.0` — `src/paper1/nvidia_runtime.py:63` — equal; plus `request_timeout_s = 300` in the six v4 configs and `nvidia_contract.py:323`; calibration `nvidia_calibration.py:1508`.
+5. `NOMINAL_WARMUP_TIMEOUT_S = 3600.0`, `NOMINAL_DRAIN_TIMEOUT_S = 600.0`, `NOMINAL_STARTUP_TIMEOUT_S = 600.0` — `nvidia_runtime.py:64-66`; configs' `warmup_timeout_s`, `drain_timeout_s`, `warmup_min_completions` — P1 sets none; equal to the signed B3 values.
+6. `WARMUP_WATCHDOG_MARGIN_S = 60.0`, `QUIESCENCE_PROBE_WAIT_S = 60.0`, `CONSECUTIVE_FAILURE_LIMIT = 3`, `MAX_ATTEMPTS = 2`, `RERUN_AUTOMATIC_REASONS = {WARMUP_TIMEOUT}` — `src/paper1/nvidia_campaign.py:270, 274, 278, 284-285` — equal, except the P1 §4.9 wording on drain reruns (C5).
+7. `REPLICATE_AGREEMENT_MAX = 0.05`, `REPLICATE_RESIZE_ABOVE = 0.03`, `QUALIFICATION_COMPLETIONS_RESIZED = 3200`, `CLOSING_REPORT_ABOVE = 0.05`, `FINAL_START_STOP_ABOVE = 0.05` — `src/paper1/nvidia_capacity_qualification.py:54-56, 93, 106`; `HOST_IDENTITY_TOLERANCE = 0.05` `nvidia_calibration.py:443`; `CAPACITY_QUALIFICATION_COMPLETIONS = (1600, 3200)` `nvidia_contract.py:230` — equal.
+8. Seeds: `V4_REPLACEMENT_SEEDS = (127, 131, 137)` `nvidia_contract.py:1105` and `configs/nvidia-campaign-v4-dev-replacement.toml:12`; top-up `seeds = [113]` `configs/nvidia-campaign-v4-dev-topup.toml:12`; replicates 2 (seeds 1101/1102) `configs/nvidia-campaign-v4-dev.toml:70-72` — equal.
+
+**L8.1 cap question.** No release file holds a stage cap or the L8.1 factor. Every cap P1 must decide (A1–A6, A3) is a runtime input or operator rule, so the L8.1 failure P1 reports (DEV collect, FINAL collect, top-ups, whole rental) **does not block the image build**; it blocks P1's signature. The only coded caps are the rehearsal ceilings (item 3). Not in the release and changeable without a build: all balance and spool numbers (`mr_checks.py:20-27`, `mr-mac.sh:21`), and the §1.5 threshold (`analysis/preregistered/length_checks.py:30`, analysis hash instead).
+
