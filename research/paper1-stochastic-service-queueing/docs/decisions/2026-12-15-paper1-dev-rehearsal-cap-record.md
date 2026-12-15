@@ -35,13 +35,15 @@ With the rental-1 prior (the literal basis in the module header) the same set gi
 - **(b) Raise the rehearsal cap to 18 600 s / 11.5 USD** (ceil(18 505.4 / 300) × 300 s; 18 600 s × 2.19 USD/h = 11.32 USD, rounded up to 11.5 USD). Keeps the round-20 rule and its L7 run. **Recommended; the researcher prefers this option.**
 - **(c)** Drop E1-P05 from the DEV set. Removes exactly the long warm-up L7 exists to rehearse.
 - **(d)** Rehearse DEV without a timing prior (3 runs, about 1 117 s). Contradicts "timing prior for DEV".
+  The reviewer proposed (d) for its cost (about 1.7 h and 3.7 USD less expected) and noted that (d) is a deviation from the signed run-limits L7; the researcher chose (b), which keeps L7 as signed (reviewer round 22, A.1).
 
 ## 3. What (b) changes
 
 1. `REHEARSAL_MAX_SECONDS` 15 600 → 18 600 and `REHEARSAL_MAX_USD` 10.0 → 11.5 in `src/paper1/nvidia_rehearsal.py`, with a comment citing this record. Expected / cap = 7 144.9 / 18 600 = 0.38 (≤ 0.70, run-limits L6); worst / cap = 0.66.
 2. The pilot rehearsal set is unchanged; its time only gets more headroom.
 3. P1's cap table: rehearsal row 4.33 h / 9.5 USD → 5.17 h / 11.5 USD; expected 0.35 h → 1.98 h. The whole-rental expected rises by about 1.6 h (about 3.6 USD at 2.19 USD/h).
-4. Then: re-sync, new descriptor and pins, full G1, as round-20 C.0 (a) 7 orders.
+4. The USD cap is computed at 2.19 USD/h. If the rental day's rate is above 2.23 USD/h, the USD limit is below 1.5 × worst; the worst case still fits in 11.5 USD up to 3.36 USD/h. The operator prints this line with the day's rate before signing the rehearsal stage (reviewer round 22, A.2).
+5. Then: re-sync, new descriptor and pins, full G1, as round-20 C.0 (a) 7 orders.
 
 ## 4. What this record does not change
 
@@ -51,5 +53,5 @@ The rehearsal selection rule of round 20; run-limits L5, L6, L7, L8; the never-r
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | (relayed by the researcher in chat) | | |
+| Reviewer | (relayed by the researcher in chat) | 2026-12-15 | read the draft and recomputed the numbers (round 22) |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
