@@ -420,3 +420,22 @@ Run 3 used the fast fake-engine profile (`--service-profile scenario`, researche
 - Fast profile `a6a5ff5`: noted (fake engine only).
 - R2 run 4 after D8, D9, D10 code, the FINAL-branch table and the round-15 items; pass conditions as for run 3.
 - Disk: `assets-1ada8dfe` deleted once the researcher approves the list.
+
+## Overnight 2026-12-15: round 16 done, R2 run 4 PASS; items 59-65 for the reviewer
+
+Round 16 (base ae3d8a7): `c73f052` round-15 (a)-(c); `4f2ab34` D8 (shared `nvidia_evidence.v4_final_contract`); `0d3571b` D9 (top-up AND replacement now read with their own export's `workload/` root; the replacement path had the same defect); `fcf9752`, `5969564` D10 (addendum 2 fourth cause); `9b8bdf9` FINAL-branch table (33 rows); `5b9db10` P10 + P14; `53a5671` INTERIM re-sync, release.json 7038d171.... Tests run: pod side 391 passed 0 failed (port 8000 free); analysis 519 passed; re-sync pins 89 passed 2 failed (known G1 items: t11 release-assets-v1 identity, operator-guide file-count pin); tiny rehearsal IDENTICAL_AFTER_NORM vs r14-tiny. Not run: full suite; the 55-min world test after the re-sync.
+
+R2 run 4 (`8809f82` driver, evidence `df1f186` `docs/evidence/three-campaign-rehearsal-2026-12-15/`): PASS on all six points. FINAL sealed collect 7B/3B, closing-check, export, verify-copy pass; D6 (d) unchanged; top-up rows through their own root; 7B DevFit carries the addendum-2 FEWER block; WP5 UNSUPPORTED with G2 on runs present; freeze without M3, 3B fit, freeze-3b, evaluate with exactly one OPENED line, run completeness CONSISTENT; TRAIN-only report B = 2000 in 1 253 s; session counts recorded. Pod side about 4.1 h (run 2 about 8.5 h).
+
+Decided overnight by the controller under the researcher's delegation (for reviewer re-check):
+- Item 59: P10 (v4 FINAL collect needs no 3B receipt; E5 check gets only the block's runs) and P14 (`init-campaign --frozen-model-bundle` refused for v4 FINAL) treated as Category A, same class as D8 (`5b9db10`).
+- Item 60: D10 reads the unconfirmed-stop reason from the resolution records the ledger lists (SHA-256 checked, matched by run id), since the ledger has no per-run reason. Is that addendum 2 §2.1's meaning?
+- Item 61: the `other_loss` refusal case removed from `test_fewer_selection_runs` per addendum 2 §1.1; `test_a_run_with_an_l5_rerun_still_due_is_still_refused` keeps the L5 refusal. Two tests had no red phase (`test_v4_o2_runs_at_the_sealed_gate_before_the_opening_is_logged`, `test_every_driver_pod_command_uses_only_sheet_flags`).
+
+Findings of R2 run 4 (not fixed):
+- Item 62 (F1): `closing-check` refused AUTH_IS_NONE in runs 2-3 because the driver staged the closing scope without installing and signing it (run 3 blamed the ledger wrongly). Driver option `--closing-auth` (off by default) fixes it. Make it the default and update the pinned step order?
+- Item 63 (F2): G2 cannot read the lost run's partial admission trace (no per-run segment is cut at an unconfirmed stop; the sealed session log has the lines). Descriptive only, G2 outcome unaffected. Fix pod side, analysis side, or accept?
+- Item 64 (F3): the sheet's `freeze --pre-final-gate` line passes the coverage report, but freeze wants the H1b report (`paper1-h1b-scv1-v1`), and the sheet has no `h1b_scv1` step. Fix the sheet?
+- Item 65: 3B fit, G1-3B and freeze-3b ran without top-up because the only top-up is main7b: the intended reading of "[--topup-...]" in sheet E.2? Also MU_HAT_USED_HAS_NULL at every concurrency for both models at tiny size (Q33 (f) stop-and-ask point; recorded, no action).
+
+Disk: free 58 GB. Obsolete per the rule: `assets-4728feac` (run 3) and `assets-ddb085db` (2026-12-07 interim; "keep until R2 passes", now passed). Await the researcher's approval of the list.
