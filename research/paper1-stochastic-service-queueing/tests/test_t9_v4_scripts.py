@@ -360,13 +360,20 @@ def test_close_units_are_counted_per_collect_command(tmp_path: Path) -> None:
 
 def test_the_round20_set_differs_from_round19_only_where_the_ruling_says() -> None:
     """All files equal the round-19 set after the folder name; only run-t9.sh changes (S4 basetemp log, S5
-    --rehearse-dev, header); the round-19 set is evidence and stays as it is."""
+    --rehearse-dev, header); the round-19 set is evidence and stays as it is. t9-mac.sh's release check
+    names the release cut at the re-sync after the signed rehearsal-cap record (2026-12-15): b248208d, was
+    7038d171 (T9 sheet: "it changes with the re-sync")."""
     old_sub, new_sub = "t9-v4-dryrun-2026-12-15/scripts", "t9-v4-dryrun-2026-12-15-r20/scripts"
+    old_release, new_release = "7038d171", "b248208d"  # by the re-sync after the signed rehearsal-cap record
     assert sorted(p.name for p in SCRIPTS.iterdir()) == sorted(p.name for p in ROUND19.iterdir())
     for path in sorted(ROUND19.iterdir()):
         new = (SCRIPTS / path.name).read_text(encoding="utf-8")
         assert os.access(SCRIPTS / path.name, os.X_OK) == os.access(path, os.X_OK), path.name
-        if path.name != "run-t9.sh":
+        if path.name == "t9-mac.sh":
+            old = path.read_text(encoding="utf-8")
+            assert old.count(old_release) == 2
+            assert new == old.replace(old_sub, new_sub).replace(old_release, new_release), path.name
+        elif path.name != "run-t9.sh":
             assert new == path.read_text(encoding="utf-8").replace(old_sub, new_sub), path.name
     old_lines = set(_code_lines((ROUND19 / "run-t9.sh").read_text(encoding="utf-8").replace(old_sub, new_sub)))
     added = [ln for ln in _code_lines(_text("run-t9.sh")) if ln not in old_lines]
