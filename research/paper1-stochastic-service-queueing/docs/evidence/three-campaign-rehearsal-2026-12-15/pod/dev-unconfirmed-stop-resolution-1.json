@@ -1,0 +1,78 @@
+{
+  "boot_id": null,
+  "campaign_id": "nvidia-campaign-v4-dev",
+  "checks": {
+    "lock_released": {
+      "passed": true,
+      "present": []
+    },
+    "no_gpu_compute_process": {
+      "passed": true,
+      "probe_output": ""
+    },
+    "no_process_references_campaign": {
+      "live_references": [],
+      "passed": true,
+      "processes_scanned": 746
+    },
+    "vllm_port_closed": {
+      "passed": true,
+      "port": 8000,
+      "probe_output": "5000 7000 7070 9222 42050 49308 49309 49324 49326 50221 50222 50540 50955 50956 51107 51113 51188 51189 51193 51800 51808 52501 52897 52935 52952 52974 52980 53355 53401 54886 54887 54889 54890 54891 54908 55020 55210 55224 56110 56111 56886 57395 57422 57461 57463 57466 57483 57493 57509 57516 58008 58656 58687 58906 59630 59679 59712 59714 60268 60288 60289 61223 61953 61979 61989 61991 62059 62063 62064 62067 62079 62080 62152 62153 62167 62278 62279 62391 62392 62422 62423 62424 62442 62446 "
+    }
+  },
+  "ledger_sha256_at_resolution": "00a0355ff9930500bb121240c2d0b85fbbd24147a1dc791ed39a0b7aa78e1906",
+  "operator": "REHEARSAL_DRIVER (three-campaign rehearsal; not an operator signature)",
+  "original_unconfirmed_stop_reason": "CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_REQUEST",
+  "resolved_utc": "2026-12-15T01:32:48+00:00",
+  "run_id": "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47",
+  "runs_status": {
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed29": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-S-NATURAL_EOS-seed47": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed29": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed47": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K02-NATURAL_EOS-seed61": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed29": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed47": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K04-NATURAL_EOS-seed61": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed29": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed47": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K08-NATURAL_EOS-seed61": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed29": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed47": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K12-NATURAL_EOS-seed61": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed29": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-S-NATURAL_EOS-seed47": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-S-NATURAL_EOS-seed61": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-E1-P02-FIXED_LENGTH-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-E1-P03-FIXED_LENGTH-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-E1-P04-FIXED_LENGTH-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-E1-P05-FIXED_LENGTH-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO020-NATURAL_EOS-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO020-NATURAL_EOS-seed29": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed29": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": "PARTIAL",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed61": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed79": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed29": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed61": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed79": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed29": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed47": "COMPLETE",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed61": "PLANNED_NOT_STARTED",
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed79": "PLANNED_NOT_STARTED"
+  },
+  "schema_version": "paper1-nvidia-unconfirmed-stop-resolution-v2",
+  "stop_reason": "CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_REQUEST",
+  "unconfirmed_stop_id": "44cc592b0f9f4924b20d8f01c2a35fd2"
+}

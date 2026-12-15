@@ -1,0 +1,25 @@
+[mac] extract-nvidia-campaign-v4-dev: PASS rc=0 0s 
+[mac] extract-nvidia-campaign-v4-dev-3b: PASS rc=0 0s 
+[mac] extract-nvidia-campaign-v4-final: PASS rc=0 0s 
+[mac] extract-nvidia-campaign-v4-dev-replacement: NOT_RUN rc=None 0s no verified copy
+[mac] extract-nvidia-campaign-v4-dev-topup: PASS rc=0 0s 
+[mac] coverage-dev: RC1 rc=1 0s 
+[mac] coverage-dev.summary: INFO rc=0 0s 
+[mac] coverage-dev-with-topup: RC1 rc=1 0s 
+[mac] coverage-dev-with-topup.summary: INFO rc=0 0s 
+[mac] coverage-dev-3b: RC1 rc=1 0s 
+[mac] coverage-dev-3b.summary: INFO rc=0 0s 
+[mac] fit-dev-main7b: PASS rc=0 82s WARNING: MU_HAT_USED_HAS_NULL: main7b mu_hat_used is null at c = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] (mu_hat_status NOT_QUALIFIED); reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block (P1); L1 / L1-const become NOT_EVALUATED_NO
+[mac] fit-dev-main7b.summary: INFO rc=0 0s 
+[mac] train-only-report.started: INFO rc=0 0s 
+[mac] wp5-attest-G1: PASS rc=0 1s 
+Traceback (most recent call last):
+  File "<scratchpad>/r2run4/mac_side.py", line 459, in <module>
+    sys.exit(main(sys.argv[1:]))
+             ^^^^^^^^^^^^^^^^^^
+  File "<scratchpad>/r2run4/mac_side.py", line 245, in main
+    summ[gate] = attested(m, f"wp5-attest-{gate}", [*A, "--gate", gate, "--out", att / f"{name}.json", *dev_in],
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<scratchpad>/r2run4/mac_side.py", line 167, in attested
+    m.record(f"{step}.summary", 0, 0.0, "INFO", "", **summ)
+TypeError: Mac.record() got multiple values for argument 'reason'

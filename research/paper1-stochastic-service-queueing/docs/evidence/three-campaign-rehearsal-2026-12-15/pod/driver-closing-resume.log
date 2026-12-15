@@ -1,0 +1,69 @@
+[2026-12-15T04:10:31Z] service-profile: INFO rc=0 5s
+[2026-12-15T04:10:31Z] nvidia-campaign-v4-final.closing-resume-set-aside: INFO rc=0 0s renamed, suffix 1
+[2026-12-15T04:10:32Z] nvidia-campaign-v4-final.stage-closing: PASS rc=0 1s
+[2026-12-15T04:10:33Z] nvidia-campaign-v4-final.install-closing: PASS rc=0 0s
+[2026-12-15T04:10:33Z] nvidia-campaign-v4-final.sign-closing: PASS rc=0 0s
+[2026-12-15T04:19:42Z] nvidia-campaign-v4-final.closing-check: PASS rc=0 549s
+[2026-12-15T04:19:42Z] nvidia-campaign-v4-final.stop-owned: PASS rc=0 1s
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed11 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed29 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed47 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed83 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed89 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed97 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed11 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed29 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed47 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed83 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed89 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed97 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed11 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed29 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed47 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed83 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed89 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed97 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed11 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed29 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed47 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed83 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed89 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed97 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed11 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed29 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed47 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed83 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed89 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed97 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed11 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed29 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed47 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed83 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed89 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed97 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed103 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed107 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed11 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed29 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed47 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed83 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed89 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed97 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed103 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed107 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed11 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed29 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed47 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed83 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed89 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed97 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed11 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed29 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed47 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed83 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed89 FINAL_NOT_OPENED
+SESSION_STATUS nvidia-campaign-v4-final nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed97 FINAL_NOT_OPENED
+SESSION_STATUS_COUNTS nvidia-campaign-v4-final {"FINAL_NOT_OPENED": 58}
+[2026-12-15T04:19:45Z] nvidia-campaign-v4-final.export: PASS rc=0 2s
+[2026-12-15T04:19:46Z] nvidia-campaign-v4-final.verify-copy: PASS rc=0 1s
+[2026-12-15T04:19:46Z] total-closing-resume: INFO rc=None 555s export_ok=True

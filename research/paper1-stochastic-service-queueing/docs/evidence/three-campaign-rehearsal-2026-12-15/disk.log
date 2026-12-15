@@ -1,0 +1,6 @@
+2026-12-14T23:26:51Z before-prepare-assets 87Gi head=53a5671
+2026-12-14T23:27:21Z after-prepare-assets 67Gi
+2026-12-14T23:27:40Z before-probe 67Gi
+2026-12-15T00:09:32Z before-full-run 66Gi head=53a5671
+2026-12-15T04:10:26Z before-closing-resume 61Gi head=8809f82
+2026-12-15T04:20:00Z before-mac 60Gi head=8809f82
