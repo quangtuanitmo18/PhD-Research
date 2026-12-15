@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 
 from analysis.preregistered import wp5_gates as w
+from paper1.vllm_admission import EVENT_SCHEMA_VERSION as EVENT_SCHEMA
 
 DEV = "nvidia-campaign-v4-dev"
 LOST = f"{DEV}-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47"
@@ -29,7 +30,7 @@ OTHER = f"{DEV}-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed47"
 def _ev(seq: int, t: int, kind: str, ext: str, *, decision: str | None = None, running=(), waiting=()) -> dict:
     return {"event_seq": seq, "monotonic_ns": t, "event_kind": kind, "external_request_id": ext,
             "engine_request_id": f"{ext}-e", "decision_id": decision, "running_ids": list(running),
-            "waiting_ids": list(waiting), "preempted_ids": []}
+            "waiting_ids": list(waiting), "preempted_ids": [], "schema_version": EVENT_SCHEMA}
 
 
 def _measurement(run_id: str, n: int, start_seq: int, t0: int, *, blocked: int) -> list[dict]:
@@ -94,8 +95,9 @@ def test_the_lost_runs_counts_come_from_the_sealed_session_log(tmp_path: Path) -
                               "lines": len(seg)}
     assert got["trace_sha256"] == hashlib.sha256(
         (tmp_path / "logs" / "admission" / "admission-main7b-c-16.jsonl").read_bytes()).hexdigest()
-    # the fourth count: G2 reads preempted attempts from request rows; the lost run's bundle has none
-    assert got["preempted_attempts"] is None and "request row" in got["preempted_attempts_note"]
+    # the fourth count (reviewer round-19 ruling item 67): trace-derived, labelled; no PREEMPTED event here -> 0
+    assert got["preempted_attempts"] == 0
+    assert got["preempted_attempts_source"] == "trace-derived; not the definition of G2 (c)"
 
 
 def test_a_seal_that_does_not_match_the_log_is_not_available(tmp_path: Path) -> None:
@@ -152,3 +154,37 @@ def test_g2_falls_back_to_the_session_log_and_never_gates(tmp_path: Path) -> Non
     gone = w._lost_run_trace(tmp_path, LOST, entry)
     assert gone["read"] is False and gone["reason"].startswith("no admission-trace sidecar")
     assert gone["status"] == "NOT_AVAILABLE"
+
+
+# --- Reviewer round-19 ruling item 67: the preempted count of the lost run from its trace segment ---------------
+
+
+def test_the_preempted_count_is_the_distinct_request_ids_with_a_preempted_event(tmp_path: Path) -> None:
+    events = _measurement(OTHER, 2, 0, 1_000, blocked=0)
+    events += _warmup(LOST, 2, len(events), 5_000)
+    seg = _measurement(LOST, 5, len(events), 9_000, blocked=0)
+    m0, m3 = f"chatcmpl-{LOST}-measurement-00000", f"chatcmpl-{LOST}-measurement-00003"
+    t_last = seg[-1]["monotonic_ns"]
+    # request 0 preempted twice, request 3 once: 2 distinct request ids (3 PREEMPTED events)
+    pre = [_ev(len(events) + len(seg) + i, t_last + 10 * (i + 1), "PREEMPTED", ext)
+           for i, ext in enumerate((m0, m3, m0))]
+    # a PREEMPTED event of the warmup (before the segment) and of another run's log are not counted
+    events = events[:-1] + [_ev(events[-1]["event_seq"], events[-1]["monotonic_ns"], "PREEMPTED",
+                                f"chatcmpl-{LOST}-warmup-00001")] + seg + pre
+    _session(tmp_path, "admission-main7b-c-16.jsonl", events)
+    got = w.lost_run_session_trace(tmp_path, LOST, "main7b")
+    assert got["read"] is True and got["preempted_attempts"] == 2
+    assert got["preempted_attempts_source"] == w.LOST_TRACE_PREEMPTED_LABEL
+    assert "not the definition of G2 (c)" in got["preempted_attempts_note"]
+    assert w.preempted_requests_in_segment(seg + pre) == (2, None)
+
+
+def test_the_preempted_count_is_null_with_a_reason_when_the_trace_has_no_such_event_type(tmp_path: Path) -> None:
+    old = [{k: v for k, v in e.items() if k != "schema_version"} | {"schema_version": "paper1-vllm-admission-event-v1"}
+           for e in _measurement(LOST, 3, 0, 1_000, blocked=0)]
+    count, reason = w.preempted_requests_in_segment(old)
+    assert count is None and "does not carry the PREEMPTED event type" in reason
+    _session(tmp_path, "admission-main7b-c-16.jsonl", old)
+    got = w.lost_run_session_trace(tmp_path, LOST, "main7b")
+    assert got["read"] is True and got["preempted_attempts"] is None
+    assert "does not carry the PREEMPTED event type" in got["preempted_attempts_note"]

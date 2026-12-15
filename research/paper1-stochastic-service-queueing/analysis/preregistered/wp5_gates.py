@@ -411,10 +411,25 @@ LOST_TRACE_SOURCE_SESSION_LOG: Final = "sealed session log (logs/admission/, sea
 LOST_TRACE_NOT_AVAILABLE: Final = "NOT_AVAILABLE"
 ADMISSION_SEAL_SCHEMA_V1: Final = "paper1-admission-seal-v1"
 EXPORT_INVENTORY: Final = "manifest/export-inventory.json"
-LOST_TRACE_PREEMPTED_NOTE: Final = (
-    "not available: G2 counts preempted attempts from the request rows' preemption_count; the lost run's bundle "
-    "has no request row (the run returned before its admission block)"
-)
+# Reviewer round-19 ruling item 67 (G2 addendum §3 lists "the number of preempted attempts"): from the sealed session
+# log, the number of distinct request ids with a PREEMPTED event in the lost run's segment, labelled; null with a
+# reason only when the trace does not carry that event type (its event schema has no PREEMPTED kind).
+LOST_TRACE_PREEMPTED_LABEL: Final = "trace-derived; not the definition of G2 (c)"
+PREEMPTED_EVENT_KIND: Final = "PREEMPTED"
+
+
+def preempted_requests_in_segment(segment: Sequence[Mapping[str, Any]]) -> tuple[int | None, str | None]:
+    """(count, None) or (None, reason): distinct request ids (``_request_key``) with a PREEMPTED event in ``segment``.
+    The count is defined when every line's event schema is the collector's (``vllm_admission.EVENT_SCHEMA_VERSION``)
+    and that schema carries the PREEMPTED kind; zero then means no preemption was traced."""
+    from paper1 import vllm_admission as va
+
+    versions = sorted({str(e.get("schema_version")) for e in segment})
+    if versions != [va.EVENT_SCHEMA_VERSION] or PREEMPTED_EVENT_KIND not in va._VALID_EVENT_KINDS:
+        return None, (f"the trace does not carry the {PREEMPTED_EVENT_KIND} event type: segment event schema(s) "
+                      f"{versions}, collector schema {va.EVENT_SCHEMA_VERSION}")
+    ids = {_request_key(e) for e in segment if e.get("event_kind") == PREEMPTED_EVENT_KIND}
+    return len(ids - {None}), None
 
 
 def _not_available(reason: str) -> dict[str, Any]:
@@ -436,7 +451,9 @@ def lost_run_session_trace(campaign_dir: Path, run_id: str, model_id: str) -> di
     SEALED) names this log and its SHA-256, size and line count; the export inventory, when present, lists the log
     with the same SHA-256; every line of the segment names one of the run's measurement requests. Counts:
     ``k_semantics`` (G2's own), with the post-event ``running_ids`` of the line before the segment as the initial
-    running set (the state the mark would have seen). Preempted attempts: not available (no request rows)."""
+    running set (the state the mark would have seen). Preempted attempts: G2 (c) counts them from request rows, which the
+    lost run's bundle does not have; the trace-derived count of item 67 (``preempted_requests_in_segment``) is printed,
+    labelled, instead."""
     campaign_dir = Path(campaign_dir)
     adm = campaign_dir / "logs" / "admission"
     measure = f"chatcmpl-{run_id}-measurement-"
@@ -504,7 +521,17 @@ def lost_run_session_trace(campaign_dir: Path, run_id: str, model_id: str) -> di
             "segment": {"first_event_seq": segment[0].get("event_seq"), "last_event_seq": segment[-1].get("event_seq"),
                         "lines": len(segment)},
             "initial_running_ids": len(initial), **summary,
-            "preempted_attempts": None, "preempted_attempts_note": LOST_TRACE_PREEMPTED_NOTE}
+            **_trace_preempted(segment)}
+
+
+def _trace_preempted(segment: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Item 67: the lost run's preempted count from its session-log segment, labelled; or null with the reason."""
+    count, reason = preempted_requests_in_segment(segment)
+    if count is None:
+        return {"preempted_attempts": None, "preempted_attempts_note": reason}
+    return {"preempted_attempts": count, "preempted_attempts_source": LOST_TRACE_PREEMPTED_LABEL,
+            "preempted_attempts_note": (f"{LOST_TRACE_PREEMPTED_LABEL}: distinct request ids with a "
+                                        f"{PREEMPTED_EVENT_KIND} event in the segment")}
 
 
 def _lost_run_trace(campaign_dir: Path, run_id: str, entry: Mapping[str, Any]) -> dict[str, Any]:
