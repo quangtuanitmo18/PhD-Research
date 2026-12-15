@@ -127,6 +127,11 @@ def test_per_model_order_and_flags() -> None:
             assert a.release is not None
             nxt = parsed[k + 1]
             assert (nxt.subcommand, nxt.campaign, nxt.model) == ("collect", a.campaign, a.model), lines[k]
+        if a.subcommand == "collect" and str(a.root) == "/workspace/rehearsal":
+            # round-20 ruling C.0 (a): the DEV rehearsal (D.1) only; no spool (a rehearsal is exempt and must not
+            # write into DEV's spool), no --model (DEV is 7B only, as pilot 2's C8R3)
+            assert a.campaign == "nvidia-campaign-v4-dev" and a.spool_dir is None and a.model is None, lines[k]
+            continue
         if a.subcommand == "collect":
             assert a.model is not None and a.spool_dir is not None, lines[k]
             assert a.spool_dir.name == a.campaign
@@ -190,9 +195,12 @@ def test_refusal_names_cited_exist_in_the_code() -> None:
     from paper1 import (
         nvidia_campaign as camp,  # section F (ruling 2026-12-14 item 53): ALREADY_RESOLVED
     )
+    from paper1 import (
+        nvidia_rehearsal as reh,  # section D.1 (round-20 ruling C.0 (a)): the rehearsal refusals
+    )
 
     code = "".join(inspect.getsource(m) for m in (cmds, cq, nc, rep, pipeline_v4, wp5_attest, train_only_report_v4,
-                                                    camp))
+                                                    camp, reh))
     names = {n for n in re.findall(r"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`", text)
              if not n.startswith(("PAPER1_", "MR_"))}  # shell variables of session.env / P1
     assert len(names) >= 20

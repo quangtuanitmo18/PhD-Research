@@ -72,7 +72,7 @@ into the evidence; it keeps rc and the ``refused`` lines only.
 Usage (inside the container, from the code root; see the sheet):
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns run <scratch> <out> [--only STEP,...]
         [--lose-open-dev-selection-run [--loss-request-infix measurement]] [--topup STAGE/CELL ...] [--all-planned-runs]
-        [--resume-after-dev] [--service-profile {estimate,scenario}] [--nvidia-smi-stub]
+        [--resume-after-dev] [--service-profile {estimate,scenario}] [--nvidia-smi-stub] [--rehearse-dev]
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns mac-fit-dev <dev campaign copy> <asset root> <out>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns preflight-seam <root> <release> <campaign>
     python -m tests.t3_fake_vllm.rehearsal_three_campaigns collect-tiny <root> <manifest> <release> <campaign>
@@ -121,6 +121,14 @@ NVIDIA_SMI_STUB_LOG = "fake-nvidia-smi-calls.log"  # under <out>: one line per s
 NEGATIVE_GPU_PROBE_REFUSAL = "GPU_COMPUTE_PROCESS_OR_PROBE_FAILED"
 # reviewer ruling 2026-12-14 item 53: the post-resume probe's answer when resolve wrote a new record
 PROBE_WROTE_A_RECORD = "PROBE_WROTE_A_RECORD"
+# Reviewer round-20 ruling C.0 (a) points 2, 4, 5: ``--rehearse-dev`` runs the DEV rehearsal of the operator sheet
+# (section D.1) between DEV freeze and DEV collect, on Linux only (the rehearsal root is code-fixed under /workspace).
+# Pass criterion as pilot 2's C8R: PASS -> DEV goes on without asking; INCONCLUSIVE (cap stop) or NO_GO -> DEV stops
+# (stop and ask). The cap is the code's (rehearsal-cap record, pending signature).
+DEV_REHEARSAL_EXPORT = "dev-rehearsal-001"
+DEV_REHEARSAL_STEPS = ("rehearsal-hash-before", "rehearsal-init", "rehearsal-collect", "rehearsal-stop-owned",
+                       "rehearsal-verify", "rehearsal-export", "rehearsal-verify-copy", "rehearsal-check")
+DEV_REHEARSAL_COLLECT_TIMEOUT_S = 16_200.0  # the code cap (15 600 s) plus 600 s for start and stop
 # the lost run's ledger shape at the unconfirmed stop of item 50 (D6): not the replaceable CLIENT_TIMEOUT_CONFIRMED_STOP
 UNCONFIRMED_LOSS_REASON = "BUDGET_CEILING_EXCEEDED"
 
@@ -327,6 +335,37 @@ def split_gpu_stub_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str
     return {"nvidia_smi_stub": len(rest) != len(argv)}, rest
 
 
+def split_dev_rehearsal_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
+    """``--rehearse-dev`` (round-20 ruling C.0 (a) point 4; T9 S5): returns the option and the other options."""
+    rest = [a for a in argv if a != "--rehearse-dev"]
+    return {"rehearse_dev": len(rest) != len(argv)}, rest
+
+
+def dev_rehearsal_verdict(facts: dict[str, Any]) -> tuple[str, list[str]]:
+    """Pilot 2's C8R reading (guide C8R8 reading rule; round-20 ruling C.0 (a) point 5), pod side and verify-copy:
+    a collect stopped by its cap (``BUDGET_CEILING_EXCEEDED``) is INCONCLUSIVE (never rerun); any command not as
+    required, an unconfirmed stop, a missing marker or export, or a changed DEV directory is NO_GO; else PASS.
+    PASS: the operator continues without asking. INCONCLUSIVE or NO_GO: stop and ask."""
+    bad = [name for name in ("init", "stop_owned", "verify", "export", "verify_copy") if not facts.get(name)]
+    if not facts.get("marker"):
+        bad.append("marker REHEARSAL_NOT_EVIDENCE or init JSON rehearsal:true missing")
+    if not facts.get("archive"):
+        bad.append("no -REHEARSAL.tar in the export")
+    if not facts.get("copy_verified"):
+        bad.append("verify-copy did not print COPY_VERIFIED")
+    if facts.get("unsafe_unconfirmed_stop"):
+        bad.append("unconfirmed stop in the rehearsal ledger")
+    if not facts.get("dev_unchanged"):
+        bad.append("the DEV campaign directory changed")
+    if bad:
+        return "NO_GO", bad
+    if facts.get("cap_stop"):
+        return "INCONCLUSIVE", ["rehearsal collect stopped by its cap (BUDGET_CEILING_EXCEEDED); never rerun"]
+    if not facts.get("collect"):
+        return "NO_GO", ["rehearsal collect rc != 0 without a cap stop"]
+    return "PASS", []
+
+
 def split_service_profile_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
     """``--service-profile {estimate,scenario}`` (default ``estimate``). Returns the option and the remaining
     ``run`` options; an unknown profile raises ``ValueError`` (SERVICE_PROFILE_UNKNOWN)."""
@@ -521,6 +560,10 @@ class Rehearsal:
         env = {"PYTHONPATH": os.pathsep.join([str(self.chain.TESTS_ROOT), *[p for p in [self.env.get("PYTHONPATH")] if p]])}
         return [self.py, "-m", "tests.t3_fake_vllm.rehearsal_three_campaigns", "resolve-seam", str(self.root), DEV,
                 REHEARSAL_OPERATOR], env
+
+    def set_dev_rehearsal(self, on: bool) -> None:
+        """``--rehearse-dev`` (``split_dev_rehearsal_option``): the DEV rehearsal between DEV freeze and collect."""
+        self._dev_rehearsal = bool(on)
 
     def set_gpu_probe_stub(self, on: bool) -> None:
         """``--nvidia-smi-stub`` (``split_gpu_stub_option``): the negative probe, then the stub on PATH for S5a."""
@@ -832,6 +875,8 @@ class Rehearsal:
     def dev(self) -> bool:
         if not (self.campaign_front(DEV) and self.estimate(DEV) and self.freeze(DEV)):
             return False
+        if getattr(self, "_dev_rehearsal", False) and not self.dev_rehearsal():
+            return False  # C8R criterion not met: DEV stops (stop and ask)
         runs = self.run_ids_for(DEV, [("OPEN-DEV", None), ("CL-MIX1", "K04")])
         if not self.lose_run:
             ok = self.collect(DEV, runs)
@@ -853,6 +898,96 @@ class Rehearsal:
         ok = self.py_step(f"{DEV}.loss-check", DEV, lambda: self._dev_loss_check(lost))
         self.stop_verify(DEV)
         return ok
+
+    # -- round-20 ruling C.0 (a) points 2, 4, 5: the DEV rehearsal (operator sheet section D.1)
+    def dev_rehearsal_root(self) -> Path:
+        from paper1.nvidia_rehearsal import REHEARSAL_ROOT
+
+        return REHEARSAL_ROOT
+
+    def dev_rehearsal(self) -> bool:
+        """Sheet D.1 on the frozen DEV campaign: hash DEV, ``init-campaign --rehearsal --from-frozen``, the rehearsal
+        ``collect`` (no ``--spool-dir``: a rehearsal is exempt and must not write into DEV's spool), ``stop-owned``,
+        ``verify --measurement-only``, ``export``, ``verify-copy`` under ``~/paper1-results/rehearsal/``, then the C8R
+        check (``dev_rehearsal_verdict``). Off Linux every step is NOT_RUN (the rehearsal root is code-fixed under
+        ``/workspace``) and DEV goes on. Returns False when the check is not PASS."""
+        root = self.dev_rehearsal_root()
+        if not self.chain.ON_LINUX or not root.parent.is_dir():
+            for name in DEV_REHEARSAL_STEPS:
+                self.not_run(f"{DEV}.{name}", DEV, f"the rehearsal root {root} is code-fixed; Linux pod only (T9 S5)")
+            return True
+        c = self.chain
+        dev_dir = self.camp(DEV)
+        reh = root / DEV
+        before: dict[str, str] = {}
+
+        def hash_before() -> dict[str, Any]:
+            before.update(c.tree_digest(dev_dir))
+            return {"files": len(before)}
+
+        facts: dict[str, Any] = {}
+        self.py_step(f"{DEV}.rehearsal-hash-before", DEV, hash_before)
+        init_json = self.out / "dev-rehearsal-init.json"
+        facts["init"] = self.run(f"{DEV}.rehearsal-init", DEV,
+                                 [self.py, str(c.PREPARE), "init-campaign", "--campaign", DEV, "--root", str(root),
+                                  "--rehearsal", "--from-frozen", str(dev_dir)], timeout=600, stdout_to=init_json)
+        try:
+            init_ok = json.loads(init_json.read_text(encoding="utf-8")).get("rehearsal") is True
+        except (OSError, ValueError):
+            init_ok = False
+        from paper1.nvidia_rehearsal import REHEARSAL_MARKER
+
+        facts["marker"] = init_ok and (reh / REHEARSAL_MARKER).is_file()
+        if facts["init"]:
+            facts["collect"] = self.run(f"{DEV}.rehearsal-collect", DEV,
+                                        [self.ctl, "collect", "--campaign", DEV, "--root", str(root), "--manifest",
+                                         str(reh / "manifest" / "main-authorization.json"), "--release", str(c.RELEASE)],
+                                        extra_env=self.service_env(), timeout=DEV_REHEARSAL_COLLECT_TIMEOUT_S)
+            log = self.logs / f"{DEV}.rehearsal-collect.log"
+            facts["cap_stop"] = log.is_file() and "BUDGET_CEILING_EXCEEDED" in log.read_text(encoding="utf-8",
+                                                                                               errors="replace")
+            facts["stop_owned"] = self.run(f"{DEV}.rehearsal-stop-owned", DEV,
+                                           [self.ctl, "stop-owned", "--campaign", DEV, "--root", str(root)], timeout=600)
+            try:
+                ledger = json.loads((reh / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                ledger = {}
+            facts["unsafe_unconfirmed_stop"] = bool(ledger.get("unsafe_unconfirmed_stop"))
+            facts["verify"] = self.run(f"{DEV}.rehearsal-verify", DEV,
+                                       [self.ctl, "verify", "--campaign", DEV, "--root", str(root), "--measurement-only"],
+                                       timeout=1800)
+            dest = root / "exports" / DEV_REHEARSAL_EXPORT
+            facts["export"] = self.run(f"{DEV}.rehearsal-export", DEV,
+                                       [self.ctl, "export", "--campaign", DEV, "--root", str(root), "--destination",
+                                        str(dest)], timeout=1800)
+            tars = sorted(dest.glob("*-REHEARSAL.tar"))
+            sums = sorted(dest.glob("*-REHEARSAL.SHA256SUMS"))
+            facts["archive"] = bool(tars and sums)
+            if facts["archive"]:
+                # production refuses a REHEARSAL archive and receipt outside ~/paper1-results/rehearsal/ (guide C8R6)
+                home = Path(self.env.get("HOME") or Path.home()) / "paper1-results" / "rehearsal"
+                copy_dir, receipts = home / DEV_REHEARSAL_EXPORT, home / "receipts"
+                copy_dir.mkdir(parents=True, exist_ok=True)
+                receipts.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(tars[0], copy_dir / tars[0].name)
+                shutil.copy2(sums[0], copy_dir / sums[0].name)
+                vc_out = self.out / "dev-rehearsal-verify-copy.json"
+                facts["verify_copy"] = self.run(
+                    f"{DEV}.rehearsal-verify-copy", DEV,
+                    [self.py, "-m", "paper1.nvidia_commands", "verify-copy", "--archive", str(copy_dir / tars[0].name),
+                     "--sums", str(copy_dir / sums[0].name), "--receipt-out",
+                     str(receipts / f"copy-receipt-{DEV_REHEARSAL_EXPORT}.json")], timeout=1800, stdout_to=vc_out)
+                text = vc_out.read_text(encoding="utf-8") if vc_out.is_file() else ""
+                facts["copy_verified"] = "COPY_VERIFIED" in text
+        facts["dev_unchanged"] = bool(before) and c.tree_digest(dev_dir) == before
+
+        def check() -> dict[str, Any]:
+            verdict, why = dev_rehearsal_verdict(facts)
+            if verdict != "PASS":
+                raise RuntimeError(f"DEV_REHEARSAL_{verdict}: stop and ask the researcher ({'; '.join(why)})")
+            return {"verdict": verdict, "facts": facts}
+
+        return self.py_step(f"{DEV}.rehearsal-check", DEV, check)
 
     # -- R2 run 3, D6 (d): the production procedure at the forced unconfirmed stop (ruling 2026-12-11 item 50 (d))
     def resolve_dev_stop(self) -> bool:
@@ -1382,6 +1517,8 @@ def main(argv: list[str]) -> int:
         r.set_resolve_seam(not r.chain.ON_LINUX)  # the Mac host has no /proc (resolve_seam_main)
         stub, rest = split_gpu_stub_option(rest)
         r.set_gpu_probe_stub(stub["nvidia_smi_stub"])
+        rehearse, rest = split_dev_rehearsal_option(rest)
+        r.set_dev_rehearsal(rehearse["rehearse_dev"])
         if len(rest) > 2 and rest[2] == "--probe-final-reuse":
             r.final_probe_reuse_path()
             return 0

@@ -103,6 +103,9 @@ def _writes(kind: str, sub: str | None, args: argparse.Namespace) -> list[str]:
         return [f"{args.output_dir}/stage-manifest.json", f"{args.output_dir}/authorization.request.json"]
     if (kind, sub) == ("sign", "sign"):
         return [str(args.authorization)]
+    if (kind, sub) == ("prep", "init-campaign") and getattr(args, "rehearsal", False):
+        # round-20 ruling C.0 (a), sheet D.1: the rehearsal copy of the frozen campaign carries its main authorization
+        return [f"{args.root}/{args.campaign}/manifest/main-authorization.json"]
     return []
 
 

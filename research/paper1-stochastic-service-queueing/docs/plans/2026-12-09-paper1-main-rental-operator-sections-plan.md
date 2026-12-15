@@ -344,3 +344,33 @@ paper1ctl resolve-unconfirmed-stop --campaign "${MR_CAMPAIGN}" --root "${PAPER1_
 ## D. Rehearsal
 
 The three-campaign rehearsal driver runs sections A and B on the T3 fake engine only when asked: `--lose-open-dev-selection-run` (fake-hardware switch: the first replaceable DEV OPEN-DEV SELECTION run in DEV run-table order loses its first measured request to a stall past the 300 s client timeout, so it ends PARTIAL `CLIENT_TIMEOUT_CONFIRMED_STOP`) and `--topup STAGE/CELL` (repeatable; stands in for the Mac-side gate). Section C is the driver's default FINAL path. Mac part: `mac-fit-dev <DEV copy> <asset root> <out>` passes the replacement directory beside the DEV copy when it holds a selection. Driver: `tests/t3_fake_vllm/rehearsal_three_campaigns.py`; tests: `tests/test_rehearsal_contingent_stages.py`.
+
+### D.1 DEV rehearsal on the pod (reviewer round-20 ruling C.0 (a) points 2, 4, 5)
+
+Only DEV (7B) is rehearsed; DEV-3B, FINAL, top-up and replacement are refused by the code (`REHEARSAL_NOT_FOR_CAMPAIGN`). When: after DEV `freeze` (P1's DEV section), before the DEV `collect`, on the same pod. The rehearsal set is the code's (`select_rehearsal_runs`: the first run in plan order of each stage family, plus the L7 runs; ruling C.0 (a) 1) at reduced targets. **Cap: per the rehearsal-cap record, pending signature** (the code enforces its rehearsal cap; no `--max-seconds` here). The rehearsal root `/workspace/rehearsal` is fixed in the code. The rehearsal collect takes **no `--spool-dir`**: a rehearsal is exempt from `SPOOL_DIR_REQUIRED`, and its units must never go into DEV's spool. Nothing of the rehearsal is evidence or cited (decision 2026-11-20 §9).
+
+Before (pilot 2 C8R1): hash the DEV directory.
+
+```sh
+(cd "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > /workspace/dev-hash-before-rehearsal.txt; wc -l < /workspace/dev-hash-before-rehearsal.txt
+```
+
+Init (C8R2; pass: JSON `"rehearsal": true` and `REHEARSAL_NOT_EVIDENCE` present), collect in `tmux` and stop (C8R3), verify and export (C8R4):
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign nvidia-campaign-v4-dev --root /workspace/rehearsal --rehearsal --from-frozen "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev"
+paper1ctl collect --campaign nvidia-campaign-v4-dev --root /workspace/rehearsal --manifest /workspace/rehearsal/nvidia-campaign-v4-dev/manifest/main-authorization.json --release "${PAPER1_RELEASE_MANIFEST}"
+paper1ctl stop-owned --campaign nvidia-campaign-v4-dev --root /workspace/rehearsal
+paper1ctl verify --campaign nvidia-campaign-v4-dev --root /workspace/rehearsal --measurement-only
+paper1ctl export --campaign nvidia-campaign-v4-dev --root /workspace/rehearsal --destination /workspace/rehearsal/exports/dev-rehearsal-001
+```
+
+After (C8R5): the DEV directory must be unchanged.
+
+```sh
+(cd "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" && find . -type f -print0 | sort -z | xargs -0 sha256sum) | diff /workspace/dev-hash-before-rehearsal.txt - && echo DEV-UNCHANGED
+```
+
+Mac (C8R6–C8R8 of the rental-1 operator guide, `docs/plans/2026-11-18-paper1-pilot-v4-rental1-operator-guide-plan.md`, with campaign `nvidia-campaign-v4-dev` and folder `dev-rehearsal-001` in place of the pilot's): copy the export under `~/paper1-results/rehearsal/dev-rehearsal-001/`, `verify-copy` (`COPY_VERIFIED`, `REHEARSAL`), then `measurement_report_v4` and `diagnostics_v4` with `--rehearsal` (rc 0) and the report without the flag (rc 2), read by the C8R8 reading rule: every check computable, no rehearsal number compared with any threshold. The PILOT-E6 and NOSAMPLER rows of the C8R8 table do not apply to DEV (no such runs).
+
+**Pass criterion (ruling C.0 (a) point 5, as pilot 2's C8R).** PASS: init, collect, stop-owned, verify and export as required (export holds `nvidia-campaign-v4-dev-REHEARSAL.tar`), no unconfirmed stop in the rehearsal ledger, `DEV-UNCHANGED`, `verify-copy` `COPY_VERIFIED`, report and diagnostics as required → **the operator continues to the DEV collect without asking**. Fail → **stop and ask the researcher**: any command refused or crashed, a row not as required, no `DEV-UNCHANGED` (no-go); a collect stopped by its cap (`BUDGET_CEILING_EXCEEDED`: INCONCLUSIVE, the researcher decides; never rerun the rehearsal collect, never a second `init-campaign --rehearsal`, `REHEARSAL_TARGET_EXISTS`); an unconfirmed stop (the researcher decides whether to resolve it, pilot 2 C8R3b). The R2 driver runs this section with `--rehearse-dev` (T9 S5; `Rehearsal.dev_rehearsal`, verdict `dev_rehearsal_verdict`); off Linux it records the steps NOT_RUN.
