@@ -158,11 +158,31 @@ def sha(path: Path) -> str:
 # --- the "Mac-side values" table -----------------------------------------------------------------------------------
 
 
+FINAL_WORKLOAD_MANIFEST = "workload/manifest.json"
+WORKLOAD_MANIFEST_NOT_IN_INVENTORY = "FINAL_WORKLOAD_MANIFEST_NOT_IN_INVENTORY"
+
+
+def final_workload_manifest_sha256(final_copy: Path) -> str:
+    """``MR_FINAL_WORKLOAD_MANIFEST_SHA256`` (reviewer round-20 ruling B.1): the SHA-256 that the FINAL copy's
+    ``manifest/export-inventory.json`` records for ``workload/manifest.json`` (checked by ``verify-copy``). Never the
+    release descriptor's ``workload_assets_v2`` digest and never a re-hash of the file. A missing or malformed entry
+    refuses (``FINAL_WORKLOAD_MANIFEST_NOT_IN_INVENTORY``): the schedule hashes are then not computed."""
+    inv_path = Path(final_copy) / "manifest" / "export-inventory.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    files = inv.get("files") if isinstance(inv, dict) else None
+    entry = files.get(FINAL_WORKLOAD_MANIFEST) if isinstance(files, dict) else None
+    sha = entry.get("sha256") if isinstance(entry, dict) else None
+    if not (isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha)):
+        raise ValueError(f"{WORKLOAD_MANIFEST_NOT_IN_INVENTORY}: {inv_path} has no sha256 entry for "
+                         f"{FINAL_WORKLOAD_MANIFEST}")
+    return sha
+
+
 def derive_initial(copies: Path, results: Path, scratch: Path, release_commit: str) -> dict[str, str]:
     from analysis.preregistered import sealed_final as sf
 
     final = copies / FINAL
-    inv = json.loads((final / "manifest" / "export-inventory.json").read_text(encoding="utf-8"))
+    workload_manifest_sha256 = final_workload_manifest_sha256(final)  # ruling B.1: before any other value
     return {
         "MR_COPIES": str(copies), "MR_RESULTS": str(results),
         "MR_ASSET_ROOT": str(copies / DEV / "workload"), "MR_ASSET_ROOT_3B": str(copies / DEV3 / "workload"),
@@ -170,7 +190,7 @@ def derive_initial(copies: Path, results: Path, scratch: Path, release_commit: s
         "MR_FINAL_ARCHIVE": str(min((scratch / "copies" / FINAL).glob("*.tar"))),
         "MR_FINAL_COPY_RECEIPT": str(scratch / "receipts" / FINAL / "copy-receipt.json"),
         "MR_FINAL_OPENING_LOG": str(sf.opening_log_path(final, FINAL)),
-        "MR_FINAL_WORKLOAD_MANIFEST_SHA256": str(inv["files"]["workload/manifest.json"]["sha256"]),
+        "MR_FINAL_WORKLOAD_MANIFEST_SHA256": workload_manifest_sha256,
         "MR_ANALYSIS_CHECKOUT": str(REPO), "MR_RELEASE_CHECKOUT": str(REPO), "MR_RELEASE_COMMIT": release_commit,
         "MR_RELEASE_PYTHON": sys.executable,
         "MR_PRE_FINAL_GATE": str(results / "h1b-scv1.json"), "MR_WP5_DECISION": str(results / "wp5-decision.json"),
@@ -302,7 +322,11 @@ def main(argv: list[str]) -> int:
     have = {cid: r.extract(cid) for cid in (DEV, DEV3, FINAL, REPL, TOPUP)}
     if not (have[DEV] and have[FINAL]):
         return 2
-    values = derive_initial(r.copies, r.res, scratch, release_commit)
+    try:
+        values = derive_initial(r.copies, r.res, scratch, release_commit)
+    except ValueError as exc:  # ruling B.1: no inventory entry for the FINAL workload manifest -> refuse
+        r.record("MR_FINAL_WORKLOAD_MANIFEST_SHA256", None, 0.0, "REFUSED", str(exc))
+        return 2
     case = Case(replacement=have[REPL], topup=have[TOPUP], kernel=True, eligible=False)
     r.record("case", 0, 0.0, "INFO", "", case=case.__dict__, sheet_sha256=sha(SHEET))
     train_proc = None

@@ -1,0 +1,86 @@
+"""The main-rental cap variables (reviewer round-20 ruling C.1 items 5-8; P1 §3.3 cap table).
+
+``docs/plans/2026-12-05-paper1-main-rental-scripts/mr-caps.env`` holds the ``MR_*`` caps the operator sheet's stage
+calls and cost approvals take. No test in this repository reads the records branch, so P1's table is pinned here as
+data: P1 = ``docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md`` at ``02c6961`` (records branch,
+DRAFT), §3.3. A change of P1's table changes the file and this pin in the same commit.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import subprocess
+from decimal import Decimal
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CAPS = ROOT / "docs" / "plans" / "2026-12-05-paper1-main-rental-scripts" / "mr-caps.env"
+SHEET = ROOT / "docs" / "plans" / "2026-12-09-paper1-main-rental-operator-sections-plan.md"
+RATE = Decimal("2.19")
+
+# P1 02c6961 §3.3: row -> (variable prefix, expected h, cap h, --max-seconds, cap USD at 2.19)
+P1_TABLE = {
+    2: ("MR_DEV_QUALIFY", Decimal("1.3"), Decimal("2.6"), 9360, Decimal("5.7")),
+    3: ("MR_DEV_ESTIMATE", Decimal("1.625"), Decimal("2.65"), 9540, Decimal("5.9")),
+    5: ("MR_DEV_COST", Decimal("37.33"), Decimal("56.0"), 201600, Decimal("122.7")),
+    6: ("MR_DEV3B_QUALIFY", Decimal("1.3"), Decimal("2.6"), 9360, Decimal("5.7")),
+    7: ("MR_DEV3B_ESTIMATE", Decimal("1.625"), Decimal("2.65"), 9540, Decimal("5.9")),
+    8: ("MR_DEV3B_COST", Decimal("12.82"), Decimal("19.3"), 69480, Decimal("42.3")),
+    10: ("MR_REPL_QUALIFY", Decimal("3.46"), Decimal("5.2"), 18720, Decimal("11.4")),
+    11: ("MR_REPL_COST", Decimal("6.63"), Decimal("10.0"), 36000, Decimal("21.9")),
+    12: ("MR_TOPUP_QUALIFY", Decimal("3.92"), Decimal("5.9"), 21240, Decimal("13.0")),
+    13: ("MR_TOPUP_COST", Decimal("4.0"), Decimal("6.0"), 21600, Decimal("13.2")),
+    14: ("MR_FINAL_QUALIFY", Decimal("3.92"), Decimal("5.9"), 21240, Decimal("13.0")),
+    15: ("MR_FINAL_COST", Decimal("67.7"), Decimal("101.6"), 365760, Decimal("222.6")),
+    16: ("MR_FINAL_CLOSING", Decimal("1.2"), Decimal("1.8"), 6480, Decimal("4.0")),
+}
+P1_WHOLE_RENTAL = (Decimal("131.3"), Decimal("197.0"), Decimal("431.5"))
+
+
+def _values() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for raw in CAPS.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line:
+            key, sep, value = line.partition("=")
+            assert sep and re.fullmatch(r"MR_[A-Z0-9_]+", key) and value, raw
+            assert key not in out, f"{key} set twice"
+            out[key] = value
+    return out
+
+
+def test_the_cap_file_equals_p1s_table() -> None:
+    v = _values()
+    assert Decimal(v["MR_RATE"]) == RATE
+    for row, (name, _expected, _hours, seconds, usd) in P1_TABLE.items():
+        assert int(v[f"{name}_S"]) == seconds, row
+        assert Decimal(v[f"{name}_USD"]) == usd, row
+    assert (Decimal(v["MR_RENTAL_CAP_H"]), Decimal(v["MR_RENTAL_CAP_USD"])) == P1_WHOLE_RENTAL[1:]
+    named = {f"{n}_{s}" for n, *_r in P1_TABLE.values() for s in ("S", "USD")}
+    assert set(v) == named | {"MR_RATE", "MR_RENTAL_CAP_H", "MR_RENTAL_CAP_USD"}  # nothing that P1 does not set
+
+
+def test_the_table_follows_p1s_rule() -> None:
+    """seconds = hours x 3600; USD = hours x rate rounded up to 0.1 (note B); expected / cap <= 0.70 (L6, item 7)."""
+    for row, (_name, expected, hours, seconds, usd) in P1_TABLE.items():
+        assert seconds == int(hours * 3600), row
+        assert usd == Decimal(math.ceil(hours * RATE * 10)) / 10, row
+        assert expected / hours <= Decimal("0.70"), row
+    expected, hours, usd = P1_WHOLE_RENTAL
+    assert hours == Decimal(math.ceil(expected * Decimal("1.5") * 10)) / 10
+    assert usd == Decimal(math.ceil(hours * RATE * 10)) / 10
+
+
+def test_every_cap_variable_the_sheet_uses_is_in_the_file() -> None:
+    sheet = SHEET.read_text(encoding="utf-8")
+    used = set(re.findall(r"\$\{(MR_[A-Z0-9_]*(?:_S|_USD|RATE))\}", sheet))
+    assert {"MR_REPL_QUALIFY_S", "MR_TOPUP_QUALIFY_USD", "MR_FINAL_CLOSING_S", "MR_RATE"} <= used
+    assert used <= set(_values())
+    assert "mr-caps.env" in sheet
+
+
+def test_the_file_sources_in_bash() -> None:
+    done = subprocess.run(["bash", "-c", 'set -eu; . "$0"; echo "$MR_DEV_COST_S $MR_FINAL_COST_USD $MR_RATE"', str(CAPS)],
+                          capture_output=True, text=True, check=True)
+    assert done.stdout.split() == ["201600", "222.6", "2.19"]

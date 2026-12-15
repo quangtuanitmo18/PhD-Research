@@ -308,3 +308,41 @@ def test_the_train_only_report_runs_before_evaluate_and_does_not_hold_the_freeze
     assert k_report < k_eval and max(freezes) < k_eval
     text = DOC.read_text(encoding="utf-8")
     assert "`freeze` does not wait for it" in text and "test -s \"${MR_RESULTS}/gap1-6b-train-report.json\"" in text
+
+
+# Reviewer round-20 ruling B.1: the C.3 sh line sets MR_FINAL_WORKLOAD_MANIFEST_SHA256 from the FINAL copy's inventory
+# entry for workload/manifest.json (never a re-hash) and stops when the entry is missing; schedule-hashes takes it.
+
+
+def test_the_schedule_hashes_digest_comes_from_the_final_inventory_entry(tmp_path: Path) -> None:
+    import hashlib
+    import os
+    import subprocess
+    import sys
+
+    (line,) = [b for b in _sh_blocks() if b.startswith("MR_FINAL_WORKLOAD_MANIFEST_SHA256=")]
+    line = line.replace("$(python3 ", f"$({sys.executable} ", 1)
+    final = tmp_path / "nvidia-campaign-v4-final"
+    (final / "manifest").mkdir(parents=True)
+    (final / "workload").mkdir()
+    (final / "workload" / "manifest.json").write_text("{}", encoding="utf-8")
+
+    def run(files: dict) -> subprocess.CompletedProcess:
+        (final / "manifest" / "export-inventory.json").write_text(json.dumps({"files": files}), encoding="utf-8")
+        env = {**os.environ, "MR_COPIES": str(tmp_path)}
+        return subprocess.run(["sh", "-c", line + '\nprintf "value=%s\\n" "${MR_FINAL_WORKLOAD_MANIFEST_SHA256:-}"'],
+                              env=env, capture_output=True, text=True, check=False)
+
+    entry = "b" * 64
+    assert entry != hashlib.sha256(b"{}").hexdigest()
+    done = run({"workload/manifest.json": {"sha256": entry}})
+    assert f"MR_FINAL_WORKLOAD_MANIFEST_SHA256={entry}" in done.stdout and f"value={entry}" in done.stdout
+    assert "STOP" not in done.stdout
+    for files in ({}, {"workload/manifest.json": {"bytes": 2}}):
+        done = run(files)
+        assert "STOP: no workload/manifest.json entry" in done.stdout and "value=\n" in done.stdout
+        assert "FINAL_WORKLOAD_MANIFEST_NOT_IN_INVENTORY" in done.stderr
+    text = DOC.read_text(encoding="utf-8")
+    sched = next(ln for ln in _command_lines() if ln.startswith("python -m analysis.adapter schedule-hashes "))
+    assert '--expected-asset-manifest-sha256 "${MR_FINAL_WORKLOAD_MANIFEST_SHA256}"' in sched
+    assert text.index("MR_FINAL_WORKLOAD_MANIFEST_SHA256=$(") < text.index(sched)

@@ -107,3 +107,69 @@ def test_substitute_refuses_an_unset_value() -> None:
     with pytest.raises(KeyError, match="MR_X"):
         ms.substitute(["--a", "${MR_X}/y"], {})
     assert ms.substitute(["${MR_A}/b"], {"MR_A": "/r"}) == ["/r/b"]
+
+
+# Reviewer round-20 ruling B.1: --expected-asset-manifest-sha256 of schedule-hashes is the FINAL copy's inventory entry
+# for workload/manifest.json (checked by verify-copy), never a re-hash and never the release descriptor's digest.
+
+
+def _final_copy(tmp: Path, files: dict) -> Path:
+    import json
+
+    final = tmp / "copies" / ms.FINAL
+    (final / "manifest").mkdir(parents=True)
+    (final / "workload").mkdir()
+    (final / "workload" / "manifest.json").write_text('{"bytes": "whose hash is not the entry"}', encoding="utf-8")
+    (final / "manifest" / "export-inventory.json").write_text(
+        json.dumps({"schema_version": "paper1-nvidia-export-inventory-v1", "files": files}), encoding="utf-8")
+    return final
+
+
+def test_the_runner_reads_the_workload_manifest_digest_from_the_final_inventory(tmp_path: Path) -> None:
+    import hashlib
+
+    entry = "a" * 64
+    final = _final_copy(tmp_path, {"workload/manifest.json": {"sha256": entry, "bytes": 3}})
+    rehash = hashlib.sha256((final / "workload" / "manifest.json").read_bytes()).hexdigest()
+    assert rehash != entry
+    assert ms.final_workload_manifest_sha256(final) == entry
+    (final / "x.tar").write_bytes(b"")  # MR_FINAL_ARCHIVE: <scratch>/copies/<FINAL>/*.tar (here the same folder)
+    values = ms.derive_initial(tmp_path / "copies", tmp_path / "res", tmp_path, "c0ffee")
+    assert values["MR_FINAL_WORKLOAD_MANIFEST_SHA256"] == entry
+
+
+@pytest.mark.parametrize("files", [{}, {"workload/manifest.json": {}}, {"workload/manifest.json": {"sha256": "x"}},
+                                   {"workload/other.json": {"sha256": "a" * 64}}])
+def test_the_runner_refuses_without_the_inventory_entry(tmp_path: Path, files: dict) -> None:
+    final = _final_copy(tmp_path, files)
+    with pytest.raises(ValueError, match=ms.WORKLOAD_MANIFEST_NOT_IN_INVENTORY):
+        ms.final_workload_manifest_sha256(final)
+    with pytest.raises(ValueError, match=ms.WORKLOAD_MANIFEST_NOT_IN_INVENTORY):
+        ms.derive_initial(tmp_path / "copies", tmp_path / "res", tmp_path, "c0ffee")
+
+
+def test_main_stops_before_any_step_without_the_inventory_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    _final_copy(tmp_path, {})
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(ms.Runner, "extract", lambda self, cid: cid in (ms.DEV, ms.FINAL))
+    ran: list = []
+    monkeypatch.setattr(ms.Runner, "run", lambda self, *a, **k: ran.append(a))
+    monkeypatch.setattr(ms.Runner, "__init__", _runner_init(tmp_path))
+    assert ms.main([str(tmp_path), "label", "c0ffee"]) == 2
+    assert not ran
+    rows = [json.loads(x) for x in (tmp_path / "runner.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert rows[-1]["step"] == "MR_FINAL_WORKLOAD_MANIFEST_SHA256" and rows[-1]["status"] == "REFUSED"
+    assert ms.WORKLOAD_MANIFEST_NOT_IN_INVENTORY in rows[-1]["reason"]
+
+
+def _runner_init(tmp: Path):
+    def init(self, scratch: Path, label: str) -> None:
+        self.scratch = scratch
+        self.copies = tmp / "copies"
+        self.res = tmp / "res"
+        self.logs = tmp / "logs"
+        self.log = tmp / "runner.jsonl"
+
+    return init
