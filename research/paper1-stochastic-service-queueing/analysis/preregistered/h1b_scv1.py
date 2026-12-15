@@ -14,6 +14,13 @@ the request interval as a descriptive sensitivity; it never decides H1b and neve
 Split isolation: rows come from ``campaign_rows.load_rows`` with TRAIN only; SELECTION and FINAL are
 never read and nothing is fitted. The output is written once (``write_once``) and the console shows
 only the direction and the interval.
+
+A lost K01 run (reviewer round-19 ruling item 66, Category A; a reading of DR-1 H1b with a missing input): when one
+(or both) of the two K01 runs is not COMPLETE in the DEV ledger and has no run-limits L5 rerun still due (PARTIAL or FAILED,
+``nvidia_replacement.l5_rerun_still_due`` false), the report has status ``NOT_EVALUATED`` with the reason and the run
+id; SCV1 is never computed on other data (no top-up rows, no third seed; rule Q41 does not apply to H1b). ``freeze``
+accepts that report, writes no prediction, and H1b is NOT_EVALUATED at ``evaluate``. A run not yet run, or one whose
+L5 rerun is still due, is refused (DEV is not complete), as is a seed with no ledger entry.
 """
 
 from __future__ import annotations
@@ -23,7 +30,7 @@ import json
 import random
 import statistics
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
@@ -49,6 +56,14 @@ WRITTEN_BEFORE_FINAL_ASSERTED_BY: Final = (
 )
 OVER, UNDER, NOT_APPLICABLE = (
     "L1_OVER_PREDICTS_P99_AT_0_92", "L1_UNDER_PREDICTS_P99_AT_0_92", "NOT_APPLICABLE",
+)
+# reviewer round-19 ruling item 66: one K01 run lost (not COMPLETE, no L5 rerun still due)
+NOT_EVALUATED: Final = "NOT_EVALUATED"
+K01_RUN_LOST: Final = "H1B_K01_RUN_LOST"
+LOST_STATUSES: Final = ("PARTIAL", "FAILED")  # = wp5_gates.G2_LOST_STATUSES (a run ended without being COMPLETE)
+NOT_EVALUATED_RULE: Final = (
+    "reviewer round-19 ruling item 66 (Category A): a reading of DR-1 H1b with a missing input; SCV1 is not computed "
+    "on other data; freeze records no prediction; H1b is NOT_EVALUATED at evaluate"
 )
 
 
@@ -121,8 +136,46 @@ def predicted_direction(ci95: Sequence[float]) -> str:
     return NOT_APPLICABLE
 
 
+def _k01_ledger_entries(campaign_dir: Path, seed: int) -> list[tuple[str, Mapping[str, Any]]]:
+    """(run id, ledger entry) of the main model's TRAIN CL-MIX1 K01 runs of ``seed`` (the v4 run id names the stage
+    and the cell, ``<campaign>-<model>-CL-MIX1-K01-<mode>-seed<n>``; the ledger has no cell field)."""
+    ledger = json.loads((Path(campaign_dir) / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
+    runs = ledger.get("runs") if isinstance(ledger, dict) else None
+    if not isinstance(runs, dict):
+        raise ValueError("H1b: the DEV ledger has no runs")  # noqa: TRY004 (malformed file)
+    return sorted(
+        (str(rid), e) for rid, e in runs.items()
+        if isinstance(e, Mapping) and e.get("model_id") == MODEL and e.get("stage") == STAGE
+        and str(e.get("split")).upper() == "TRAIN" and e.get("replicate_seed") == seed
+        and f"-{STAGE}-{CELL}-" in str(rid))
+
+
+def _lost_k01_runs(campaign_dir: Path, missing: Sequence[int]) -> list[dict[str, Any]]:
+    """The lost K01 run of each seed in ``missing`` (no COMPLETE rows loaded): PARTIAL or FAILED with no L5 rerun
+    still due. Anything else refuses (a seed with no ledger entry, a run not yet run, a rerun still due, a COMPLETE
+    run whose rows were not loaded)."""
+    from paper1.nvidia_replacement import l5_rerun_still_due
+
+    out: list[dict[str, Any]] = []
+    for seed in missing:
+        entries = _k01_ledger_entries(campaign_dir, seed)
+        if len(entries) != 1:
+            raise ValueError(
+                f"H1b needs the TRAIN {STAGE} {CELL} runs of seeds 11 and 29 ({MODEL}); seed {seed} has "
+                f"{len(entries)} K01 ledger entr{'y' if len(entries) == 1 else 'ies'}")
+        rid, entry = entries[0]
+        status = entry.get("status")
+        if status not in LOST_STATUSES or l5_rerun_still_due(entry):
+            why = "an L5 rerun is still due" if l5_rerun_still_due(entry) else f"ledger status {status!r}"
+            raise ValueError(
+                f"H1b: the K01 run {rid} (seed {seed}) has no rows and is not lost ({why}); DEV is not complete")
+        out.append({"run_id": rid, "seed": seed, "ledger_status": status, "ledger_reason": entry.get("reason")})
+    return out
+
+
 def h1b_from_campaign(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
-    """SCV1 of the TRAIN K01 runs (seeds 11 and 29) of the main model, with its predicted direction."""
+    """SCV1 of the TRAIN K01 runs (seeds 11 and 29) of the main model, with its predicted direction; or, with one of
+    the two runs lost, a NOT_EVALUATED report naming it (reviewer round-19 ruling item 66)."""
     from analysis.preregistered.campaign_rows import load_rows
 
     loaded = load_rows(Path(campaign_dir), Path(asset_root), splits=["TRAIN"])
@@ -141,9 +194,25 @@ def h1b_from_campaign(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
             service_s.append(row.s_ms / 1000.0)
             prompt_ids.append(row.prompt_id)
     if seeds != set(SEEDS):
-        raise ValueError(
-            f"H1b needs the TRAIN {STAGE} {CELL} runs of seeds 11 and 29 ({MODEL}); found seeds {sorted(seeds)}"
-        )
+        lost = _lost_k01_runs(Path(campaign_dir), [s for s in SEEDS if s not in seeds])
+        named = "; ".join(f"{e['run_id']} (seed {e['seed']}) is {e['ledger_status']} ({e['ledger_reason']})"
+                          for e in lost)
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "rule_record": RULE_RECORD,
+            "stage": STAGE, "cell_id": CELL, "seeds": list(SEEDS), "model_id": MODEL, "split": "TRAIN",
+            "status": NOT_EVALUATED,
+            "reason": (f"{K01_RUN_LOST}: the K01 run {named}, with no L5 rerun still due; SCV1 is not computed on "
+                       "other data"),
+            "lost_runs": lost,
+            "not_evaluated_rule": NOT_EVALUATED_RULE,
+            "ledger_sha256": loaded.ledger_sha256,
+            "asset_manifest_sha256": loaded.asset_manifest_sha256,
+            "run_ids": sorted(run_ids),
+            "written_before_final_collection": True,
+            "computed_at_utc": sealed_final.utc_now(),
+            "written_before_final_asserted_by": WRITTEN_BEFORE_FINAL_ASSERTED_BY,
+        }
     interval = scv1_interval(service_s, repetitions=REPETITIONS)
     return {
         "schema_version": SCHEMA_VERSION,
@@ -204,6 +273,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except FileExistsError:
         print(f"refusing to overwrite {args.out}", file=sys.stderr)
         return 2
+    if result.get("status") == NOT_EVALUATED:
+        print(json.dumps({"status": NOT_EVALUATED, "reason": result["reason"]}, sort_keys=True))
+        return 0
     print(json.dumps({"direction": result["direction"], "ci95": result["ci95"]}, sort_keys=True))
     return 0
 

@@ -203,3 +203,88 @@ def test_campaign_reports_the_cluster_sensitivity_beside_the_primary_interval(tm
     assert sens["decides_h1b"] is False
     assert sens["record"] == h.CLUSTER_RECORD
     assert sens == h.scv1_cluster_interval([p for p, _ in shared] * 2, service, repetitions=200)
+
+
+# --- Reviewer round-19 ruling item 66: one K01 run lost (not COMPLETE, no L5 rerun still due) -------------------
+
+DEV_ID = "nvidia-campaign-v4-dev"
+
+
+def _k01(seed: int) -> str:
+    return f"{DEV_ID}-main7b-CL-MIX1-K01-NATURAL_EOS-seed{seed}"
+
+
+def _lost_tree(tmp_path: Path, *, status: str = "PARTIAL", reason: str | None = "BUDGET_CEILING_EXCEEDED",
+               attempts: int | None = None) -> tuple[Path, Path]:
+    rng = random.Random(11)
+    s11 = [1000.0 * math.exp(rng.gauss(0.0, 0.3)) for _ in range(40)]
+    s29 = [1000.0 * math.exp(rng.gauss(0.0, 0.3)) for _ in range(40)]
+    runs = [
+        RunSpec(_k01(11), "K01", "TRAIN", 11, "NATURAL_EOS", _attempts("a", s11), stage="CL-MIX1"),
+        RunSpec(_k01(29), "K01", "TRAIN", 29, "NATURAL_EOS", _attempts("d", s29), stage="CL-MIX1", status=status),
+        # a third TRAIN seed of another cell and a top-up-like extra run: never read in the place of seed 29
+        RunSpec(f"{DEV_ID}-main7b-CL-MIX1-K02-NATURAL_EOS-seed29", "K02", "TRAIN", 29, "NATURAL_EOS",
+                _attempts("c", [99999.0] * 40), stage="CL-MIX1"),
+    ]
+    campaign, assets = build_campaign(tmp_path, runs, campaign_id=DEV_ID)
+    ledger_path = campaign / "manifest" / "campaign-ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    ledger["runs"][_k01(29)]["reason"] = reason
+    if attempts is not None:
+        ledger["runs"][_k01(29)]["attempts"] = [{"n": i} for i in range(attempts)]
+    ledger_path.write_text(json.dumps(ledger))
+    return campaign, assets
+
+
+@pytest.mark.parametrize("status", ["PARTIAL", "FAILED"])
+def test_a_lost_k01_run_gives_a_not_evaluated_report_naming_it(tmp_path: Path, monkeypatch, status: str) -> None:
+    campaign, assets = _lost_tree(tmp_path, status=status)
+    monkeypatch.setattr(h, "REPETITIONS", 50)
+    out = h.h1b_from_campaign(campaign, assets)
+    assert out["status"] == h.NOT_EVALUATED == "NOT_EVALUATED"
+    assert out["schema_version"] == h.SCHEMA_VERSION  # the schema freeze --pre-final-gate accepts
+    assert out["reason"].startswith(h.K01_RUN_LOST) and _k01(29) in out["reason"]
+    assert out["lost_runs"] == [{"run_id": _k01(29), "seed": 29, "ledger_status": status,
+                                 "ledger_reason": "BUDGET_CEILING_EXCEEDED"}]
+    # never computed on other data: no SCV, no interval, no direction, no cluster sensitivity
+    for key in ("scv1", "ci95", "direction", "n", "prompt_cluster_sensitivity", "repetitions"):
+        assert key not in out
+    assert out["run_ids"] == [_k01(11)] and len(out["ledger_sha256"]) == 64
+
+
+def test_the_cli_writes_the_not_evaluated_report_and_prints_its_reason(tmp_path: Path, capsys) -> None:
+    campaign, assets = _lost_tree(tmp_path)
+    out = tmp_path / "h1b.json"
+    assert h.main(["--campaign-dir", str(campaign), "--asset-root", str(assets), "--out", str(out)]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["status"] == "NOT_EVALUATED" and _k01(29) in printed["reason"]
+    assert json.loads(out.read_text("utf-8"))["status"] == "NOT_EVALUATED"
+
+
+def test_a_k01_run_with_an_l5_rerun_still_due_is_refused(tmp_path: Path) -> None:
+    # FAILED WARMUP_TIMEOUT after one attempt: run-limits L5 reruns it at the end of the campaign; DEV is not complete
+    campaign, assets = _lost_tree(tmp_path, status="FAILED", reason="WARMUP_TIMEOUT", attempts=1)
+    with pytest.raises(ValueError, match="L5 rerun is still due"):
+        h.h1b_from_campaign(campaign, assets)
+    # after the rerun (two attempts) it is lost
+    other = tmp_path / "after"
+    other.mkdir()
+    campaign2, assets2 = _lost_tree(other, status="FAILED", reason="WARMUP_TIMEOUT", attempts=2)
+    assert h.h1b_from_campaign(campaign2, assets2)["status"] == "NOT_EVALUATED"
+
+
+def test_a_k01_run_not_yet_run_is_refused(tmp_path: Path) -> None:
+    campaign, assets = _lost_tree(tmp_path, status="PLANNED_NOT_STARTED", reason=None)
+    with pytest.raises(ValueError, match="not lost"):
+        h.h1b_from_campaign(campaign, assets)
+
+
+def test_both_k01_runs_lost_name_both(tmp_path: Path) -> None:
+    campaign, assets = _lost_tree(tmp_path)
+    ledger_path = campaign / "manifest" / "campaign-ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    ledger["runs"][_k01(11)].update(status="FAILED", reason="DRAIN_FAILED")
+    ledger_path.write_text(json.dumps(ledger))
+    out = h.h1b_from_campaign(campaign, assets)
+    assert out["status"] == "NOT_EVALUATED" and [e["seed"] for e in out["lost_runs"]] == [11, 29]
+    assert _k01(11) in out["reason"] and _k01(29) in out["reason"] and out["run_ids"] == []

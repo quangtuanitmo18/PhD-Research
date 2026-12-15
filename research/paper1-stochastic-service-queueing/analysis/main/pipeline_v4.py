@@ -3351,6 +3351,8 @@ def h1b_check_v4(cells: Mapping[str, Any], h1b: Mapping[str, Any]) -> dict[str, 
     direction = h1b.get("direction")
     base = {"rule": "DR-1 H1b (secondary, direction)", "predicted_direction": direction,
             "recorded": dict(h1b)}
+    if h1b.get("status") == NOT_EVALUATED:  # reviewer round-19 ruling item 66: a K01 run lost before FINAL
+        return {**base, "status": NOT_EVALUATED, "reason": f"H1b not evaluated before FINAL: {h1b.get('reason')}"}
     if direction not in (OVER, UNDER, NOT_APPLICABLE):
         return {**base, "status": NOT_EVALUATED, "reason": "no H1b direction recorded in the freeze"}
     if direction == NOT_APPLICABLE:
@@ -4709,6 +4711,16 @@ def _h1b_of(path: Path | None, fit: DevFit) -> tuple[dict[str, Any] | None, str 
         raise ValueError(f"--pre-final-gate {path} is not a {H1B_REPORT_SCHEMA} report (h1b_scv1)")
     if body.get("ledger_sha256") != fit.provenance.get("ledger_sha256"):
         raise ValueError("--pre-final-gate: the H1b report's ledger_sha256 is not the DEV fit's ledger")
+    from analysis.preregistered.h1b_scv1 import NOT_EVALUATED as H1B_NOT_EVALUATED
+
+    if "status" in body:
+        # reviewer round-19 ruling item 66: a lost K01 run; the report names it and carries no prediction
+        lost = body.get("lost_runs")
+        if (body["status"] != H1B_NOT_EVALUATED or not isinstance(body.get("reason"), str) or not body["reason"]
+                or not isinstance(lost, list) or not lost or "direction" in body or "ci95" in body):
+            raise ValueError(f"--pre-final-gate {path}: an H1b report with a status must be NOT_EVALUATED with a "
+                             "reason and its lost runs, and no direction (h1b_scv1)")
+        return {**body, "source_file_sha256": sha}, sha
     return {**body, "status": "RECORDED", "source_file_sha256": sha}, sha
 
 
