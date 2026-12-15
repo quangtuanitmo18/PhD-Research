@@ -88,6 +88,28 @@ def test_the_unconfirmed_stop_reason_is_left_out_when_no_record_names_the_run(tm
     assert entry["reason"] == pv4.LOST_NOT_REPLACEABLE and "unconfirmed_stop_reason" not in entry
 
 
+def test_without_a_matching_record_the_flag_says_not_recorded_and_never_infers(tmp_path: Path):
+    """Reviewer round-17 ruling item 60: when no resolution record the ledger names matches the run, the flag gives
+    the run status, the campaign-level ledger stop reason and "unconfirmed-stop reason: not recorded"; the reason is
+    never inferred (not from the ledger's campaign-level unconfirmed_stop_reason either)."""
+    lost = lost_id("RHO040", 47)
+    for resolution_for in (None, lost_id("RHO075", 61)):
+        root = tmp_path / str(resolution_for)
+        dev = _dev_ledger(root, {lost: _entry(*BUDGET)}, resolution_for=resolution_for)
+        (entry,) = pv4.fewer_selection_runs_v4(dev, None)["lost_runs"]
+        assert entry["dev_status"] == "PARTIAL"
+        assert entry["campaign_ledger_stop_reason"] == "BUDGET_CEILING_EXCEEDED"
+        assert entry["unconfirmed_stop_reason_note"] == "unconfirmed-stop reason: not recorded"
+        assert "unconfirmed_stop_reason" not in entry
+
+
+def test_with_a_matching_record_no_not_recorded_note_is_given(tmp_path: Path):
+    lost = lost_id("RHO040", 47)
+    dev = _dev_ledger(tmp_path, {lost: _entry(*BUDGET)}, resolution_for=lost)
+    (entry,) = pv4.fewer_selection_runs_v4(dev, None)["lost_runs"]
+    assert entry["unconfirmed_stop_reason"] == UNCONFIRMED and "unconfirmed_stop_reason_note" not in entry
+
+
 def test_a_resolution_record_that_differs_from_the_ledger_digest_is_refused(tmp_path: Path):
     lost = lost_id("RHO040", 47)
     dev = _dev_ledger(tmp_path, {lost: _entry(*BUDGET)}, resolution_for=lost, tamper_record=True)

@@ -174,6 +174,9 @@ LOST_START_STOP: Final = "REPLACEMENT_START_NOT_COLLECTED"
 # CLIENT_TIMEOUT_CONFIRMED_STOP), read from the ledger; §2.1: the flag lists the run's ledger status, stop reason and,
 # when present, its unconfirmed-stop reason.
 LOST_NOT_REPLACEABLE: Final = "LOST_NOT_REPLACEABLE_NO_RERUN_DUE"
+# reviewer round-17 ruling item 60: no resolution record the ledger names matches the run (the flag then gives the
+# run status, the campaign-level ledger stop reason and this text; the reason is never inferred)
+UNCONFIRMED_STOP_REASON_NOT_RECORDED: Final = "unconfirmed-stop reason: not recorded"
 FEWER_SELECTION_RUNS_ADDENDUM_2: Final = (
     "docs/decisions/2026-12-14-paper1-fewer-selection-runs-addendum-2.md (signed 2026-12-14)"
 )
@@ -937,6 +940,9 @@ def fewer_selection_runs_v4(campaign_dir: Path, replacement_campaign_dir: Path |
             stop = _unconfirmed_stop_reason_of_run(Path(campaign_dir), ledger, rid)
             if stop is not None:
                 entry["unconfirmed_stop_reason"] = stop
+            else:  # reviewer round-17 ruling item 60: no record matches the run; say so, never infer
+                entry["campaign_ledger_stop_reason"] = ledger.get("stop_reason")
+                entry["unconfirmed_stop_reason_note"] = UNCONFIRMED_STOP_REASON_NOT_RECORDED
         else:
             raise fewer_runs_out_of_scope(
                 f"{rid} is {entry['dev_status']} ({entry['dev_reason']}) in the DEV ledger: not a run the replacement "
