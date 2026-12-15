@@ -238,4 +238,3 @@ def test_the_checker_flags_the_f3_schema_mismatch_and_a_missing_writer() -> None
     assert [h[0] for h in missing] == ["MISSING_WRITER"]
     later = [h for h in hits(_doc(_freeze(f"{R}/h1b.json"), h1b)) if h[3] == "pre_final_gate"]
     assert [h[0] for h in later] == ["MISSING_WRITER"]  # a writer after the reader does not count
-

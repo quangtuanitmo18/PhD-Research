@@ -26,6 +26,7 @@ from paper1 import nvidia_qualification as q
 from paper1 import nvidia_release as release_module
 from paper1 import nvidia_runtime as rt_module
 
+
 def _require_real_linux() -> None:
     # The project forbids skip decorators; these tests skip in the body when not on Linux.
     if platform.system() != "Linux" or not Path("/proc/self/mounts").is_file():
@@ -447,9 +448,9 @@ def test_preflight_reports_a_subprocess_timeout_instead_of_crashing(tmp_path: Pa
 
 # --- Audit (3): the KV metric name of the pinned vLLM 0.25.0 -----------------------------------
 
-import subprocess  # noqa: E402
+import subprocess
 
-from analysis.preregistered import measurement_checks_v4 as mc  # noqa: E402
+from analysis.preregistered import measurement_checks_v4 as mc
 
 
 def test_kv_metric_name_is_the_one_vllm_0_25_0_exposes() -> None:
@@ -521,7 +522,7 @@ def test_request_logging_flags_are_forbidden_in_the_locked_server_command() -> N
 
 # --- Audit (1)(2): vLLM startup timeout, startup duration, vLLM log to a capped file --------------
 
-import io  # noqa: E402
+import io
 
 
 class _PipeProc:
