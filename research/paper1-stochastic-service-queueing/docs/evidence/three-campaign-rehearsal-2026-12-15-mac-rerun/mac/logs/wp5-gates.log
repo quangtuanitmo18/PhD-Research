@@ -1,0 +1,7 @@
+$ <main-checkout P>/.venv/bin/python -m analysis.preregistered.wp5_gates --campaign-dir <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/copies/nvidia-campaign-v4-dev --asset-root <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/copies/nvidia-campaign-v4-dev/workload --winning-family lognormal --dev-fit <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/fit-dev-main7b/dev-fit.json --expected-dev-fit-sha256 b65ab5eac41ca760cd415f06fec6bc4aff28672661da89d7653ffa86903976f2 --g1 <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/attest/g1.json --g3-dry-run <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/attest/g3-dry-run.json --g4 <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/attest/g4.json --g6 <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/attest/g6.json --g7 <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/attest/g7.json --topup-campaign-dir <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/copies/nvidia-campaign-v4-dev-topup --out <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/wp5-decision.json
+rc=1
+--- stdout
+{"decision": "UNSUPPORTED_SUPPORT_OR_TELEMETRY", "out": "<scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/wp5-decision.json", "outcomes": {"G1": "PASS", "G2": "PASS", "G3": "FAIL", "G4": "PASS", "G5": "NOT_EVALUATED", "G6": "INCONCLUSIVE", "G7": "PASS"}}
+
+--- stderr
+

@@ -1,0 +1,56 @@
+{
+  "checks": {
+    "ancestors": {
+      "cb4725b": true,
+      "ced2b22": true,
+      "e177dc6": true
+    },
+    "records": {
+      "docs/decisions/2026-11-09-paper1-gap1-gap6b-methodology-amendment.md": {
+        "status_line": "**Status: SIGNED by the researcher in chat on 2026-11-09 (\"\u0110\u00e3 k\u00fd\"). Open values filled on 2026-11-11 by the researcher's delegation in chat (\"l\u00e0m n\u1ed1t cho t\u00f4i \u0111i\"); see \u00a74a for the values and their rationale. IMPLEMENTED on 2026-11-11 (authorized in chat, \"Tri\u1ec3n khai Gap 1/6B\"): Option 1-A in `analys",
+        "status_line_has_signed": true
+      },
+      "docs/decisions/2026-11-11-paper1-gap7-deadline-boundary-amendment.md": {
+        "status_line": "**Status: SIGNED by the researcher in chat on 2026-11-11 (\"Duy\u1ec7t c\u1ea3 hai\"): Option 7-1 with 7-1b approved. Implemented at ced2b22, merged to `main` in PR #3 (a5d9f35).** Sub-choice taken as the recommended default unless the researcher states otherwise: `test_gap7b_*` is rewritten to assert `INCONCLU",
+        "status_line_has_signed": true
+      },
+      "docs/decisions/2026-11-11-paper1-gap8b-measurement-origin-amendment.md": {
+        "status_line": "**Status: SIGNED by the researcher in chat on 2026-11-11 (\"Duy\u1ec7t c\u1ea3 hai\"): Option 8B-1 approved. Implemented at ced2b22, merged to `main` in PR #3 (a5d9f35).** Sub-choice taken as the recommended default unless the researcher states otherwise: `FROZEN_WARMUP_PREFIX_MIN` is kept as a diagnostic-only ",
+        "status_line_has_signed": true
+      }
+    },
+    "release_commit": "4c38cc1df851498798c7dfbb259d24b51b789c5c"
+  },
+  "code_commit": "4c38cc1df851498798c7dfbb259d24b51b789c5c",
+  "evidence": [
+    "Status lines with SIGNED: ['docs/decisions/2026-11-11-paper1-gap8b-measurement-origin-amendment.md', 'docs/decisions/2026-11-11-paper1-gap7-deadline-boundary-amendment.md', 'docs/decisions/2026-11-09-paper1-gap1-gap6b-methodology-amendment.md']",
+    "ancestors of 4c38cc1df851498798c7dfbb259d24b51b789c5c: {'ced2b22': True, 'e177dc6': True, 'cb4725b': True}"
+  ],
+  "gate": "G7",
+  "inputs": [
+    {
+      "name": "repo",
+      "path": "<P>"
+    },
+    {
+      "name": "docs/decisions/2026-11-11-paper1-gap8b-measurement-origin-amendment.md",
+      "path": "<P>/docs/decisions/2026-11-11-paper1-gap8b-measurement-origin-amendment.md",
+      "sha256": "559f9c803e8e91e8f699cd21c43bdc45e6e5583f00f6d550e9e3a2851cf75e3f"
+    },
+    {
+      "name": "docs/decisions/2026-11-11-paper1-gap7-deadline-boundary-amendment.md",
+      "path": "<P>/docs/decisions/2026-11-11-paper1-gap7-deadline-boundary-amendment.md",
+      "sha256": "a7ef23e93b4967b68a8e911337e182eacaa5dc4440e357594da68afaab7a5dff"
+    },
+    {
+      "name": "docs/decisions/2026-11-09-paper1-gap1-gap6b-methodology-amendment.md",
+      "path": "<P>/docs/decisions/2026-11-09-paper1-gap1-gap6b-methodology-amendment.md",
+      "sha256": "39309d3497c066648dea14284e2c56f648682dbb426c4f525197758f5f1a163c"
+    }
+  ],
+  "note": "computed by wp5_attest (gate readings note \u00a75): Status lines and commit ancestry",
+  "outcome": "PASS",
+  "readings": "docs/decisions/2026-12-11-paper1-wp5-gate-readings-note.md (signed 2026-12-11)",
+  "record": "docs/decisions/2026-11-11-paper1-wp5-q1-state-contract.md",
+  "schema_version": "paper1-wp5-attest-v1"
+}

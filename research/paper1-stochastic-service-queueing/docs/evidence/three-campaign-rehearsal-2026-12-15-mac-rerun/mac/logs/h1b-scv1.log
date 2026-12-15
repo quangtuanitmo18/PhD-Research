@@ -1,0 +1,7 @@
+$ <main-checkout P>/.venv/bin/python -m analysis.preregistered.h1b_scv1 --campaign-dir <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/copies/nvidia-campaign-v4-dev --asset-root <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/copies/nvidia-campaign-v4-dev/workload --out <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/h1b-scv1.json
+rc=0
+--- stdout
+{"ci95": [0.0037873364259585077, 0.0068875379836453405], "direction": "L1_OVER_PREDICTS_P99_AT_0_92"}
+
+--- stderr
+

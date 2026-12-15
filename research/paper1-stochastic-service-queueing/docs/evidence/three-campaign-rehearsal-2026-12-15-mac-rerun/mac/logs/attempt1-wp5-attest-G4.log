@@ -1,0 +1,7 @@
+$ <main-checkout P>/.venv/bin/python -m analysis.preregistered.wp5_attest --gate G4 --out <scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun/attest/g4.json --repo <P> --release-commit 8809f821633902298f3aaef374044f74da3ddba2 --python <main-checkout P>/.venv/bin/python
+rc=2
+--- stdout
+
+--- stderr
+refused: WP5_ATTEST_G4_NOT_AT_COMMIT: <P> is at 4c38cc1df851498798c7dfbb259d24b51b789c5c, not 8809f821633902298f3aaef374044f74da3ddba2
+

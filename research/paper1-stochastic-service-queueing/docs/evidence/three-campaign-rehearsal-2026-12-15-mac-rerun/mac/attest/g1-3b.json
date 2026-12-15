@@ -1,0 +1,371 @@
+{
+  "checks": {
+    "abc": {
+      "DEV-3B": {
+        "conditions_measured": [
+          "A",
+          "B",
+          "C"
+        ],
+        "passed": true,
+        "path": "<scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/copies/nvidia-campaign-v4-dev-3b/qualification/qualification-report.json",
+        "sha256": "d7624e37a30648994cfc510d0eb04354a0ec8adf40eb2c52d107bb1fc567e250",
+        "status": "QUALIFIED"
+      }
+    },
+    "client_only": {
+      "client_only": 0,
+      "passed": true,
+      "qualification_counts": {
+        "QUALIFIED_SERVER": 440
+      },
+      "rows": 440,
+      "rows_without_observation": 0
+    },
+    "failed": {
+      "a": [],
+      "b": [],
+      "c": [],
+      "d": false
+    },
+    "model_id": "external3b",
+    "partial_runs_descriptive": [],
+    "runs": {
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K01-NATURAL_EOS-seed11": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K01-NATURAL_EOS-seed29": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K02-NATURAL_EOS-seed11": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K02-NATURAL_EOS-seed29": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed29": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K08-NATURAL_EOS-seed11": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K08-NATURAL_EOS-seed29": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K12-NATURAL_EOS-seed11": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K12-NATURAL_EOS-seed29": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K16-NATURAL_EOS-seed11": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-CL-MIX1-3B-K16-NATURAL_EOS-seed29": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO020-NATURAL_EOS-seed11": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO020-NATURAL_EOS-seed29": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO040-NATURAL_EOS-seed11": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO040-NATURAL_EOS-seed29": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed29": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO085-NATURAL_EOS-seed11": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      },
+      "nvidia-campaign-v4-dev-3b-external3b-OPEN-DEV-3B-RHO085-NATURAL_EOS-seed29": {
+        "a_receipt": {
+          "passed": true,
+          "problems": [],
+          "session_trace": "logs/admission/admission-external3b-c-16.jsonl"
+        },
+        "b_join": {
+          "passed": true,
+          "trace_problem": null,
+          "unjoined_events": 0,
+          "unjoined_requests": 0,
+          "unjoined_running_waiting_ids": 0
+        },
+        "campaign": "DEV-3B"
+      }
+    }
+  },
+  "code_commit": "4c38cc1df851498798c7dfbb259d24b51b789c5c",
+  "evidence": [
+    "scope: 20 COMPLETE external3b runs in ['DEV-3B']; 0 PARTIAL/other runs reported apart",
+    "(a) receipt v2, segment and session: 20/20 runs pass",
+    "(b) joins: 20/20 runs with zero unjoined events and ids",
+    "(c) A/B/C qualification reports passed: ['DEV-3B']; failed: []",
+    "(d) CLIENT_ONLY rows among 440 fit rows: 0 (rows without observation 0); winning family lognormal, fit stages ['CL-MIX1-3B', 'OPEN-DEV-3B']"
+  ],
+  "gate": "G1-3B",
+  "inputs": [
+    {
+      "ledger_sha256": "5447c6fedd0ae45196152d5d2e0ffff4f42d429193665a5e00ef6c3089762b70",
+      "name": "campaign_dir",
+      "path": "<scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/copies/nvidia-campaign-v4-dev-3b"
+    },
+    {
+      "name": "asset_root",
+      "path": "<scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/copies/nvidia-campaign-v4-dev-3b/workload"
+    },
+    {
+      "name": "config",
+      "path": "<scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/copies/nvidia-campaign-v4-dev-3b/manifest/nvidia-campaign-v4-dev-3b.toml",
+      "sha256": "aab64b06eb520c306821fbdf2882dc87cbe47e97c60942e7c8609b81ceecc704"
+    },
+    {
+      "name": "dev_fit",
+      "path": "<scratchpad>/r17/mac/home/paper1-results/rehearsal/r17rerun2/fit-dev-external3b/dev-fit.json",
+      "sha256": "7d7186602e0b246624976d9bade647e0bf17d247068255d989bd39bfb77acf8d"
+    }
+  ],
+  "note": "computed by wp5_attest from named inputs (gate readings note \u00a71 point 2); read by freeze-3b only",
+  "outcome": "PASS",
+  "readings": "docs/decisions/2026-12-11-paper1-wp5-gate-readings-note.md (signed 2026-12-11)",
+  "record": "docs/decisions/2026-11-11-paper1-wp5-q1-state-contract.md",
+  "schema_version": "paper1-wp5-attest-v1"
+}
