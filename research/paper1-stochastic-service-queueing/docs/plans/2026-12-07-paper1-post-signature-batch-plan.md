@@ -439,3 +439,19 @@ Findings of R2 run 4 (not fixed):
 - Item 65: 3B fit, G1-3B and freeze-3b ran without top-up because the only top-up is main7b: the intended reading of "[--topup-...]" in sheet E.2? Also MU_HAT_USED_HAS_NULL at every concurrency for both models at tiny size (Q33 (f) stop-and-ask point; recorded, no action).
 
 Disk: free 58 GB. Obsolete per the rule: `assets-4728feac` (run 3) and `assets-ddb085db` (2026-12-07 interim; "keep until R2 passes", now passed). Await the researcher's approval of the list.
+
+## Round-17 answers (reviewer, 2026-12-15, on R2 run 4 and items 59-65; relayed in chat)
+
+Reviewer read items 59-65, the run-4 README, every non-PASS/INFO row of `outcomes.jsonl`, the P10/P14 rows of the FINAL-branch table, sample-size record :179, :208-209, :569, :796 and the addendum-2 signature (records 1393ba6). No tests run; round-16 code not read.
+
+- **R2 run 4: accepted as PASS.** The 9 REFUSED rows are 7 forced losses/probes, F1 and F3. No pod-side rerun, provided the fixes below do not touch pod-side production code.
+- **59 (P10, P14): Category A confirmed** (implements signed C1-C5 of the sample-size record).
+- **60: confirmed.** Reading the unconfirmed-stop reason from the resolution record the ledger points to by path + SHA-256 is "read from the ledger" (addendum 2 §1.2). When no record matches the run: the flag prints the run status and the campaign-level ledger stop reason plus "unconfirmed-stop reason: not recorded"; never infer.
+- **61: confirmed** removal of `other_loss`. For the two tests with no red phase: temporarily break the property each guards (move O2 after the opening-log write; add a parameter to one driver command), show the test goes red, restore. Report.
+- **62 (F1):** make `--closing-auth` the default; update the pinned step order. Confirm the sheet has stage, install and sign for the closing scope and the sheet-vs-driver test covers it. Add a correction file next to the run-3 evidence (the "missing ledger" conclusion was wrong); do not edit the old evidence files.
+- **63 (F2): analysis side, Category A** (G2 addendum §3); no pod-side change. (1) Read the lost run's rows from the sealed session trace in the export (check the seal); compute the four counts with G2's own `k_semantics`. (2) If the trace cannot be tied uniquely to the run: NOT_AVAILABLE with reason; never in the gate. (3) Test on the run-4 tree.
+- **64 (F3): sheet fix.** (1) Add the `h1b_scv1` step and pass its report to `freeze --pre-final-gate`. Say whether `h1b_scv1` reads top-up rows (Q41 rule); if not, fix it and add it to the "same campaign set" test. (2) New sheet test: every file-taking parameter has an earlier sheet command that writes that file, and the accepted schema equals the writer's schema; missing writer or schema mismatch is red. Report every hit.
+- **65: confirmed.** 3B without top-up flags when top-up is 7B-only. MU_HAT_USED_HAS_NULL at tiny size: noted, no action.
+- **Questions on run-4 evidence:** (1) why the post-resume probe returned ALREADY_RESOLVED in the probe attempt but NOTHING_TO_RESOLVE in the full run; (2) which rule produces G6 = INCONCLUSIVE (not defined by the signed note), can it occur at production size (2 200 attempts), how does `wp5_gates` treat it; (3) add the opening log to the bundle (no FINAL content) or its line count + SHA-256.
+- **Next:** after 60-64, rerun the Mac side on copies of the run-4 trees (no pod rerun), then G1. In parallel with G1, draft P1 with the rental-day sheet for the reviewer.
+- **Disk:** assets-4728feac and assets-ddb085db deleted after researcher approval (done 2026-12-15).
