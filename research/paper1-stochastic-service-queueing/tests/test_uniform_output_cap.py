@@ -107,8 +107,9 @@ def test_b3_values() -> None:
     assert nvidia_contract.DEFAULT_LIMITS.warmup_timeout_s == 3600
     assert nvidia_runtime.NOMINAL_WARMUP_TIMEOUT_S == 3600
     assert nvidia_campaign.WARMUP_WATCHDOG_MARGIN_S == 60.0
-    assert nvidia_rehearsal.REHEARSAL_MAX_SECONDS == 15600.0
-    assert nvidia_rehearsal.REHEARSAL_MAX_USD == 10.0
+    # raised by the signed rehearsal-cap record 2026-12-15 (option b); B3 set 15600.0 / 10.0
+    assert nvidia_rehearsal.REHEARSAL_MAX_SECONDS == 18600.0
+    assert nvidia_rehearsal.REHEARSAL_MAX_USD == 11.5
     # The elapsed ceiling follows max(nominal, plan timeout).
     assert nvidia_campaign.warmup_elapsed_ceiling_s({"warmup_timeout_s": 1800}) == 3600
     assert nvidia_campaign.warmup_elapsed_ceiling_s({"warmup_timeout_s": 5000}) == 5000

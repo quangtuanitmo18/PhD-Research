@@ -38,10 +38,14 @@ REHEARSAL_RESULTS_DIRNAME = "rehearsal"  # ~/paper1-results/rehearsal/
 # From the real rental-1 timing prior (tests/data/rental1-timing-prior.json; the 3B closed-loop cell has
 # no source and takes half its nominal timeout), under the B3 limits (pilot warm-up 1800 s, drain 600 s,
 # watchdog margin 60 s): expected 2692.5 s; worst case 4828.5 s; x 1.5 = 7242.8 s -> 7500 s sized
-# (5.0 USD at 2.19 USD/h). The signed cap is 15600 s / 10 USD (uniform-cap amendment B3, 2026-11-25).
+# (5.0 USD at 2.19 USD/h). The signed cap was 15600 s / 10 USD (uniform-cap amendment B3, 2026-11-25).
+# The DEV rehearsal set (round-20 rule) under the pilot-2 timing prior: expected 7144.9 s, worst 12336.9 s,
+# 1.5 x worst 18505.4 s > 15600 s. Raised to 18600 s / 11.5 USD (ceil(18505.4 / 300) x 300 s; 18600 s x 2.19 USD/h
+# = 11.32 USD, rounded up to 11.5) by the signed rehearsal-cap record, option (b)
+# (docs/decisions/2026-12-15-paper1-dev-rehearsal-cap-record.md, signed 2026-12-15).
 # Pinned by tests/test_nvidia_rehearsal.py::test_rehearsal_cap_covers_expected_time_with_margin.
-REHEARSAL_MAX_SECONDS = 15600.0  # by the signed uniform-cap amendment B3 (2026-11-25)
-REHEARSAL_MAX_USD = 10.0  # by the signed uniform-cap amendment B3 (2026-11-25)
+REHEARSAL_MAX_SECONDS = 18600.0  # by the signed rehearsal-cap record 2026-12-15-paper1-dev-rehearsal-cap-record.md (2026-12-15)
+REHEARSAL_MAX_USD = 11.5  # by the signed rehearsal-cap record 2026-12-15-paper1-dev-rehearsal-cap-record.md (2026-12-15)
 V4_CAMPAIGN_PREFIX = "nvidia-campaign-v4"
 # Round-20 ruling C.0 (a) point 2: the v4 campaigns that may be rehearsed (the pilot, and DEV for the main rental).
 # Every other v4 campaign (DEV-3B, FINAL, main, top-up, replacement) is refused at init and at every command.

@@ -376,7 +376,7 @@ def _rental1_plan():
     return ordered, frozen
 
 
-def _run_seconds(run, entry) -> float:
+def _run_seconds(run, entry, caps: dict[str, float] | None = None) -> float:
     """Expected warm-up + reduced measurement + expected drain of one reduced rehearsal run.
 
     Measurement: closed loop and sequential, completion target x t_hat / c; open loop, the reduced
@@ -385,11 +385,11 @@ def _run_seconds(run, entry) -> float:
     if run.arrival_mode.value in {"SEQUENTIAL", "CLOSED_LOOP"}:
         measure = run.completion_target * entry["t_hat_s"] / c
     else:
-        measure = run.attempt_budget / (float(run.rho_nominal) * _CAPS[run.model_id])
+        measure = run.attempt_budget / (float(run.rho_nominal) * (caps or _CAPS)[run.model_id])
     return entry["expected_warmup_s"] + measure + entry["expected_drain_s"]
 
 
-def _worst_case_rehearsal_seconds(chosen, frozen) -> tuple[float, float]:
+def _worst_case_rehearsal_seconds(chosen, frozen, caps: dict[str, float] | None = None) -> tuple[float, float]:
     """Run-limits record L8.1 with ruling R20: (expected rehearsal time, worst case).
 
     Expected: per run ``_run_seconds`` plus ``_SERVER_START_S`` for each server start (the first run and
@@ -404,12 +404,12 @@ def _worst_case_rehearsal_seconds(chosen, frozen) -> tuple[float, float]:
     for run in chosen:
         start = _SERVER_START_S if (run.model_id, run.replicate_seed) != block else 0.0
         block = (run.model_id, run.replicate_seed)
-        total += _run_seconds(run, frozen[run.run_id]) + start
+        total += _run_seconds(run, frozen[run.run_id], caps) + start
 
     def rerun_cost(run) -> float:
         entry = frozen[run.run_id]
         attempt_1_extra = entry["timeout_s"] + WARMUP_WATCHDOG_MARGIN_S - entry["expected_warmup_s"]
-        return attempt_1_extra + _run_seconds(run, entry) + _SERVER_START_S
+        return attempt_1_extra + _run_seconds(run, entry, caps) + _SERVER_START_S
 
     return total, total + max(rerun_cost(r) for r in chosen)
 
@@ -430,11 +430,11 @@ def test_rehearsal_cap_covers_expected_time_with_margin() -> None:
     cap_s, cap_usd = max(_PRE_L8_CAP[0], sized_s), max(_PRE_L8_CAP[1], sized_usd)
     # E1-P05 is the rerun run. Recomputed under the pilot [limits] of B3 (warm-up 1800 s, drain 600 s) and
     # WARMUP_WATCHDOG_MARGIN_S 60 s (was 1948.5 s / 3451.8 s). Sized 1.5 x 4828.5 s -> 7500 s / 5.0 USD;
-    # the signed cap is 15600 s / 10 USD, above the sized value.
+    # the signed cap (B3: 15600 s / 10 USD; since 2026-12-15 18600 s / 11.5 USD) is above the sized value.
     assert round(expected_s, 1) == 2692.5 and round(worst_s, 1) == 4828.5  # by the signed uniform-cap amendment B3 (2026-11-25)
     assert sized_s == 7500.0 and sized_usd == 5.0  # by the signed uniform-cap amendment B3 (2026-11-25)
-    assert rh.REHEARSAL_MAX_SECONDS == 15600.0  # by the signed uniform-cap amendment B3 (2026-11-25)
-    assert rh.REHEARSAL_MAX_USD == 10.0  # by the signed uniform-cap amendment B3 (2026-11-25)
+    assert rh.REHEARSAL_MAX_SECONDS == 18600.0  # by the signed rehearsal-cap record 2026-12-15 (option b); was 15600.0 (B3)
+    assert rh.REHEARSAL_MAX_USD == 11.5  # by the signed rehearsal-cap record 2026-12-15 (option b); was 10.0 (B3)
     assert rh.REHEARSAL_MAX_SECONDS >= cap_s and rh.REHEARSAL_MAX_USD >= cap_usd
     assert rh.REHEARSAL_MAX_SECONDS >= _PRE_L8_CAP[0] and rh.REHEARSAL_MAX_USD >= _PRE_L8_CAP[1]  # never lowered
     assert rh.REHEARSAL_MAX_SECONDS >= 1.5 * worst_s > 1.5 * expected_s
@@ -531,6 +531,21 @@ def test_v4_dev_rehearsal_adds_the_l7_runs() -> None:
     position = {r.run_id: i for i, r in enumerate(ordered)}
     assert [position[r.run_id] for r in chosen] == sorted(position[r.run_id] for r in chosen)  # plan order
     assert all(r.warmup_timeout_s == frozen[r.run_id]["timeout_s"] for r in chosen)
+
+
+def test_v4_dev_rehearsal_fits_the_signed_cap() -> None:
+    """The signed rehearsal-cap record (docs/decisions/2026-12-15-paper1-dev-rehearsal-cap-record.md, option (b),
+    signed 2026-12-15), section 1: the DEV set under the pilot-2 prior and caps, by the module-header rule."""
+    ordered, frozen = _dev_plan_with_pilot2_prior()
+    chosen = rh.select_rehearsal_runs(ordered, expected_warmup_s=_expected_warmup(frozen))
+    expected_s, worst_s = _worst_case_rehearsal_seconds(chosen, frozen, _PILOT2_CAPS)
+    # by the signed rehearsal-cap record 2026-12-15, section 1 (expected 7 144.9 s, worst 12 336.9 s)
+    assert round(expected_s, 1) == 7144.9 and round(worst_s, 1) == 12336.9
+    sized_s = math.ceil(1.5 * worst_s / 300.0) * 300.0
+    sized_usd = math.ceil(sized_s * _HOURLY_USD / 3600.0 / 0.5) * 0.5
+    assert sized_s == 18600.0 and sized_usd == 11.5  # by the signed rehearsal-cap record 2026-12-15, section 2 (b)
+    assert rh.REHEARSAL_MAX_SECONDS >= sized_s and rh.REHEARSAL_MAX_USD >= sized_usd
+    assert expected_s / rh.REHEARSAL_MAX_SECONDS <= 0.70  # run-limits L6; record section 3 item 1: 0.38
 
 
 def test_v4_pilot_rehearsal_set_is_unchanged_by_option_a() -> None:
