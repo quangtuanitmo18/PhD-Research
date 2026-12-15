@@ -1,0 +1,142 @@
+# T9 on the v4 main-rental image (release 7038d171): sheet (Paper 1, 2026-12-15)
+
+**Status:** DRAFT, for the reviewer (round-18 ruling item 7 (b), batch plan `docs/plans/2026-12-07-paper1-post-signature-batch-plan.md:513`). Not approved. Nothing here is run: no pod, no image build, no push. The image build and T9 are billable and each waits for the researcher's explicit yes (batch plan `:502`).
+
+**Order (accepted, batch plan `:374`):** G1 (PASS on `3d6b8de`) → image build → **T9 (this sheet)** → Plan D Task 16 → main rental.
+
+**Basis.** The earlier T9 sheets (CPU-pod sheet `docs/plans/2026-11-21-paper1-pass2e-t3-cpu-pod-sheet-plan.md` §8–§16, §16.1), the T9 on image 2k (`docs/evidence/t9-2k-2026-12-01/README.md`, commit `094be13`, cost 6.71 USD), its dry-run and scripts (`docs/evidence/t9-2k-dryrun-2026-11-30/scripts/`), the R2 run 4 three-campaign rehearsal on the Mac (`docs/evidence/three-campaign-rehearsal-2026-12-15/README.md`), the pinned in-image list (`tests/in_image_suite.txt`) and the G1 JUnit files (skip reasons, durations).
+
+**Labels.** "Read" = verified by reading the named file and line. "Inferred" = my reading, not run. Times and costs are planning figures, not measurements (CLAUDE.md guardrail 8); fake-engine results are engineering evidence only.
+
+## 1. Pod, rate, disk
+
+| Item | Value | Source |
+|---|---|---|
+| Pod class | Runpod `cpu3g`, 32 vCPU / 128 GB, Secure | as T9 on 2k (README table "Pod") |
+| Hourly rate assumed | **1.28 USD/h** compute; **1.31 USD/h effective** incl. storage (6.71 USD over 5.14 h, 18:52:30 → about 00:01) | T9-2k README "Pod" and "Cost" rows; **not re-queried** (rule of this task). Read again at the "go" |
+| Fallback class | smaller class only if P2b shows ≥ 16 effective vCPU and ≥ 64 GB; else delete at once and report | CPU-pod sheet §16 "Pod class" |
+| Disk | **no network volume**; a 200 GB pod volume disk at `/workspace` (local), as the main rental and pilot 2 use | P1 draft §10 R1; pilot-2 run table `docs/decisions/2026-12-02-paper1-pilot2-run-table-draft.md:256` |
+| Why no network volume (change from 2k) | the main rental has none, so T9 mirrors its storage; it also removes the fuse write time that caused the five 2k D4 failures (2k README M5; K1–K5 `647d1c0`) | inferred |
+| Consequence | the pod is terminated with its data at deletion: nothing is deleted before the Mac copy is SHA-matched (as 2k M7) | 2k README M7 |
+
+Open: if the reviewer wants the M1/M2 network-volume comparison again, add the 2k step 1 (27 min) and a network volume; this sheet leaves it out (§9 item 3).
+
+## 2. Script set and in-image test list
+
+- **The test list is defined by `tests/in_image_suite.txt`** (read). Format: one pytest file per line, optional `| <-k expression>`. `tests/test_in_image_suite.py` checks the entries **above** the marker line against the 2026-11-30 scripts (files and `-k` filters) and refuses any listed file that runs git. Entries **below** the marker ("added after the 2026-11-30 T9 scripts", ruling 2026-12-10 Q44/Q46) are not compared with any script (read, `tests/in_image_suite.txt` header and marker).
+- Above the marker (16 entries): the 11 D4/D3 files, `test_t3_rental_day_chain.py` and `t3_fake_vllm/test_estimate_v4_chain_scenarios.py` (`--gate`), the after-T9 unit tests (two files, `-k "signal_mid_command or sigkill or holding_the_port or handler_raises"`), and the pass2d probe tests (`-k "cgroup_cpu_accounting or workspace_disk_probe or listening_sockets or default_mounts"`).
+- Below the marker (3 entries, **new since 2026-11-30, in the list**): `tests/test_t3_final_qualify_v4.py`, `tests/test_q44_replacement_installed_layout.py`, `tests/test_v4_final_collect_model_freeze.py`.
+- **New script set:** `docs/evidence/t9-v4-dryrun-<date>/scripts/` (to be written after this sheet is approved; the 2k scripts are evidence and stay unchanged, §16.1). Same shape as 2k: `t9-mac.sh` (Mac driver; every pod command is in it), `run-t9.sh` and `after-t9.sh` (pod, tmux), plus the new steps of §3. `p6` prints their SHA-256.
+- **Dry-run first** in the image container on the Mac (renting rule of 2026-11-30; memory "dry-run before pod"), every step with its exact flags and paths. Not billable.
+
+### 2.1 Gaps in the in-image list (to close before the bundle; test-code or list changes only, no release file)
+
+| # | Gap | Proposal |
+|---|---|---|
+| G-a | `tests/test_in_image_suite.py` compares only the above-marker entries with the (2k) scripts. Nothing checks that the new script set runs the three below-marker files. | Extend the check to the new script set (all entries, both sections), keeping the 2k comparison as is. |
+| G-b | `test_nvidia_preflight_pass2d.py::test_in_image_vllm_source_exposes_the_pinned_kv_metric` and `::test_in_image_vllm_request_logging_is_off_by_default` are **not in the list**. They skip without `PAPER1_UPSTREAM_PYTHON` (read, `tests/test_nvidia_preflight_pass2d.py:486-514`). They ran last at the image-2i build exercise (`docs/evidence/pass2i-build-2026-11/README.md:88-89`), not at any T9. | Add a list line `tests/test_nvidia_preflight_pass2d.py | in_image_vllm` and run it at T9 step S3 with `PAPER1_UPSTREAM_PYTHON` set to the image's vLLM Python. |
+| G-c | The R2 three-campaign driver (`tests/t3_fake_vllm/rehearsal_three_campaigns.py`) is a script, not a pytest file, so the list format cannot name it. | A "scripts" section in the list, or a sheet-only step (S5) with its command pinned in `run-t9.sh`. Reviewer chooses. |
+| G-d | No test or post-check reads the three campaign preflights **on the pod** and prints per-campaign `runtime_sha256` with the stable-field comparison. The unit test `tests/test_t3_fake_hardware_per_campaign.py:69` covers it with seam answers only. | A small test-side post-check (S6 below), calling the production `compare_preflight_stable_fields`. |
+| G-e | On Linux the driver runs the production `resolve-unconfirmed-stop` with no seam (read, `rehearsal_three_campaigns.py:1313`, `:499-504`). Its GPU probe calls `nvidia-smi` (read, `src/paper1/nvidia_qualification.py:766-830`); no `nvidia-smi` stub exists under `tests/` (read: `find tests -name "nvidia-smi*"` empty). On a CPU pod without `nvidia-smi` the probe returns `ERROR:GPU_PROCESS_PROBE_FAILED` and the resolve refuses `GPU_COMPUTE_PROCESS_OR_PROBE_FAILED` (inferred from `src/paper1/nvidia_campaign.py:2690-2700`; **to confirm in the dry-run**). That would stop the DEV part of S5. | A test-side `nvidia-smi` stub on `PATH` for the resolve step only (answers: no compute app, `memory.used` 0), so the production probe code path runs end to end with a faked answer; plus one negative probe **without** the stub first, which must refuse `GPU_COMPUTE_PROCESS_OR_PROBE_FAILED` and write no record. Also confirm in the dry-run whether the L4 post-failure checks inside `collect` reach the same probe on Linux. |
+| G-f | The spool post-check `t9_post_checks.m1_spool` reads the pilot campaign only (read, `tests/t3_fake_vllm/t9_post_checks.py:218-235`, `:297`). | S7 below pulls and verifies the R2 campaigns' spools. |
+
+## 3. Steps
+
+Basetemp and disk named for every pytest step (§16.1 rule). Every step runs from tmux on the pod unless marked Mac. Port 8000 is used by every fake-engine step, so steps run **serially**. Order puts the new, higher-risk parts (S4–S8) before the long 2k chain (S9) so that a hard-cap stop still leaves the new evidence.
+
+| # | Step | What it shows (must-show item) | Basetemp / disk | Expected | Source of the time |
+|---|---|---|---|---|---|
+| S0 | Mac: dry-run of S1–S12 in the image container; bundle (`git archive` of tests, analysis, configs, scripts at `T9_COMMIT`), SHA-256, build receipt | renting rule | — | not billed | 2k dry-run |
+| S1 | Create the pod after the researcher's "go" with the price of the day; P2b: C3 `nofile` hard ≥ 2304, vCPU, RAM, disk, `findmnt /workspace`, release SHA equals the bundle's `7038d171…` | P2b | — | 0.1 h | 2k P2b–P5 18:55–19:00 |
+| S2 | P3 copy bundle + SHA; P4 weights (two pinned revisions) + `prepare-assets --require-full-weights`; P5 `lag_probe` | P3–P5 | — | 0.3 h | 2k: weights 18 s, prepare-assets 64 s; margin for download |
+| S3 | Linux-only short tests: pass2d probe `-k` set (4 tests) and `in_image_vllm` (2 tests, G-b), `test_lifecycle_server_stop` + `test_signal_controlled_stop` `-k` set (incl. `holding_the_port`) | item 7 (seven of the 10 skips) | `/root/t3-tmp-s3` container; probe tests `/workspace/t3-tmp-probe` (they probe `/workspace` on purpose) | 0.1 h | G1 durations: lifecycle 22 s, signal 5 s |
+| S4 | D4/D3 suite (11 files) + the three below-marker files (`test_t3_final_qualify_v4.py` with `--gate`, `test_q44_replacement_installed_layout.py`, `test_v4_final_collect_model_freeze.py`) | item 1 | **`/root/t3-tmp-d4`** (container; five tests carry `basetemp_disk("local")`) | 0.8 h | 2k D4 29 min; G1 `test_t3_final_qualify_v4` 1 052 s |
+| S5 | **R2 three-campaign chain on the fake engine**: `python -m tests.t3_fake_vllm.rehearsal_three_campaigns run /workspace/r2 /workspace/r2-out --all-planned-runs --lose-open-dev-selection-run --loss-request-infix measurement --topup OPEN-DEV/RHO092 --service-profile scenario` (the run-4 command; closing auth now default on, `rehearsal_three_campaigns.py:470`, `:302-309`) through FINAL `closing-check`, stop-owned, **FINAL export** and verify | item 2; item 6 (D6 path) | `/workspace` (campaign root on the volume disk, as the preflight requires) | **4.5 h** | R2 run 4 pod order 14 317 s + 555 s ≈ 4.1 h on the Mac; + 10 % |
+| S5a | inside S5 at the DEV stall: `stop-owned` → **negative probe without the stub** (must refuse `GPU_COMPUTE_PROCESS_OR_PROBE_FAILED`, no record written) → `resolve-unconfirmed-stop --operator …` **with the stub** on real `/proc` and real port probe → the four L4 checks → second resolve refuses `ALREADY_RESOLVED` → resume → probe refuses `NOTHING_TO_RESOLVE` → `loss-check` | item 6 | as S5 | in S5 | R2 run 4 D6 |
+| S6 | Post-check (G-d): for DEV, DEV-3B, FINAL (and top-up) read `qualification/preflight-report.json` `evidence_sha256` and each capacity report's `runtime_sha256`; print them; call `compare_preflight_stable_fields` on the payloads | item 3 | reads S5 output | 0.05 h | inferred |
+| S7 | Spool: from the Mac, `mr-mac.sh spool-pull` (real `rsync --bwlimit`, `nice`) per campaign with `MR_CAMPAIGN_ID` = DEV, DEV-3B, FINAL; `verify-spool` against each export archive and its sums; one `stop-after-run` token write on a finished campaign's spool path and a read-back (no run affected) | item 5 | Mac `~/paper1-results/spool/t9-v4/…` (outside `MR_SPOOL_LOCAL` of the rental: set `HOME`-relative override or a copy of the script, §9 item 5) | 0.2 h | inferred; 2k copy at 10 MB/s |
+| S8 | Session states and admission defects: the driver's `session-status.jsonl` after every `stop-owned` (counts per status, `t9_post_checks.run_session_statuses`), and `admission_check.sh` (`admission_evidence_defects` empty, rc 0) on DEV, DEV-3B, top-up, FINAL exports | item 4 | reads S5 output | 0.05 h | R2 run 4 |
+| S9 | The 2k chain and the three estimate scenarios under `--gate` (`test_t3_rental_day_chain.py`, `test_estimate_v4_chain_scenarios.py`) | item 1; item 7 (three of the 10 skips) | `/workspace/t3-tmp` (volume disk) | **4.0 h** | 2k main pytest 3 h 59 min 58 s |
+| S10 | `after-t9.sh`: post-checks (pilot campaign), T6 server-stop tally, replicate diffs, `t9_d4_extract.py`, prompt scan, pack, `PACKED`; 60-min copy wait then `kill 1` | M6 | `/workspace` | 0.2 h | 2k wrap-up 42 s + pack |
+| S11 | Mac: copy, SHA match, `COPIED`; verify-copy of every R2 export and the pilot rehearsal export (`RELEASE-OK`, 104 files) | M7 | Mac | 0.2 h (billed while the pod waits) | 2k |
+| S12 | Delete the pod after the researcher's word or the pre-authorized rule (§9 item 6); read back 404 | — | — | — | — |
+| S13 | Mac, pod already deleted: the R2 Mac side to `evaluate` on the copied exports (`scripts/mac_side.py` as run 4: coverage, fit-dev, wp5-attest, `wp5_gates`, contract, freeze, 3B, TRAIN-only report, `evaluate` with one opening) | item 2 tail | Mac | not billed (≈ 25 min) | R2 run 4 Mac side |
+
+### 3.1 Expected time, cost and cap
+
+| | Hours | USD at 1.31 effective |
+|---|---|---|
+| S1–S11 (pod exists) | 0.1 + 0.3 + 0.1 + 0.8 + 4.5 + 0.05 + 0.2 + 0.05 + 4.0 + 0.2 + 0.2 = **10.5 h** | **≈ 13.8 USD** |
+| Checkpoint (go on if logs advance) | 12 h | ≈ 15.7 |
+| **Hard cap** (1.5 × expected, rounded; L8.1 basis) | **16 h from pod RUNNING** | **≈ 21.0 USD** |
+
+- At the hard cap `after-t9.sh` packs and stops the container (`kill 1`), as in 2k. Never restart a stage over the cap; the result is INCONCLUSIVE (§13 rule, memory "no restart rule").
+- Balance: **TO BE READ** before the "go". After pilot 2 the memory note gives a lagged figure only; the T9 needs at least the cap (21 USD) above whatever floor the researcher keeps for the main rental. Not decided here.
+- The S5 time is a Mac figure; the CPU pod's fake-engine ceiling was lower in 2k (205 req/s at 1 024 tokens, M2) than the Mac probe of run 4 (242.7 req/s). The `scenario` profile is service-time bound (1 000 ms base), so I expect a small effect (inferred). **TO BE MEASURED** at S5.
+
+## 4. Must-show items and pass criteria
+
+1. **In-image test suite** (S3, S4, S9): every listed file passes, not skipped, with the basetemp named; below-marker files included; G-b's two tests pass with `PAPER1_UPSTREAM_PYTHON` set. A D4 failure on the container disk is a finding (no rerun; reviewer decides).
+2. **Three-campaign chain to the end of FINAL export on the fake engine** (S5): every step of the R2 order PASSES (or refuses exactly as designed: DEV collect `CAMPAIGN_NOT_COMPLETE` at the planned stall), FINAL `qualify --model`, `collect --model` 7B then 3B, `closing-check` PASS with its authorization, `stop-owned`, export, verify-copy PASS. **Fast profile:** `--service-profile scenario` (`FAKE_VLLM_BASE_MS=1000`, `FAKE_VLLM_PER_TOKEN_MS=0.4`) and `--all-planned-runs` at the tiny sizes are allowed — they are the run-4 settings the reviewer accepted (round 17); the estimate profile cost 88 % of collect time in warm-up (run 2). The full-size run tables are not exercised (no source asks for it).
+3. **`runtime_sha256` differs per campaign while stable fields are equal** (S6). The check is `compare_preflight_stable_fields` (`src/paper1/nvidia_calibration.py:2561`), over the 21 `PREFLIGHT_STABLE_FIELDS` (`:2489-2495`); it is called by `v4_calibration_provenance_check` (`src/paper1/nvidia_commands.py:7984`, comparison at `:8065`) at the DEV-3B and FINAL calibration steps, and the copy's `evidence_sha256` must equal the capacity report's `runtime_sha256` (`environment/nvidia/prepare-operator-inputs.py:523-525`, `:633-634`). Pass: S5's `source-preflights` and `freeze` steps PASS; S6 prints pairwise-different `evidence_sha256` for DEV, DEV-3B, FINAL, top-up and `differing == ()`. On the pod the per-capture fields are partly real (free disk, sockets) and partly seam answers (GPU temperature, `nvidia-smi`; read, `tests/t3_fake_vllm/preflight_seam.py:32`, `:68-72`); `host_cpu`, `vcpu_count`, `ram_total_gb` are real.
+4. **Sealed sessions and session-state counts** (S8). Expected as run 4: DEV `{SEALED: 43, SESSION_NOT_RECORDED: 1}` (the lost run), DEV-3B `{SEALED: 20}`, top-up `{SEALED: 1}`, FINAL `{FINAL_NOT_OPENED: 58}`; no `UNSEALED` on any COMPLETE run; `admission_evidence_defects` 0 on every export (batch plan item 54 (3)).
+5. **Spool** (S7): `verify-spool` status `SPOOL_VERIFIED` against each export; every terminal run has a unit; one `_close` unit per campaign; the bandwidth-limited pull and the ingest log as in the rental; no FINAL unit content opened (only hashes).
+6. **Forced unconfirmed stop resolved on real `/proc`** (S5a): unconfirmed stop `CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_REQUEST` on the first measured request of the planned OPEN-DEV SELECTION run; negative probe refuses `GPU_COMPUTE_PROCESS_OR_PROBE_FAILED` without the stub; with the stub, resolve PASS with `lock_released`, `no_process_references_campaign` (real `/proc` scan), `vllm_port_closed` (real) all true and `no_gpu_compute_process` true from the stub; `ALREADY_RESOLVED` then `NOTHING_TO_RESOLVE`; `loss-check` PASS; FEWER_SELECTION_RUNS carried later in the Mac-side fit (S13).
+7. **The 10 tests skipped on the Mac at G1** — mapped in §5.
+8. **What still does not run for real on a CPU pod** — §6.
+
+## 5. The 10 Mac skips at G1, with reasons (read from the G1 JUnit files) and the T9 step
+
+The `-rs` rerun (`scratchpad/g1/skips/partA.log`) had not finished when this was written; the ids and reasons below come from the G1 run-2 JUnit files (`out-run2/part2.xml`, `serial.xml`), which carry the skip message for each test.
+
+| # | Test id | Skip reason (G1) | T9 step |
+|---|---|---|---|
+| 1 | `tests/test_lifecycle_server_stop.py::test_the_vllm_holding_the_port_is_found_without_a_registry` | port owners are read from /proc (Linux) | S3 (after-T9 `-k holding_the_port`) |
+| 2 | `tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py::test_estimate_replicates_disagree_when_replicate_2_is_slower` | post-qualify stages run on Linux only (macOS sleep overshoot) | S9 |
+| 3 | `…::test_estimate_stops_on_a_check_probe_timeout` | same | S9 |
+| 4 | `tests/test_nvidia_preflight_pass2d.py::test_real_linux_default_mounts_source_is_readable` | needs a real Linux /proc | S3 (`-k default_mounts`) |
+| 5 | `…::test_real_linux_workspace_disk_probe_returns_a_number` | needs a real Linux /proc (and a mounted `/workspace`) | S3 (`-k workspace_disk_probe`) |
+| 6 | `…::test_real_linux_listening_sockets_probe_parses_this_host` | needs a real Linux /proc | S3 (`-k listening_sockets`) |
+| 7 | `…::test_real_linux_cgroup_cpu_accounting_reads_this_host` | needs a real Linux /proc | S3 (`-k cgroup_cpu_accounting`) |
+| 8 | `…::test_in_image_vllm_source_exposes_the_pinned_kv_metric` | needs the image's upstream Python with vLLM | S3, **only after G-b** (not in the list today) |
+| 9 | `…::test_in_image_vllm_request_logging_is_off_by_default` | same | S3, **only after G-b** |
+| 10 | `tests/test_t3_rental_day_chain.py::test_full_rental_day_chain_on_linux` | post-qualify stages run on Linux only | S9 |
+
+The third scenario of S9 (`test_estimate_unresolved_on_a_forced_error_rate`) ran on the Mac at G1 (not a skip).
+
+## 6. What still does not run for real on a CPU pod
+
+| Check | On the CPU pod | First real run |
+|---|---|---|
+| GPU compute-process probe (U2 item 3, L4 check) via `nvidia-smi` | faked: stub answer (S5a) or fails closed without it | main rental A100, only if a run fails or an unconfirmed stop happens; ran once on an A100 in rental 1 with the earlier code (P1 §8 item 2) |
+| GPU identity in preflight (`gpu_name`, `gpu_uuid`, driver, CUDA, memory, MIG, temperature) | seam answers (`preflight_seam.FAKED_ON_LINUX`) | main rental C2/C5 |
+| `vllm --help=all` flags hash | seam answer | main rental preflight |
+| Real vLLM 0.25.0 serving, the admission patch on a real engine, KV metric values, CUDA graphs, model load and warm-up times | fake engine only (S3 checks only the vLLM **source** text, G-b) | main rental (pilot 2 ran image 2k, not this code) |
+| Real service times, capacity λ̂, estimator ETA, L6 shares at main size | fake-engine values | main rental `estimate`/`freeze` (P1 §3.4 item 5) |
+| A100 SXM storage path and the pilot-2 storage condition N7 | volume disk on a CPU host (same type as planned, different host) | main rental C4b |
+| Billing, balance reads, low-balance e-mail, top-ups | not exercised (operator, Mac) | main rental |
+| Full-size run tables and attempt budgets (`--all-planned-runs` keeps tiny sizes) | tiny | main rental |
+| Host change / requalification (R4.12 records) | not exercised | only on a pod loss |
+| Replacement campaign path | not reachable with this harness (P1 §7 item 1); only the Q44 installed-layout test (S4) | never expected |
+| Mac-side analysis on real data (Gap 1/6B at main size, S11) | not on the pod at all | Task 16 and after DEV |
+
+## 7. Stop rules during T9
+
+- Any refusal outside the designed ones in S5 → that campaign stops (the driver goes on only where the signed order allows it, as in run 4); reported, no rerun on the pod.
+- D4 failure on the container disk → no rerun; reviewer decides (§16 rule).
+- Checkpoint 12 h: continue if logs advance; hard cap 16 h; never restart.
+- Mac SSH reads only between preflights (F1), as 2k M8.
+
+## 8. Evidence to keep
+
+`docs/evidence/t9-v4-<date>/`: README with M-items, `t9-evidence.tgz` + SHA, R2 `outcomes.jsonl`, `session-status.jsonl`, `admission-defects.jsonl`, the resolution record, the S6 output, spool receipts, JUnit files, timings per step, the bill read after deletion (first read lags).
+
+## 9. Open questions for the reviewer
+
+1. G-b/G-c/G-d/G-e/G-f fixes (test code and list only): approve before the bundle is cut. G-e changes what "real /proc" means for item 6: the `/proc` scan and the port probe are real, the GPU answer is a stub either way.
+2. Is `--service-profile scenario` with `--all-planned-runs` at tiny sizes acceptable for item 2, as at run 4?
+3. Drop the 2k step 1 (network vs container ceiling) at this T9, since no network volume is used?
+4. Order: new parts (S4–S8) before the 2k chain (S9) — accept?
+5. S7 uses `mr-mac.sh` against the T9 pod; its `MR_SPOOL_LOCAL` is `$HOME/paper1-results/spool/<campaign>`, the same path the rental will use. Run it with a separate `HOME` or a copy, so T9 units never mix with rental units.
+6. Deleting the T9 pod after the SHA-matched copy: researcher's word each time, or pre-authorized for T9 (2k: researcher's word)?
+7. If T9 forces a change to a file that is both in the release and in the analysis hash (`nvidia_campaign.py`, `nvidia_raw_evidence.py`, `vllm_admission.py`), the cost is a release re-sync, a new image and T9 again, then Task 16 (batch plan `:356`).
