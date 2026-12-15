@@ -40,7 +40,7 @@ def test_descriptor_binds_every_v4_config() -> None:
             "schema_version": "1.3.0",
             "runs": len(expand_runs(config)),
         }
-    assert block["nvidia-campaign-v4-main"]["runs"] == 112  # sample-size record 2026-12-04 §2
+    assert block["nvidia-campaign-v4-main"]["runs"] == 122  # G1 2026-12-15: 112 -> 122 per signed record 1 (2026-12-07-paper1-pre-release-campaign-amendment.md:123); was 112 per sample-size record 2026-12-04 §2
     assert block["nvidia-campaign-v4-pilot"]["runs"] == 26
     assert block["nvidia-campaign-v4-pilot"]["contract_mode"] == "PILOT_ONLY"
     assert rel.verify_release_descriptor(RELEASE_JSON, repo_root=ROOT).descriptor_verified

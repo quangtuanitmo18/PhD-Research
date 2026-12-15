@@ -124,7 +124,7 @@ nproc; free -g | head -2; df -h /workspace | tail -1; which paper1ctl hf
 paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" --descriptor-only --offline
 ```
 
-Đạt: `"descriptor_verified": true`, `"verified_file_count": 99`, `"errors": []`.
+Đạt: `"descriptor_verified": true`, `"verified_file_count": 104`, `"errors": []`.
 
 **B4 [Pod] Tải model (khoảng 21,4 GB, 10–30 phút):**
 
@@ -470,7 +470,7 @@ mkdir -p "$R/extract" && tar -xf "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHE
 PY="/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python"
 C0_RELEASE=ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff  # = C0 (pass 2k); đổi cùng C0
 shasum -a 256 environment/nvidia/release.json | grep -q "^${C0_RELEASE} " && echo RELEASE-OK
-PYTHONPATH=src $PY -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline | grep -E '"descriptor_verified": true|"verified_file_count": 99'
+PYTHONPATH=src $PY -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline | grep -E '"descriptor_verified": true|"verified_file_count": 104'
 ls "$R/extract/workload/manifest.json" "$R/extract/workload/workloads/measurement-closed-inventory.jsonl" "$R/extract/workload/workloads/measurement-open-skeleton.jsonl"
 PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root "$R/extract/workload" --out "$R/report-noflag.json"; echo "no-flag rc=$? (must be 2)"
 PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report-repo-root.json" --rehearsal; echo "repo-root rc=$? (must be 2, ASSET_ROOT_NOT_CAMPAIGN_INVENTORY)"
