@@ -299,6 +299,14 @@ SERVICE_PROFILES = ("estimate", "scenario")
 SERVICE_PROFILE_DEFAULT = "estimate"
 
 
+def split_closing_auth_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
+    """``--closing-auth`` (R2 run 4 finding, ``tests/test_rehearsal_closing_authorization.py``): S6 is staged,
+    installed and signed like qualify (``Rehearsal.stage_auth``), so ``closing-check`` gets the sheet's
+    ``--authorization <FINAL>/manifest/closing-authorization.json``. Default off: the pinned order is unchanged."""
+    rest = [a for a in argv if a != "--closing-auth"]
+    return {"closing_auth": len(rest) != len(argv)}, rest
+
+
 def split_service_profile_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
     """``--service-profile {estimate,scenario}`` (default ``estimate``). Returns the option and the remaining
     ``run`` options; an unknown profile raises ``ValueError`` (SERVICE_PROFILE_UNKNOWN)."""
@@ -466,6 +474,10 @@ class Rehearsal:
         self.lose_run = bool(lose_open_dev_selection_run)
         self.loss_request_infix = str(loss_request_infix)
         self.topup_cells = tuple((str(a), str(b)) for a, b in topup_cells)
+
+    def set_closing_auth(self, on: bool) -> None:
+        """``--closing-auth`` (``split_closing_auth_option``)."""
+        self._closing_auth = bool(on)
 
     def set_service_env(self, env: dict[str, str] | None) -> None:
         """``--service-profile`` (``service_profile_env``): None keeps ``chain.SERVICE_TIME_ESTIMATE_ENV``."""
@@ -1073,6 +1085,13 @@ class Rehearsal:
 
     def closing(self) -> bool:
         c = self.chain
+        if getattr(self, "_closing_auth", False):  # stage -> install -> sign, as the sheet's closing-check needs
+            auth_path = self.stage_auth(FINAL, "closing")
+            argv = [self.ctl, "closing-check", "--campaign", FINAL, "--root", str(self.root), "--release",
+                    str(c.RELEASE)]
+            if auth_path is not None:
+                argv += ["--authorization", str(auth_path)]
+            return self.run(f"{FINAL}.closing-check", FINAL, argv, extra_env=self.service_env(), timeout=7200)
         out = self.camp(FINAL) / "manifest" / "prepared-closing"
         ok = self.run(f"{FINAL}.stage-closing", FINAL,
                       [self.py, str(c.PREPARE), "stage", "--campaign", FINAL, "--root", str(self.root), "--scope",
@@ -1083,6 +1102,33 @@ class Rehearsal:
         if ok and auth.is_file():
             argv += ["--authorization", str(auth)]
         return self.run(f"{FINAL}.closing-check", FINAL, argv, extra_env=self.service_env(), timeout=7200)
+
+    def closing_resume(self) -> None:
+        """``run <scratch> <out> --closing-resume``: S6 on a finished tree whose ``closing-check`` refused
+        AUTH_IS_NONE (R2 run 4). The unsigned stage output and the FINAL export, copy and receipt of that tree are
+        renamed ``*.unauthorized-<n>`` / ``<FINAL>.before-closing-<n>`` (never deleted); then stage -> install ->
+        sign -> closing-check -> stop-owned -> export -> verify-copy, the sheet's C.4 order."""
+        start = time.monotonic()
+        n = 1
+        while (self.scratch / "exports" / f"{FINAL}.before-closing-{n}").exists():
+            n += 1
+        moved = []
+        prepared = self.camp(FINAL) / "manifest" / "prepared-closing"
+        if prepared.exists():
+            prepared.rename(prepared.with_name(f"prepared-closing.unauthorized-{n}"))
+            moved.append(str(prepared))
+        for sub in ("exports", "copies", "receipts"):
+            d = self.scratch / sub / FINAL
+            if d.exists():
+                d.rename(d.with_name(f"{FINAL}.before-closing-{n}"))
+                moved.append(str(d))
+        self.record(f"{FINAL}.closing-resume-set-aside", FINAL, None, 0, 0.0, "INFO", f"renamed, suffix {n}",
+                    moved=moved)
+        self.set_closing_auth(True)
+        self.closing()
+        self.stop_verify(FINAL, verify=False)
+        ok = self.export(FINAL)
+        self.record("total-closing-resume", None, None, None, time.monotonic() - start, "INFO", f"export_ok={ok}")
 
     def resume_after_dev3b_qualify(self) -> None:
         """Second pass after the first pass's DEV-3B qualify refusal: the operator reruns ``qualify`` with
@@ -1265,6 +1311,10 @@ def main(argv: list[str]) -> int:
         if len(rest) > 2 and rest[2] == "--probe-final-reuse":
             r.final_probe_reuse_path()
             return 0
+        if "--closing-resume" in rest[2:]:
+            apply_service_profile(r, [a for a in rest[2:] if a != "--closing-resume"])
+            r.closing_resume()
+            return 0
         if len(rest) > 2 and rest[2] == "--resume-after-dev3b-qualify":
             r.resume_after_dev3b_qualify()
             return 0
@@ -1280,6 +1330,8 @@ def main(argv: list[str]) -> int:
         if only is None:
             sizes, opts = split_size_options(rest[2:])
             infix, opts = split_loss_infix_option(opts)
+            closing, opts = split_closing_auth_option(opts)
+            r.set_closing_auth(closing["closing_auth"])
             opts = apply_service_profile(r, opts)
             r.set_sizes(**sizes)
             r.set_options(**parse_run_options(opts), **infix)
