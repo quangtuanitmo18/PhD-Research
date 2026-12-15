@@ -225,6 +225,12 @@ All derived from §3.2; each keeps the signed levels of §5.1:
 11. **`MU_HAT_USED_HAS_NULL` appeared at every c for both models at tiny size** (R2 run 4 README `:85`); at main size it is unknown. If it appears, FINAL waits for the researcher with the pod idle (§4.18).
 12. **§1.5 stop-and-ask vs "freeze does not wait".** The §1.5 result is printed in the TRAIN-only report, which may finish after the 7B freeze would otherwise run. In v4 §1.5 is expected to be NOT_APPLICABLE (§7 item 6), so the conflict should not bite; if the report's §1.5 is not yet printed at freeze time, the operator waits for it (reading of sheet E.2 `:261` together with E.1 item 5 `:221`; see §9 item 10).
 
+## 8a. Tool behaviour (what the code does in edge cases; pinned by tests, code branch `feature/paper1-main-campaign-code`)
+
+1. **A reading of DR-1 H1b with a missing input** (reviewer round-19 ruling item 66, commit `4c3b357`). When a K01 run of H1b (main7b, CL-MIX1, TRAIN, seed 11 or 29) is lost (ledger PARTIAL or FAILED, and no L5 rerun is still due), `h1b_scv1` writes a `NOT_EVALUATED` report with reason `H1B_K01_RUN_LOST` naming the run, its ledger status and reason; SCV1 is not computed on other data (no top-up or other-seed rows). The 7B `freeze` accepts that report as `--pre-final-gate`, and `evaluate` reports H1b `NOT_EVALUATED` with the reason. A K01 run with no rows that is not lost (an L5 rerun still due, or not started) is refused: DEV is not complete. Tests: `tests/analysis/test_h1b_scv1.py`, `tests/analysis/test_h1b_lost_k01_end_to_end.py` (through fit-dev, freeze and evaluate).
+2. **G3 FAIL with G6 INCONCLUSIVE gives `UNSUPPORTED_SUPPORT_OR_TELEMETRY`** (item 70, commit `1bfca70`): the G1–G3 failure branch comes before the INCONCLUSIVE branch, for an eligible kernel and without one. Test: `tests/analysis/test_wp5_attest.py::test_g3_fail_with_g6_inconclusive_is_unsupported`; also a row of the wp5-attest criteria table (`docs/plans/2026-12-11-paper1-wp5-attest-gate-table-plan.md`).
+3. **G6 case (ii), fewer than two drift blocks, cannot occur at the SELECTION attempt floor** (item 70, commit `1bfca70`): at 2 000 attempts (the floor of the DEV and replacement configs) the second half gives 10 blocks of 100; the case needs 398 attempts or fewer. Test: `tests/analysis/test_wp5_attest.py::test_case_ii_fewer_than_two_drift_blocks_cannot_occur_at_the_selection_floor`; same table row.
+
 ## 9. Open decisions for the researcher
 
 1. **Drop the "wait when the cut run is FINAL" condition?** The reviewer proposed dropping it (plan round 12 `:378`; "the researcher decides when reading P1"). If dropped, an unconfirmed stop on a FINAL run is self-resolved under §6 item 3 like any other (the cut FINAL run stays PARTIAL and is never replaced, R1 §6.1 (c)). If kept, FINAL waits for the researcher with the pod billing.
@@ -277,13 +283,23 @@ Command groups: pilot guide steps (`C0`–`C13`), operator sections (`A`–`F`),
 | R23 | Mac: **wp5-attest group 1 (7B): G1, G3-dry-run, G6, G4, G7** (after the pod is returned, before `freeze`) | E.2 | no | R on any refusal | E.3 `:273-277` (world tree) |
 | R24 | Mac: WP5 decision (`wp5_gates`) | E.2 | no | rule | E.3 `:279` |
 | R25 | Mac: `wp5-contract`: ELIGIBLE → dry run → **WP5 re-sign record (`docs/decisions/<date>-paper1-wp5-resign-values.md`, signed by the researcher only)** → write; else the UNSUPPORTED branch (no re-sign) | C.2 | no | **R signs the re-sign record** | C.2 `:176-195`; plan Q45 (a) `:327`, ruling `:337` |
-| R26 | Mac: if the TRAIN-only report's §1.5 says `STOP_AND_ASK_BEFORE_FREEZE` → ask; `analysis.adapter schedule-hashes` and the sealed-FINAL inventory digest (`MR_FINAL_SCHEDULE_HASHES`, `MR_SEALED_FINAL_INVENTORY_SHA256`; no sheet line yet, item 68) | E.2 `:261`; §9 items 10, 12 | no | R | — |
+| R26 | Mac: if the TRAIN-only report's §1.5 says `STOP_AND_ASK_BEFORE_FREEZE` → ask; `analysis.adapter schedule-hashes` and the sealed-FINAL inventory digest (`MR_FINAL_SCHEDULE_HASHES`, `MR_SEALED_FINAL_INVENTORY_SHA256`): sheet C.3 lines `sealed_final digest` and `analysis.adapter schedule-hashes` (item 68) | C.3; E.2 `:261`; §9 item 10 | no | R | — |
 | R27 | Mac: 7B `freeze` (`--pre-final-gate` = the H1b report); μ̂ check must agree with R13 | C.3 | no | R on refusal or disagreement | C.3 `:197-203` |
-| R28 | Mac: 3B `fit-dev` → **wp5-attest group 2: G1-3B** → `freeze-3b` (3B freeze is prose only on the sheet, item 68); no eligible 7B kernel → `--external3b-not-frozen` | E.2 `:262-263` | no | rule; R on refusal | — |
+| R28 | Mac: 3B `fit-dev` → **wp5-attest group 2: G1-3B** → `freeze-3b` (sheet C.4 lines, item 68); no eligible 7B kernel → `--external3b-not-frozen` | C.4; E.2 | no | rule; R on refusal | — |
 | R29 | Mac: wait until the TRAIN-only report exists and is not empty | E.4 `:283` | no | none | §3.4 item 2 |
 | R30 | Mac: `evaluate` (the single FINAL opening, logged once) → display | E.4 | no | R on refusal | E.4 `:281-287` |
 
 Position of the WP5 re-sign record: **after the WP5 decision (R24) and before the 7B freeze (R27)**, after the pod is returned (sheet C.2 `:178`; plan round 11 point 4 `:373`). The two wp5-attest groups (R23, R28) both run after the pod is returned; the checks that can still change a pod action (pre-FINAL gate, μ̂, admission defects) run while it is rented (R10–R14, R20–R21) (sheet E `:207`).
+
+**Inputs no command writes** (reviewer round-19 ruling item 68.3; the writer test `tests/test_operator_sheet_file_writers.py` `KNOWN_UNWRITTEN` holds only these):
+
+| Input | Made by | Step |
+|---|---|---|
+| `qualify-authorization.json`, `human-approvals.json`, `main-authorization.json` of the replacement, top-up and FINAL campaigns | operator session: `stage` → `install_active_stage_manifest` → `p1_sign_auth` / `p1_sign_approvals`, as in DEV; signer per §9 item 3 | R11 (replacement), R14 (top-up), R16 (FINAL) |
+| `operator-cost-approval.json` of the replacement and top-up campaigns | operator session under the caps of §3.1 and §9 item 8 | R11, R14 (before `candidate-main`) |
+| `prepared-assets-receipt.json` | operator session: `prepare-assets`, once per pod, before any `init-campaign` | R3 |
+| `$MR_WP5_RESIGN_RECORD` | the researcher only (signed re-sign values record) | R25 |
+| `$MR_FINAL_ARCHIVE`, `$MR_FINAL_COPY_RECEIPT` | copy step: FINAL export, Mac copy, `verify-copy` | R20 |
 
 ## 11. Sign-off
 
