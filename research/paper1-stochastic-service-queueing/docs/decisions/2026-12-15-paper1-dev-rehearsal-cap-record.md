@@ -1,6 +1,6 @@
 # Paper 1 record of 2026-12-15: rehearsal cap for the DEV campaign
 
-- **Status:** DRAFT, for the reviewer, then the researcher's signature. Category B: it raises a signed budget cap and changes a release constant (`src/paper1/nvidia_rehearsal.py`, `REHEARSAL_MAX_SECONDS` / `REHEARSAL_MAX_USD`). No code changes before the signature.
+- **Status:** **SIGNED by the researcher (Nguyen Quang Tuan (quangtuanitmo18)) in chat on 2026-12-15**, option (b), after the reviewer's round-22 acceptance. Was: DRAFT, for the reviewer, then the researcher's signature. Category B: it raises a signed budget cap and changes a release constant (`src/paper1/nvidia_rehearsal.py`, `REHEARSAL_MAX_SECONDS` / `REHEARSAL_MAX_USD`). No code changes before the signature.
 - **Researcher's preference (chat, 2026-12-15):** option (b) below ("oke theo bạn", agreeing with the main session's recommendation). This is not the signature; the signature line below is.
 - **Amends:** the rehearsal line of uniform-cap amendment B3 (`2026-11-25-paper1-v4-uniform-output-cap-amendment-draft.md`, B3 "Budget caps to re-sign before rental 2": rehearsal "about 15 600 s / 10 USD"; signed 2026-11-25, branch `feature/paper1-pilot-rental1`, commit `965a934`), and the rehearsal row of the sample-size record §6A.6 (`2026-12-04-paper1-main-sample-size-draft.md:321` and `:885`: 4.33 h / 9.5 USD, expected 0.35 h). Neither file is edited.
 - **Why:** the round-20 ruling (C.0 option (a)) makes the DEV campaign rehearse the first run of each stage family plus the run-limits L7 runs, and orders: compute expected and worst-case time exactly as the header of `nvidia_rehearsal.py` describes; if 1.5 × worst exceeds 15 600 s, stop and report. The implementation (code branch `192150c`, not re-synced) stopped there.
@@ -54,4 +54,4 @@ The rehearsal selection rule of round 20; run-limits L5, L6, L7, L8; the never-r
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | (relayed by the researcher in chat) | 2026-12-15 | read the draft and recomputed the numbers (round 22) |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-15 | "Ký, chạy G1" (chat, in reply to the question whether to sign option (b) of this record, d5627f2) |
