@@ -402,9 +402,115 @@ def _g2_dev_slots() -> dict[str, tuple[str, int, str]]:
     return out
 
 
+# Item 63 (F2; reviewer round-17 ruling, Category A under G2 addendum §3): a run lost at an unconfirmed stop has no
+# per-run segment (none is cut when the session ends at the stop); its lines are in the sealed session log of the
+# export. They are read only when the seal matches the log and the lines tie uniquely to the run; otherwise
+# NOT_AVAILABLE with the reason. Descriptive only, never in G2 (a)-(c).
+LOST_TRACE_SOURCE_SEGMENT: Final = "per-run segment (evidence/admission-trace.jsonl)"
+LOST_TRACE_SOURCE_SESSION_LOG: Final = "sealed session log (logs/admission/, seal checked)"
+LOST_TRACE_NOT_AVAILABLE: Final = "NOT_AVAILABLE"
+ADMISSION_SEAL_SCHEMA_V1: Final = "paper1-admission-seal-v1"
+EXPORT_INVENTORY: Final = "manifest/export-inventory.json"
+LOST_TRACE_PREEMPTED_NOTE: Final = (
+    "not available: G2 counts preempted attempts from the request rows' preemption_count; the lost run's bundle "
+    "has no request row (the run returned before its admission block)"
+)
+
+
+def _not_available(reason: str) -> dict[str, Any]:
+    return {"read": False, "status": LOST_TRACE_NOT_AVAILABLE, "reason": reason}
+
+
+def _request_key(event: Mapping[str, Any]) -> str | None:
+    key = event.get("external_request_id") or event.get("engine_request_id")
+    return key if isinstance(key, str) and key else None
+
+
+def lost_run_session_trace(campaign_dir: Path, run_id: str, model_id: str) -> dict[str, Any]:
+    """G2 addendum §3 counts of a lost run read from the sealed session log of its model (item 63).
+
+    The segment is cut as the pod cuts a per-run segment (``paper1.nvidia_commands._trace_segment_start``: the mark
+    after the run's warmup, at measurement start; the segment runs to the end of the run, here the end of the sealed
+    log, since the session ended at the stop): from the line after the run's last warmup event to the end of the log.
+    Required: exactly one session log of the model names the run; its seal (``paper1-admission-seal-v1``, status
+    SEALED) names this log and its SHA-256, size and line count; the export inventory, when present, lists the log
+    with the same SHA-256; every line of the segment names one of the run's measurement requests. Counts:
+    ``k_semantics`` (G2's own), with the post-event ``running_ids`` of the line before the segment as the initial
+    running set (the state the mark would have seen). Preempted attempts: not available (no request rows)."""
+    campaign_dir = Path(campaign_dir)
+    adm = campaign_dir / "logs" / "admission"
+    measure = f"chatcmpl-{run_id}-measurement-"
+    warm = (f"chatcmpl-{run_id}-warmup-", f"chatcmpl-warmup-{run_id}-")
+    logs = sorted(p for p in adm.glob(f"admission-{model_id}-*.jsonl") if p.is_file() and not p.is_symlink()) \
+        if adm.is_dir() else []
+    named: list[tuple[Path, bytes, list[Any]]] = []
+    for path in logs:
+        data = path.read_bytes()
+        if run_id.encode() not in data:
+            continue
+        try:
+            lines = [json.loads(x) for x in data.split(b"\n") if x.strip()]
+        except ValueError:
+            return _not_available(f"session log {path.name} names the run but has a line that is not JSON")
+        named.append((path, data, lines))
+    if not named:
+        return _not_available(f"no sealed session log of {model_id} names the run")
+    if len(named) > 1:
+        return _not_available(f"the run is named in more than one session log: {[p.name for p, _d, _l in named]}")
+    path, data, lines = named[0]
+    rel = f"logs/admission/{path.name}"
+    digest = hashlib.sha256(data).hexdigest()
+    seal_path = path.with_name(f"{path.name}.seal.json")
+    if not seal_path.is_file() or seal_path.is_symlink():
+        return _not_available(f"{rel} has no seal ({seal_path.name})")
+    try:
+        seal = json.loads(seal_path.read_bytes())
+    except ValueError:
+        return _not_available(f"the seal of {rel} is not JSON")
+    want = {"schema_version": ADMISSION_SEAL_SCHEMA_V1, "status": "SEALED", "trace_name": path.name,
+            "trace_sha256": digest, "size_bytes": len(data), "line_count": len(lines)}
+    if not isinstance(seal, Mapping) or any(seal.get(k) != v for k, v in want.items()):
+        bad = sorted(k for k, v in want.items() if not isinstance(seal, Mapping) or seal.get(k) != v)
+        return _not_available(f"the seal of {rel} does not match the log ({bad})")
+    inventory = campaign_dir / EXPORT_INVENTORY
+    if inventory.is_file():
+        files = json.loads(inventory.read_bytes()).get("files")
+        listed = files.get(rel) if isinstance(files, Mapping) else None
+        if not isinstance(listed, Mapping) or listed.get("sha256") != digest:
+            return _not_available(f"{rel} is not in the export inventory with SHA-256 {digest}")
+    if not all(isinstance(e, Mapping) for e in lines):
+        return _not_available(f"{rel} has a line that is not an object")
+    first_m = next((i for i, e in enumerate(lines) if (_request_key(e) or "").startswith(measure)), None)
+    if first_m is None:
+        return _not_available(f"{rel} names the run but none of its measurement requests")
+    warm_idx = [i for i, e in enumerate(lines) if (_request_key(e) or "").startswith(warm)]
+    start = max(warm_idx) + 1 if warm_idx else first_m
+    if start > first_m:
+        return _not_available(f"{rel}: a warmup event of the run follows its first measurement event")
+    segment = lines[start:]
+    for e in segment:
+        key = _request_key(e)
+        if key is None or not key.startswith(measure):
+            return _not_available(f"{rel}: the segment from event_seq {segment[0].get('event_seq')} holds a line of "
+                                  f"another request ({key!r}): the trace does not tie uniquely to the run")
+    before = lines[start - 1].get("running_ids") if start > 0 else []
+    initial = [str(x) for x in before] if isinstance(before, list) else []
+    try:
+        summary = k_semantics(segment, initial_running_ids=initial)
+    except ValueError as exc:
+        return _not_available(f"{rel}: admission trace: {exc}")
+    return {"read": True, "source": LOST_TRACE_SOURCE_SESSION_LOG, "session_log": rel, "trace_sha256": digest,
+            "seal": seal_path.name,
+            "segment": {"first_event_seq": segment[0].get("event_seq"), "last_event_seq": segment[-1].get("event_seq"),
+                        "lines": len(segment)},
+            "initial_running_ids": len(initial), **summary,
+            "preempted_attempts": None, "preempted_attempts_note": LOST_TRACE_PREEMPTED_NOTE}
+
+
 def _lost_run_trace(campaign_dir: Path, run_id: str, entry: Mapping[str, Any]) -> dict[str, Any]:
     """G2 addendum §3: decisions, blocked decisions, max_running and preempted attempts of the lost run's partial
-    trace, or the reason it cannot be read. Never a gate."""
+    trace, or the reason it cannot be read. Never a gate. The per-run segment first; without one, the sealed
+    session log (item 63, ``lost_run_session_trace``)."""
     from analysis.preregistered.raw_bundle_fields_v4 import read_run
 
     sha = entry.get("bundle_sha256")
@@ -415,12 +521,18 @@ def _lost_run_trace(campaign_dir: Path, run_id: str, entry: Mapping[str, Any]) -
     except (OSError, ValueError) as exc:
         return {"read": False, "reason": f"bundle: {exc}"}
     if raw.trace_events is None:
-        return {"read": False, "reason": raw.trace_problem or "no admission trace"}
+        problem = raw.trace_problem or "no admission trace"
+        model = entry.get("model_id") if isinstance(entry.get("model_id"), str) else MAIN_MODEL
+        session = lost_run_session_trace(campaign_dir, run_id, model)
+        if session["read"]:
+            return {**session, "per_run_segment": problem}
+        return {**session, "reason": f"{problem}; sealed session log: {session['reason']}"}
     try:
         summary = k_semantics(raw.trace_events, initial_running_ids=raw.initial_running_ids)
     except ValueError as exc:
         return {"read": False, "reason": f"admission trace: {exc}"}
-    return {"read": True, **summary, "attempts": raw.request_rows, "preempted_attempts": raw.preempted_rows,
+    return {"read": True, "source": LOST_TRACE_SOURCE_SEGMENT, **summary, "attempts": raw.request_rows,
+            "preempted_attempts": raw.preempted_rows,
             "preempted_attempts_note": None if raw.preempted_rows is not None
             else "a request row has no preemption_count"}
 
