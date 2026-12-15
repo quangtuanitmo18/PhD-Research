@@ -747,3 +747,24 @@ Verdict: **PASS** against the criteria of the round-22 ruling C.1. Run by the ma
 - Pass count vs the 3d6b8de G1 (6084): +27 from tests added since (rounds 19-22).
 - Logs: scratchpad g1/out-run3/ (not committed).
 - Next, per round 22 C: image build only after the researcher's "đồng ý"; then container dry-run on the Mac; T9 pod only after "go" with price and balance read then.
+
+## Round-23 ruling (reviewer, 2026-12-16, on the G1 report 5064f15 and the image build)
+
+A. G1 on 833f431 accepted per round-22 C.1 (the reviewer re-hashed the 104 files; the counts 6 111 / 13 / 10 are as reported: the reviewer could not read the scratchpad logs).
+B. No objection to the image build, conditions: (1) the build runs on the Mac with environment/nvidia/build-release.sh (buildx, linux/amd64) and costs no rental; say which cost "billable" meant, and fix the sentence in the batch plan if none; (2) push per the push procedure: the researcher runs docker login himself, private repo, record the manifest digest; (3) no full test suite during the build or the amd64-emulated container run.
+C. Container dry-run on the Mac before the "go" for T9: (1) run S5 at least through S5r (DEV init -> freeze -> rehearsal-check PASS) on the fake engine; (2) if emulation cannot run it: NOT_RUN with the reason, and the T9 "go" says T9 is its first run; (3) a defect in nvidia_rehearsal.py found here: stop and report; fix -> re-sync -> G1 -> rebuild; no pod; (4) time S5r in the container and add it to the T9 sheet's time table (10.5 h does not include S5r); the go-check prints the expected cost including S5r.
+D. Not blocking the build: (1) mr-caps.env to P1 aa3b28d (3.9 h / 4.9 h per campaign; whole rental 208.2 h) with its test, before P1 reaches the reviewer for the last time; (2) list the assets-* dirs under ~/paper1-builds with size and digest for the researcher; assets-7038d171 belongs to no release that will be built.
+
+### Round-23 status
+
+- B.1: "billable" was only the main session's wording in chat (2026-12-16, "việc này tốn tiền"); the batch plan never called the build billable (lines 541, 674, 697, 719, 749 say "after the researcher's đồng ý", which stays: guardrail 1 of CLAUDE.md lists Docker builds among the actions that need approval in chat). The build itself costs no rental; the push goes to the existing private Docker Hub repo. Nothing to fix in the plan.
+- D.1 done: `mr-caps.env` and `tests/test_main_rental_caps.py` follow P1 aa3b28d: rows 2/6 qualify 3.9 h = 14 040 s / 8.6 USD, rows 3/7 estimate 4.9 h = 17 640 s / 10.8 USD, whole rental 208.2 h / 456.0 USD (expected upper bound 138.8 h). Test 4 passed; ruff clean.
+- D.2 asset dirs under ~/paper1-builds (receipt `release_descriptor_sha256`):
+
+| Dir | Size | Last modified | Release in receipt | Status |
+|---|---|---|---|---|
+| assets-ea14a2cf | 20 GB | 2026-11-30 17:33 | ea14a2cf1814… (image 2k, T9-2k) | keep (standing rule) |
+| assets-7038d171 | 20 GB | 2026-12-15 02:27 | 7038d17161ac… (3d6b8de cut) | no longer built; deletable after the researcher approves |
+| assets-b248208d | 20 GB | 2026-12-15 22:34 | b248208d2173… (833f431 cut, G1 PASS) | current |
+
+- Next: image build on 833f431 after the researcher's "đồng ý"; then the container dry-run per C.
