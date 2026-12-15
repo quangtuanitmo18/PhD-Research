@@ -1,0 +1,42 @@
+{
+  "campaigns": {
+    "nvidia-campaign-v4-dev": {
+      "close_units": 2,
+      "collect_commands": 2,
+      "passed": true,
+      "post_failure_checks_failed": [],
+      "runs_without_unit": [],
+      "units": 46,
+      "verify_status": "SPOOL_VERIFIED"
+    },
+    "nvidia-campaign-v4-dev-3b": {
+      "close_units": 1,
+      "collect_commands": 1,
+      "passed": true,
+      "post_failure_checks_failed": [],
+      "runs_without_unit": [],
+      "units": 21,
+      "verify_status": "SPOOL_VERIFIED"
+    },
+    "nvidia-campaign-v4-dev-topup": {
+      "close_units": 1,
+      "collect_commands": 1,
+      "passed": true,
+      "post_failure_checks_failed": [],
+      "runs_without_unit": [],
+      "units": 2,
+      "verify_status": "SPOOL_VERIFIED"
+    },
+    "nvidia-campaign-v4-final": {
+      "close_units": 2,
+      "collect_commands": 2,
+      "passed": true,
+      "post_failure_checks_failed": [],
+      "runs_without_unit": [],
+      "units": 60,
+      "verify_status": "SPOOL_VERIFIED"
+    }
+  },
+  "missing_required": [],
+  "passed": true
+}

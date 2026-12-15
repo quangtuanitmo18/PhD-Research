@@ -1,0 +1,93 @@
+{
+  "campaigns": {
+    "nvidia-campaign-v4-dev": {
+      "capacity_runtime_sha256": {
+        "capacity-main7b.json": "4aefcb5bbe0b5201810d666728a80b494d140758f36501739e73a73797666387"
+      },
+      "evidence_sha256": "4aefcb5bbe0b5201810d666728a80b494d140758f36501739e73a73797666387",
+      "host_cpu": {
+        "cpu_logical_cpus": null,
+        "cpu_model_name": null,
+        "cpu_physical_cores": null,
+        "cpu_sockets": null,
+        "error": "UNSUPPORTED_PLATFORM",
+        "kernel_release": null
+      },
+      "qualification_runtime_sha256": "4aefcb5bbe0b5201810d666728a80b494d140758f36501739e73a73797666387",
+      "ram_total_gb": 251.0,
+      "source_preflight_sha256": {},
+      "vcpu_count": 27
+    },
+    "nvidia-campaign-v4-dev-3b": {
+      "capacity_runtime_sha256": {
+        "capacity-external3b.json": "252d3dfd28d93528afaef2a3991b322911ca5398ca1d572b20c599de64805dca",
+        "capacity-main7b.json": "4aefcb5bbe0b5201810d666728a80b494d140758f36501739e73a73797666387"
+      },
+      "evidence_sha256": "252d3dfd28d93528afaef2a3991b322911ca5398ca1d572b20c599de64805dca",
+      "host_cpu": {
+        "cpu_logical_cpus": null,
+        "cpu_model_name": null,
+        "cpu_physical_cores": null,
+        "cpu_sockets": null,
+        "error": "UNSUPPORTED_PLATFORM",
+        "kernel_release": null
+      },
+      "qualification_runtime_sha256": "252d3dfd28d93528afaef2a3991b322911ca5398ca1d572b20c599de64805dca",
+      "ram_total_gb": 251.0,
+      "source_preflight_sha256": {
+        "nvidia-campaign-v4-dev": "4aefcb5bbe0b5201810d666728a80b494d140758f36501739e73a73797666387"
+      },
+      "vcpu_count": 27
+    },
+    "nvidia-campaign-v4-dev-topup": {
+      "capacity_runtime_sha256": {
+        "capacity-external3b.json": "252d3dfd28d93528afaef2a3991b322911ca5398ca1d572b20c599de64805dca",
+        "capacity-main7b.json": "4aefcb5bbe0b5201810d666728a80b494d140758f36501739e73a73797666387"
+      },
+      "evidence_sha256": "f97b5ccbe419329296a134f77157ec1a48c339bfb2fa88110f5db8f66347ed00",
+      "host_cpu": {
+        "cpu_logical_cpus": null,
+        "cpu_model_name": null,
+        "cpu_physical_cores": null,
+        "cpu_sockets": null,
+        "error": "UNSUPPORTED_PLATFORM",
+        "kernel_release": null
+      },
+      "qualification_runtime_sha256": "f97b5ccbe419329296a134f77157ec1a48c339bfb2fa88110f5db8f66347ed00",
+      "ram_total_gb": 251.0,
+      "source_preflight_sha256": {
+        "nvidia-campaign-v4-dev": "4aefcb5bbe0b5201810d666728a80b494d140758f36501739e73a73797666387",
+        "nvidia-campaign-v4-dev-3b": "252d3dfd28d93528afaef2a3991b322911ca5398ca1d572b20c599de64805dca"
+      },
+      "vcpu_count": 27
+    },
+    "nvidia-campaign-v4-final": {
+      "capacity_runtime_sha256": {
+        "capacity-external3b.json": "252d3dfd28d93528afaef2a3991b322911ca5398ca1d572b20c599de64805dca",
+        "capacity-main7b.json": "4aefcb5bbe0b5201810d666728a80b494d140758f36501739e73a73797666387"
+      },
+      "evidence_sha256": "1933293fdf2ad26d78dc523b929ca756f6b94bf68cad016df97795741185f0a5",
+      "host_cpu": {
+        "cpu_logical_cpus": null,
+        "cpu_model_name": null,
+        "cpu_physical_cores": null,
+        "cpu_sockets": null,
+        "error": "UNSUPPORTED_PLATFORM",
+        "kernel_release": null
+      },
+      "qualification_runtime_sha256": "1933293fdf2ad26d78dc523b929ca756f6b94bf68cad016df97795741185f0a5",
+      "ram_total_gb": 251.0,
+      "source_preflight_sha256": {
+        "nvidia-campaign-v4-dev": "4aefcb5bbe0b5201810d666728a80b494d140758f36501739e73a73797666387",
+        "nvidia-campaign-v4-dev-3b": "252d3dfd28d93528afaef2a3991b322911ca5398ca1d572b20c599de64805dca"
+      },
+      "vcpu_count": 27
+    }
+  },
+  "passed": true,
+  "problems": [],
+  "stable_field_comparison": {
+    "differing": [],
+    "host_change": false
+  }
+}

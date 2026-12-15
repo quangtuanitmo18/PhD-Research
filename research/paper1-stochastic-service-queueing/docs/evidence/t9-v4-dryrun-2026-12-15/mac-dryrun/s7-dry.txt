@@ -1,0 +1,25 @@
+== nvidia-campaign-v4-dev
+collect start 2026-12-15T17:08:33Z
+DRYRUN nice -n 19 rsync -a --no-perms --partial --exclude '*.part' --exclude 'STOP_AFTER_RUN*' --bwlimit=4000 root@HOST:/workspace/spool/nvidia-campaign-v4-dev/ <scratchpad>/r19c2/dry/s7/home/paper1-results/spool/nvidia-campaign-v4-dev/
+pull rc=0 start=2026-12-15T17:08:33Z end=2026-12-15T17:08:33Z new_units=46
+spool-pull rc=0
+verify-spool status: SPOOL_VERIFIED
+verify-spool rc=0 receipt=<scratchpad>/r19c2/dry/s7/spool/nvidia-campaign-v4-dev/receipts/spool-verify-20261215T170833Z.json
+verify-spool rc=0
+== nvidia-campaign-v4-dev-3b
+collect start 2026-12-15T17:08:34Z
+DRYRUN nice -n 19 rsync -a --no-perms --partial --exclude '*.part' --exclude 'STOP_AFTER_RUN*' --bwlimit=4000 root@HOST:/workspace/spool/nvidia-campaign-v4-dev-3b/ <scratchpad>/r19c2/dry/s7/home/paper1-results/spool/nvidia-campaign-v4-dev-3b/
+pull rc=0 start=2026-12-15T17:08:34Z end=2026-12-15T17:08:34Z new_units=21
+spool-pull rc=0
+verify-spool status: SPOOL_VERIFIED
+verify-spool rc=0 receipt=<scratchpad>/r19c2/dry/s7/spool/nvidia-campaign-v4-dev-3b/receipts/spool-verify-20261215T170834Z.json
+verify-spool rc=0
+== nvidia-campaign-v4-dev-topup
+collect start 2026-12-15T17:08:35Z
+DRYRUN nice -n 19 rsync -a --no-perms --partial --exclude '*.part' --exclude 'STOP_AFTER_RUN*' --bwlimit=4000 root@HOST:/workspace/spool/nvidia-campaign-v4-dev-topup/ <scratchpad>/r19c2/dry/s7/home/paper1-results/spool/nvidia-campaign-v4-dev-topup/
+pull rc=0 start=2026-12-15T17:08:35Z end=2026-12-15T17:08:35Z new_units=2
+spool-pull rc=0
+verify-spool status: SPOOL_VERIFIED
+verify-spool rc=0 receipt=<scratchpad>/r19c2/dry/s7/spool/nvidia-campaign-v4-dev-topup/receipts/spool-verify-20261215T170835Z.json
+verify-spool rc=0
+DRYRUN ssh_pod umask 077; d=/workspace/spool/nvidia-campaign-v4-dev; printf 'P1-STOP-AFTER-RUN-V1\n%s\n' T9\ S7\ token\ write\ test > $d/STOP_AFTER_RUN.tmp.$$ && mv $d/STOP_AFTER_RUN.tmp.$$ $d/STOP_AFTER_RUN && echo stop-after-run written

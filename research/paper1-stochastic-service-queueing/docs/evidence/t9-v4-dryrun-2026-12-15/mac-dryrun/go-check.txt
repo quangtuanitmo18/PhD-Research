@@ -1,0 +1,7 @@
+expected 10.5 h x 1.31 = 13.76 USD; hard cap 16 h x 1.31 = 20.96 USD
+balance 30.00 USD; after the hard cap 9.04 USD
+rc=0
+PRICE DIFFERS FROM THE SHEET (1.28 USD/h): restated at 1.45 USD/h compute
+expected 10.5 h x 1.48 = 15.54 USD; hard cap 16 h x 1.48 = 23.68 USD
+balance 30.00 USD; after the hard cap 6.32 USD
+rc=0
