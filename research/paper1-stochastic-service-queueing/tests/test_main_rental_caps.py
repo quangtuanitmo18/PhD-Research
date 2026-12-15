@@ -2,7 +2,7 @@
 
 ``docs/plans/2026-12-05-paper1-main-rental-scripts/mr-caps.env`` holds the ``MR_*`` caps the operator sheet's stage
 calls and cost approvals take. No test in this repository reads the records branch, so P1's table is pinned here as
-data: P1 = ``docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md`` at ``02c6961`` (records branch,
+data: P1 = ``docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md`` at ``aa3b28d`` (records branch,
 DRAFT), §3.3. A change of P1's table changes the file and this pin in the same commit.
 """
 
@@ -19,13 +19,13 @@ CAPS = ROOT / "docs" / "plans" / "2026-12-05-paper1-main-rental-scripts" / "mr-c
 SHEET = ROOT / "docs" / "plans" / "2026-12-09-paper1-main-rental-operator-sections-plan.md"
 RATE = Decimal("2.19")
 
-# P1 02c6961 §3.3: row -> (variable prefix, expected h, cap h, --max-seconds, cap USD at 2.19)
+# P1 aa3b28d §3.3 (rows 2-3, 6-7 and whole rental per reviewer round 22 B (1)): row -> (variable prefix, expected h, cap h, --max-seconds, cap USD at 2.19)
 P1_TABLE = {
-    2: ("MR_DEV_QUALIFY", Decimal("1.3"), Decimal("2.6"), 9360, Decimal("5.7")),
-    3: ("MR_DEV_ESTIMATE", Decimal("1.625"), Decimal("2.65"), 9540, Decimal("5.9")),
+    2: ("MR_DEV_QUALIFY", Decimal("2.6"), Decimal("3.9"), 14040, Decimal("8.6")),
+    3: ("MR_DEV_ESTIMATE", Decimal("3.25"), Decimal("4.9"), 17640, Decimal("10.8")),
     5: ("MR_DEV_COST", Decimal("37.33"), Decimal("56.0"), 201600, Decimal("122.7")),
-    6: ("MR_DEV3B_QUALIFY", Decimal("1.3"), Decimal("2.6"), 9360, Decimal("5.7")),
-    7: ("MR_DEV3B_ESTIMATE", Decimal("1.625"), Decimal("2.65"), 9540, Decimal("5.9")),
+    6: ("MR_DEV3B_QUALIFY", Decimal("2.6"), Decimal("3.9"), 14040, Decimal("8.6")),
+    7: ("MR_DEV3B_ESTIMATE", Decimal("3.25"), Decimal("4.9"), 17640, Decimal("10.8")),
     8: ("MR_DEV3B_COST", Decimal("12.82"), Decimal("19.3"), 69480, Decimal("42.3")),
     10: ("MR_REPL_QUALIFY", Decimal("3.46"), Decimal("5.2"), 18720, Decimal("11.4")),
     11: ("MR_REPL_COST", Decimal("6.63"), Decimal("10.0"), 36000, Decimal("21.9")),
@@ -35,7 +35,7 @@ P1_TABLE = {
     15: ("MR_FINAL_COST", Decimal("67.7"), Decimal("101.6"), 365760, Decimal("222.6")),
     16: ("MR_FINAL_CLOSING", Decimal("1.2"), Decimal("1.8"), 6480, Decimal("4.0")),
 }
-P1_WHOLE_RENTAL = (Decimal("131.3"), Decimal("197.0"), Decimal("431.5"))
+P1_WHOLE_RENTAL = (Decimal("138.8"), Decimal("208.2"), Decimal("456.0"))  # expected upper bound, round 22
 
 
 def _values() -> dict[str, str]:
