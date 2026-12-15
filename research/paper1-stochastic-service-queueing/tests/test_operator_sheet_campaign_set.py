@@ -46,13 +46,23 @@ def _dev_reading_lines() -> list[tuple[str, str, object]]:
     return out
 
 
+# Q41 (reviewer ruling 2026-12-09): each gate is reported before and after the top-up; the "before" coverage report is
+# the one that decides the top-up, so it cannot name the top-up campaign (sheet E.1 item 3 (a)).
+BEFORE_TOPUP_OUTS = {("coverage_gates_v4", "coverage-gates-main7b.json")}
+
+
 def test_every_dev_reading_command_names_the_same_campaign_set() -> None:
     lines = _dev_reading_lines()
     kinds = {(kind, getattr(a, "cmd", None) or getattr(a, "gate", None)) for _l, kind, a in lines}
+    # reviewer round-17 ruling item 64: the pre-FINAL gate's coverage and H1b lines are covered too (h1b_scv1 has no
+    # top-up option: its signed rule names seeds 11 and 29 only, DR-1 H1b)
     assert {("pipeline_v4", "fit-dev"), ("pipeline_v4", "freeze"), ("pipeline_v4", "wp5-contract"),
-            ("pipeline_v4", "evaluate"), ("train_only_report_v4", None), ("wp5_gates", None)} <= kinds
+            ("pipeline_v4", "evaluate"), ("train_only_report_v4", None), ("wp5_gates", None),
+            ("coverage_gates_v4", None), ("h1b_scv1", None)} <= kinds
     defects = []
     for line, kind, args in lines:
+        if (kind, Path(str(getattr(args, "out", ""))).name) in BEFORE_TOPUP_OUTS:
+            continue
         named = {DEV}
         expected = {DEV}
         for opt, (cfg_opts, cid) in COMPANIONS.items():

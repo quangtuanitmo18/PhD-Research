@@ -848,6 +848,7 @@ def _g2_addendum_runs(
 # --- G1-G7 evaluation entry point and the §4 decision (WP5 record §3-§4; item 14) -------------
 
 GATES: Final = ("G1", "G2", "G3", "G4", "G5", "G6", "G7")
+REPORT_SCHEMA: Final = "paper1-wp5-gates-v1"  # = analysis.main.pipeline_v4.WP5_DECISION_SCHEMA (wp5-contract reads it)
 # attested files name their gate; the G3 dry-run file names "G3" (its support part comes from DEV rows)
 ATTESTED_GATES: Final = ("G1", "G3", "G4", "G6", "G7")
 G5_ABSTRACTION: Final = "Q1-state"
@@ -1185,7 +1186,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     decision = wp5_decision(outcomes, eligible_kernel=None if kernel is None else kernel["eligible"],
                             no_kernel_gates=no_kernel)
     report = {
-        "schema_version": "paper1-wp5-gates-v1",
+        "schema_version": REPORT_SCHEMA,
         "record": WP5_RECORD,
         "ledger_sha256": dev["ledger_sha256"],
         "asset_manifest_sha256": dev["asset_manifest_sha256"],

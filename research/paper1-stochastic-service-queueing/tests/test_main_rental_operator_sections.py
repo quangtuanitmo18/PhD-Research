@@ -55,9 +55,17 @@ def _substitute(line: str) -> str:
 
 
 def _mac_parsers() -> dict:
-    from analysis.preregistered import train_only_report_v4, wp5_attest, wp5_gates
+    from analysis.preregistered import (
+        coverage_gates_v4,
+        h1b_scv1,
+        train_only_report_v4,
+        wp5_attest,
+        wp5_gates,
+    )
 
-    return {"analysis.preregistered.wp5_attest": wp5_attest._parser,
+    return {"analysis.preregistered.coverage_gates_v4": coverage_gates_v4._parser,  # reviewer round-17 item 64
+            "analysis.preregistered.h1b_scv1": h1b_scv1._parser,
+            "analysis.preregistered.wp5_attest": wp5_attest._parser,
             "analysis.preregistered.train_only_report_v4": train_only_report_v4._parser,
             "analysis.preregistered.wp5_gates": wp5_gates._parser}
 

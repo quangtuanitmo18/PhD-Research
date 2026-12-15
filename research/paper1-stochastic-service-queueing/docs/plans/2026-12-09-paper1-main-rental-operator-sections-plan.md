@@ -6,6 +6,16 @@
 
 **Conventions.** Every collect of a campaign whose id starts with `nvidia-campaign-v4-dev` or `-final` runs with `--spool-dir` (`SPOOL_DIR_REQUIRED`, sample-size record 6D.7), one spool directory per campaign under `MR_SPOOL_ROOT` as in `mr-lib.sh`. Pod commands run from `/opt/paper1` in a shell that sourced `environment/nvidia/session.env` (`PAPER1_REMOTE_CAMPAIGN_ROOT`, `PAPER1_RELEASE_MANIFEST`, `PAPER1_PREPARE_INPUTS_SCRIPT`, `PAPER1_WORKLOAD_ASSET_ROOT_V2`, `PAPER1_MODEL_ASSET_ROOT` as in the pilot-2 scripts). `MR_*` variables are set by P1 (caps, rate, output folders). Stage authorizations (`stage` → `install_active_stage_manifest` → `p1_sign_auth`) and the cost approval / `candidate-main` / `p1_sign_approvals` / `p1_sign_auth` / `freeze` steps are the ones of P1's DEV section; only their campaign id and caps change here. Every command line in the `bash` blocks below is parsed by `tests/test_main_rental_operator_sections.py` with the parser that runs it on the pod or the Mac.
 
+**Variable bindings** (files the commands below take through a variable; `tests/test_operator_sheet_file_writers.py` reads this table):
+
+| Variable | File | Written by |
+|---|---|---|
+| `MR_PRE_FINAL_GATE` | `${MR_RESULTS}/h1b-scv1.json` | E.1 item 3 (b), `h1b_scv1` |
+| `MR_WP5_DECISION` | `${MR_RESULTS}/wp5-decision.json` | E.2 `wp5_gates` |
+| `MR_WP5_CONTRACT` | `${MR_RESULTS}/wp5-contract/wp5-contract.json` | C.2 `wp5-contract` |
+| `MR_FREEZE_7B_MANIFEST` | `${MR_RESULTS}/freeze-main7b/model-freeze/manifest.json` | C.3 `freeze` |
+| `MR_FREEZE_7B_RECEIPT` | `${MR_RESULTS}/freeze-main7b/model-freeze/freeze-receipt.json` | C.3 `freeze` |
+
 ## A. Replacement campaign `nvidia-campaign-v4-dev-replacement` (record 1 §6.1 a)
 
 ### A.1 When it is allowed
@@ -200,7 +210,13 @@ Two groups. Group (i) holds the checks whose answer can still change what the po
 
 1. DEV and DEV-3B export, `verify-copy` (P1).
 2. The replacement campaign when a DEV OPEN-DEV SELECTION run was lost to `CLIENT_TIMEOUT_CONFIRMED_STOP` (section A). A run cut by an unconfirmed stop (D6, ruling 2026-12-11 item 50) is not replaced: it stays PARTIAL and the Mac side reads it under FEWER_SELECTION_RUNS.
-3. The coverage gates of the pre-FINAL gate (`python -m analysis.preregistered.coverage_gates_v4`, P1 sets `MR_PRE_FINAL_GATE` to its report): a failed cell is topped up (section B) before FINAL.
+3. The pre-FINAL gate (sample-size record §6A.4), two reports. (a) The coverage gates (`coverage_gates_v4`): a failed cell is topped up (section B) before FINAL; after a top-up's export and `verify-copy`, run it again with `--topup-campaign-dir` to a new `--out` (before/after, Q41; without a top-up the second line is left out). (b) H1b (`h1b_scv1`): SCV₁ of the TRAIN CL-MIX1 K01 runs, seeds 11 and 29, and its predicted direction, written before FINAL is collected; `MR_PRE_FINAL_GATE` is this report, the one `freeze --pre-final-gate` (C.3) accepts (`paper1-h1b-scv1-v1`; reviewer round-17 ruling item 64: the coverage report was refused there in R2 run 4). H1b reads the DEV copy only, no top-up: its signed rule (DR-1 H1b, `docs/decisions/2026-11-14-paper1-dr1-scope-questions-hypotheses.md:81`) names seeds 11 and 29, and a top-up run is seed 113.
+
+```bash
+python -m analysis.preregistered.coverage_gates_v4 --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --out "${MR_RESULTS}/coverage-gates-main7b.json"
+python -m analysis.preregistered.coverage_gates_v4 --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --topup-campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev-topup" --out "${MR_RESULTS}/coverage-gates-main7b-with-topup.json"
+python -m analysis.preregistered.h1b_scv1 --campaign-dir "${MR_COPIES}/nvidia-campaign-v4-dev" --asset-root "${MR_ASSET_ROOT}" --out "${MR_RESULTS}/h1b-scv1.json"
+```
 4. The 7B `fit-dev` (C.1): `MU_HAT_USED_HAS_NULL` is a stop-and-ask before the FINAL block.
 5. **The Gap 1/6B TRAIN-only report** (reviewer ruling 2026-12-14 item 51), started on the Mac as soon as the 7B TRAIN set is final: after the pre-FINAL gate (item 3), after the top-up export and `verify-copy` if a top-up ran, and with the 7B DEV fit those TRAIN rows were fitted with. It runs in the background while the pod collects FINAL; nothing on the pod or the Mac waits for it, except `evaluate` (E.4). §1.4 uses B = 2 000 and the signed estimator; `--workers` only spreads the refits over processes (all bootstrap index sets are drawn first, results gathered in index order; the report bytes are the same for every `--workers`, test `tests/analysis/test_train_only_report_v4.py::test_report_b10_is_byte_identical_sequential_vs_parallel`). The report records `train_split_sha256` and `analysis_code_hash`; it is not a gate and `evaluate` does not read it. Its printed `section_1_5` `STOP_AND_ASK_BEFORE_FREEZE` is a stop: ask the researcher before `freeze`. Run time: E.3.
 

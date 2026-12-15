@@ -38,6 +38,8 @@ REPETITIONS = 2000
 SEED_LABEL: Final = "20261013|H1b-SCV1"
 RULE_RECORD: Final = "docs/decisions/2026-11-14-paper1-dr1-scope-questions-hypotheses.md"
 METHOD: Final = "REQUEST_BOOTSTRAP_PERCENTILE_HF7"
+# the report schema (= analysis.main.pipeline_v4.H1B_REPORT_SCHEMA, which freeze --pre-final-gate accepts)
+SCHEMA_VERSION: Final = "paper1-h1b-scv1-v1"
 CLUSTER_METHOD: Final = "PROMPT_CLUSTER_BOOTSTRAP_PERCENTILE_HF7"
 CLUSTER_SEED_LABEL: Final = "20261013|H1b-SCV1-prompt-cluster"
 CLUSTER_RECORD: Final = "docs/decisions/2026-12-07-paper1-pre-dev-analysis-amendment.md §5.2"
@@ -144,7 +146,7 @@ def h1b_from_campaign(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
         )
     interval = scv1_interval(service_s, repetitions=REPETITIONS)
     return {
-        "schema_version": "paper1-h1b-scv1-v1",
+        "schema_version": SCHEMA_VERSION,
         "rule_record": RULE_RECORD,
         "stage": STAGE, "cell_id": CELL, "seeds": list(SEEDS), "model_id": MODEL, "split": "TRAIN",
         "seed_label": SEED_LABEL,
@@ -162,7 +164,7 @@ def h1b_from_campaign(campaign_dir: Path, asset_root: Path) -> dict[str, Any]:
     }
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="H1b SCV1 and its predicted direction (pre-FINAL gate).")
     parser.add_argument("--campaign-dir", type=Path, required=True)
     parser.add_argument("--asset-root", type=Path, required=True)
@@ -171,7 +173,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--rehearsal", action="store_true",
         help="read a rehearsal campaign (output must be under ~/paper1-results/rehearsal/)",
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     if args.out.exists() or args.out.is_symlink():
         print(f"refusing to overwrite {args.out}", file=sys.stderr)
         return 2
