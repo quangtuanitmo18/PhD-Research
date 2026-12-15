@@ -55,9 +55,11 @@ def _substitute(line: str) -> str:
 
 
 def _mac_parsers() -> dict:
+    from analysis.adapter import __main__ as adapter_cli
     from analysis.preregistered import (
         coverage_gates_v4,
         h1b_scv1,
+        sealed_final,
         train_only_report_v4,
         wp5_attest,
         wp5_gates,
@@ -67,7 +69,10 @@ def _mac_parsers() -> dict:
             "analysis.preregistered.h1b_scv1": h1b_scv1._parser,
             "analysis.preregistered.wp5_attest": wp5_attest._parser,
             "analysis.preregistered.train_only_report_v4": train_only_report_v4._parser,
-            "analysis.preregistered.wp5_gates": wp5_gates._parser}
+            "analysis.preregistered.wp5_gates": wp5_gates._parser,
+            # reviewer round-19 ruling item 68: the sealed-FINAL digest and the production schedule hashes (C.3)
+            "analysis.preregistered.sealed_final": sealed_final._parser,
+            "analysis.adapter": adapter_cli._parser}
 
 
 _MAC_PARSERS = _mac_parsers()
@@ -148,6 +153,8 @@ def test_fit_dev_and_freeze_pass_the_replacement() -> None:
     for line in _command_lines():
         if line.startswith("python -m analysis.main.pipeline_v4 "):
             _kind, args = _parse(line)
+            if Path(str(getattr(args, "campaign_dir", ""))).name == "nvidia-campaign-v4-dev-3b":
+                continue  # the 3B lines of C.4 (round-19 item 68): 3B has no replacement campaign
             assert pipeline_v4._replacement_args(args)["replacement_campaign_dir"] is not None
             assert args.replacement_config.name == f"{nc.V4_REPLACEMENT_CAMPAIGN_ID}.toml"
 
@@ -212,8 +219,13 @@ def test_after_pod_group_attests_every_gate_file_before_the_wp5_decision() -> No
     the decision before wp5-contract, and the group comes after the FINAL commands (the pod is returned)."""
     lines = _command_lines()
     parsed = [(k, *_parse(ln)) for k, ln in enumerate(lines)]
-    attest = {a.gate: (k, a) for k, kind, a in parsed if kind == "wp5_attest"}
+    attest = {a.gate: (k, a) for k, kind, a in parsed if kind == "wp5_attest" and a.gate != "G1-3B"}
     assert sorted(attest) == ["G1", "G3", "G4", "G6", "G7"]
+    # round-19 item 68: G1-3B is the C.4 line, after the 7B freeze and before freeze-3b
+    (k_g13,) = [k for k, kind, a in parsed if kind == "wp5_attest" and a.gate == "G1-3B"]
+    (k_f3,) = [k for k, kind, a in parsed if kind == "pipeline_v4" and a.cmd == "freeze-3b"]
+    (k_f7,) = [k for k, kind, a in parsed if kind == "pipeline_v4" and a.cmd == "freeze"]
+    assert k_f7 < k_g13 < k_f3
     (k_report,) = [k for k, kind, _a in parsed if kind == "train_only_report_v4"]
     (k_gates, gates) = next((k, a) for k, kind, a in parsed if kind == "wp5_gates")
     assert max(k for k, _a in attest.values()) < k_gates and k_report < k_gates

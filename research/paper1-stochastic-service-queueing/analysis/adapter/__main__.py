@@ -164,8 +164,9 @@ def cmd_final_bundles(args: argparse.Namespace) -> dict[str, Any]:
     return manifest
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    argv = list(sys.argv[1:] if argv is None else argv)
+def _parser() -> argparse.ArgumentParser:
+    """The CLI parser (the operator-sheet test parses the sheet's ``schedule-hashes`` line with it; round-19 item
+    68)."""
     parser = argparse.ArgumentParser(prog="python -m analysis.adapter")
     sub = parser.add_subparsers(dest="cmd", required=True)
     common = argparse.ArgumentParser(add_help=False)
@@ -189,7 +190,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     f.add_argument("--external3b-not-frozen", action="store_true")
     f.add_argument("--opening-log", type=Path)  # required for a v4 config
     f.add_argument("--reopen-reason")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    args = _parser().parse_args(argv)
     args.argv = argv
     handler = {"schedule-hashes": cmd_schedule_hashes, "model-rows": cmd_model_rows,
                "final-bundles": cmd_final_bundles}[args.cmd]

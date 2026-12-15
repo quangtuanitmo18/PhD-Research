@@ -10,8 +10,9 @@ R2 run 4 finding F3: sheet E.1 item 3 bound ``MR_PRE_FINAL_GATE`` to the coverag
 
 Rules of the check (all from the sheet text, nothing typed per file):
 - "Earlier" is the execution order the sheet states: pod sections A and B (DEV time), C.1 and E.1 (DEV fit and
-  pre-FINAL gate, while the pod collects), C (FINAL pod block), E.2 (after the pod), C.2 (contract), C.3 (freeze),
-  E.4 (evaluate); within one rank, document order. F (an unconfirmed stop) reads no file.
+  pre-FINAL gate, while the pod collects), C (FINAL pod block), E.2 (after the pod), C.2 (contract), C.3 (digest,
+  schedule hashes, freeze), C.4 (3B fit, G1-3B, freeze-3b; round-19 item 68), E.4 (evaluate); within one rank,
+  document order. F (an unconfirmed stop) reads no file.
 - A value ``${MR_X}`` is resolved through the sheet's "Variable bindings" table.
 - Files inside a verified campaign copy (``${MR_COPIES}/...``) are written by that campaign's export and
   ``verify-copy`` (P1), not by a parameter's writer here; session variables (``${PAPER1_*}`` alone) come from the image.
@@ -29,7 +30,8 @@ from tests.test_main_rental_operator_sections import DOC, _parse, _substitute
 P = "/placeholder/"
 
 # Section -> execution rank (module docstring). Lookup: exact heading id, else its letter.
-RANK = {"A": 1, "B": 1, "C.1": 2, "E.1": 2, "C": 3, "E.2": 4, "C.2": 5, "C.3": 6, "E.4": 7, "F": 0, "E": 2, "D": 0}
+RANK = {"A": 1, "B": 1, "C.1": 2, "E.1": 2, "C": 3, "E.2": 4, "C.2": 5, "C.3": 6, "C.4": 7, "E.4": 8, "F": 0, "E": 2,
+        "D": 0}
 
 # (kind, subcommand or None) -> parameters that name a file the command READS.
 READS: dict[tuple[str, str | None], tuple[str, ...]] = {
@@ -41,7 +43,11 @@ READS: dict[tuple[str, str | None], tuple[str, ...]] = {
     ("prep", "init-campaign"): ("receipt",),
     ("install", "install"): ("candidate_stage_manifest",),
     ("sign", "sign"): ("request",),
-    ("pipeline_v4", "fit-dev"): (),
+    ("pipeline_v4", "fit-dev"): ("parent_manifest", "parent_receipt"),
+    ("pipeline_v4", "freeze-3b"): ("dev_fit", "wp5_contract", "final_schedule_hashes", "parent_manifest",
+                                   "parent_receipt", "g1_3b"),
+    ("sealed_final", "digest"): ("archive", "copy_receipt"),
+    ("adapter", "schedule-hashes"): (),
     ("pipeline_v4", "wp5-contract"): ("wp5_decision", "dev_fit", "resign_record"),
     ("pipeline_v4", "freeze"): ("dev_fit", "wp5_contract", "final_schedule_hashes", "pre_final_gate"),
     ("pipeline_v4", "evaluate"): ("manifest", "receipt", "manifest_3b", "receipt_3b", "copy_receipt"),
@@ -87,9 +93,12 @@ def _writes(kind: str, sub: str | None, args: argparse.Namespace) -> list[str]:
     if kind in ("h1b_scv1", "coverage_gates_v4", "wp5_attest", "wp5_gates", "train_only_report_v4") and out:
         return [str(out)]
     if kind == "pipeline_v4" and out:
+        frozen = ["model-freeze/manifest.json", "model-freeze/freeze-receipt.json"]
         names = {"fit-dev": ["dev-fit.json"], "wp5-contract": ["wp5-contract.json"],
-                 "freeze": ["model-freeze/manifest.json", "model-freeze/freeze-receipt.json"]}.get(sub, [])
+                 "freeze": frozen, "freeze-3b": frozen}.get(sub, [])
         return [f"{out}/{n}" for n in names]
+    if (kind, sub) == ("adapter", "schedule-hashes") and out:
+        return [f"{out}/final-schedule-hashes.json"]
     if (kind, sub) == ("prep", "stage"):
         return [f"{args.output_dir}/stage-manifest.json", f"{args.output_dir}/authorization.request.json"]
     if (kind, sub) == ("sign", "sign"):
@@ -188,17 +197,26 @@ KNOWN_UNWRITTEN: dict[tuple[str, str, str | None, str, str], str] = {
         "P1: prepare-assets writes the receipt once per pod, before any init-campaign",
     ("MISSING_WRITER", "pipeline_v4", "wp5-contract", "resign_record", "$MR_WP5_RESIGN_RECORD"):
         "written by the researcher (C.2 step 2: the signed re-sign values record), never by a command",
-    ("MISSING_WRITER", "pipeline_v4", "freeze", "final_schedule_hashes", "$MR_FINAL_SCHEDULE_HASHES"):
-        "the v3 adapter CLI (`python -m analysis.adapter schedule-hashes --out <dir>`, clean code state and expected "
-        "asset manifest SHA-256 required) writes it, but it is not a sheet line and no R2 run used it on v4 (they "
-        "used an inline script): add it after a rehearsal check; reported, not fixed",
-    ("MISSING_WRITER", "pipeline_v4", "evaluate", "manifest_3b", "$MR_FREEZE_3B_MANIFEST"):
-        "the 3B fit-dev / freeze-3b are prose in E.2, not sheet lines: reported for P1",
-    ("MISSING_WRITER", "pipeline_v4", "evaluate", "receipt_3b", "$MR_FREEZE_3B_RECEIPT"):
-        "the 3B fit-dev / freeze-3b are prose in E.2, not sheet lines: reported for P1",
+    # reviewer round-19 ruling item 68.3: only inputs made by a signer or by the copy step stay here; P1's
+    # rental-day sheet (§10) says who makes each and at which step
     ("MISSING_WRITER", "pipeline_v4", "evaluate", "copy_receipt", "$MR_FINAL_COPY_RECEIPT"):
-        "P1: FINAL export and verify-copy write the copy receipt",
+        "copy step (P1): FINAL export and verify-copy write the copy receipt",
+    ("MISSING_WRITER", "sealed_final", "digest", "copy_receipt", "$MR_FINAL_COPY_RECEIPT"):
+        "copy step (P1): FINAL export and verify-copy write the copy receipt",
+    ("MISSING_WRITER", "sealed_final", "digest", "archive", "$MR_FINAL_ARCHIVE"):
+        "copy step (P1): the FINAL export archive, copied to the Mac and checked by verify-copy",
 }
+# The only kinds of input KNOWN_UNWRITTEN may hold (round-19 item 68.3), by the words of each reason.
+ALLOWED_MAKERS = ("P1 (Conventions:", "P1: prepare-assets", "written by the researcher", "copy step (P1)")
+
+
+def test_known_unwritten_holds_only_signer_or_copy_step_inputs() -> None:
+    """Round-19 item 68.3: authorizations, approvals, the WP5 re-sign record, asset receipts and the FINAL copy
+    receipt/archive only; no analysis output (schedule hashes, 3B freeze) may be pinned as unwritten."""
+    assert all(reason.startswith(ALLOWED_MAKERS) for reason in KNOWN_UNWRITTEN.values())
+    pinned = {h[4] for h in KNOWN_UNWRITTEN}
+    for name in ("$MR_FINAL_SCHEDULE_HASHES", "$MR_FREEZE_3B_MANIFEST", "$MR_FREEZE_3B_RECEIPT", "$MR_PRE_FINAL_GATE"):
+        assert name not in pinned
 
 
 def test_every_file_parameter_has_an_earlier_writer_with_the_accepted_schema() -> None:

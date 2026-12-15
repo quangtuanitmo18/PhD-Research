@@ -231,13 +231,18 @@ def _digest_command(archive: Path, receipt_path: Path) -> str:
     return digest
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
+    """The CLI parser (the operator-sheet test parses the sheet's ``digest`` line with it; round-19 item 68)."""
     parser = argparse.ArgumentParser(prog="sealed_final")
     sub = parser.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("digest")
     d.add_argument("--archive", type=Path, required=True)
     d.add_argument("--copy-receipt", type=Path, required=True)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
     try:
         digest = _digest_command(args.archive, args.copy_receipt)
     except Exception as exc:  # noqa: BLE001 - only the exception type is printed, never its text

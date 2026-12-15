@@ -97,8 +97,8 @@ def _flags(argv: list[str]) -> set[str]:
 def _sheet_fit_dev_lines() -> list[list[str]]:
     out = []
     for line in _command_lines():
-        if line.startswith("python -m analysis.main.pipeline_v4 fit-dev "):
-            out.append(shlex.split(_substitute(line)))
+        if line.startswith("python -m analysis.main.pipeline_v4 fit-dev ") and "--model-id main7b" in line:
+            out.append(shlex.split(_substitute(line)))  # the 3B fit-dev (C.4) has no driver counterpart
     return out
 
 
