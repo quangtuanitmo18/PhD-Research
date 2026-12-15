@@ -124,11 +124,11 @@ PROBE_WROTE_A_RECORD = "PROBE_WROTE_A_RECORD"
 # Reviewer round-20 ruling C.0 (a) points 2, 4, 5: ``--rehearse-dev`` runs the DEV rehearsal of the operator sheet
 # (section D.1) between DEV freeze and DEV collect, on Linux only (the rehearsal root is code-fixed under /workspace).
 # Pass criterion as pilot 2's C8R: PASS -> DEV goes on without asking; INCONCLUSIVE (cap stop) or NO_GO -> DEV stops
-# (stop and ask). The cap is the code's (rehearsal-cap record, pending signature).
+# (stop and ask). The cap is the code's (signed rehearsal-cap record 2026-12-15, option (b): 18 600 s / 11.5 USD).
 DEV_REHEARSAL_EXPORT = "dev-rehearsal-001"
 DEV_REHEARSAL_STEPS = ("rehearsal-hash-before", "rehearsal-init", "rehearsal-collect", "rehearsal-stop-owned",
                        "rehearsal-verify", "rehearsal-export", "rehearsal-verify-copy", "rehearsal-check")
-DEV_REHEARSAL_COLLECT_TIMEOUT_S = 16_200.0  # the code cap (15 600 s) plus 600 s for start and stop
+DEV_REHEARSAL_COLLECT_TIMEOUT_S = 19_200.0  # the code cap (18 600 s, signed record 2026-12-15) + 600 s start/stop
 # the lost run's ledger shape at the unconfirmed stop of item 50 (D6): not the replaceable CLIENT_TIMEOUT_CONFIRMED_STOP
 UNCONFIRMED_LOSS_REASON = "BUDGET_CEILING_EXCEEDED"
 

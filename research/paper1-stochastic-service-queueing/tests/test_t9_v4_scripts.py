@@ -399,7 +399,9 @@ def test_s5_runs_the_dev_rehearsal() -> None:
     assert " --rehearse-dev " in s5 and " --nvidia-smi-stub " in s5
     sheet = SHEET.read_text(encoding="utf-8")
     s5r = next(ln for ln in sheet.splitlines() if ln.startswith("| S5r |"))
-    assert "pending signature" in s5r and "no `--spool-dir`" in s5r and "rehearsal-check" in s5r
+    # the signed rehearsal-cap record 2026-12-15 (option b); was "pending signature"
+    assert "signed rehearsal-cap record" in s5r and "18 600 s / 11.5 USD" in s5r
+    assert "no `--spool-dir`" in s5r and "rehearsal-check" in s5r
     assert "9. **DEV rehearsal**" in sheet
 
 

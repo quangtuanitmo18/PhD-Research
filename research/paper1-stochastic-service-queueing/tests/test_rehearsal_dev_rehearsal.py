@@ -184,11 +184,12 @@ def test_the_sheet_and_the_driver_run_the_same_rehearsal_commands(tmp_path: Path
     assert sheet[4][sheet[4].index("--destination") + 1] == f"/workspace/rehearsal/exports/{drv.DEV_REHEARSAL_EXPORT}"
 
 
-def test_the_sheet_states_the_c8r_criterion_and_the_pending_cap() -> None:
+def test_the_sheet_states_the_c8r_criterion_and_the_signed_cap() -> None:
     from tests.test_main_rental_operator_sections import DOC
 
     text = DOC.read_text(encoding="utf-8")
     d1 = text[text.index("### D.1 DEV rehearsal"):]
-    for phrase in ("per the rehearsal-cap record, pending signature", "continues to the DEV collect without asking",
+    # the cap phrase: the signed rehearsal-cap record 2026-12-15 (option b); was "pending signature"
+    for phrase in ("per the signed rehearsal-cap record", "18 600 s / 11.5 USD", "up to 3.36 USD/h", "continues to the DEV collect without asking",
                    "stop and ask the researcher", "DEV-UNCHANGED", "no `--spool-dir`", "--rehearse-dev"):
         assert phrase in d1, phrase
