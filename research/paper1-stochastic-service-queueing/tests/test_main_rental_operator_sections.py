@@ -7,6 +7,7 @@ Shell variables become a placeholder: ``*_S`` / ``*_USD`` / ``*RATE`` -> ``1``, 
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import re
@@ -71,6 +72,16 @@ def _parse(line: str):
         return "prep", _prep_parser().parse_args(shlex.split(_substitute(line))[2:])
     if line.startswith("python -m analysis.main.pipeline_v4 "):
         return "pipeline_v4", pipeline_v4._parser().parse_args(shlex.split(_substitute(line))[3:])
+    # reviewer round-17 ruling item 62 (F1): the closing scope's install and signature (section C)
+    if line.startswith("python3 -c ") and "install_active_stage_manifest" in line:
+        argv = shlex.split(_substitute(line))
+        assert len(argv) == 8 and argv[3] == "/placeholder/PAPER1_PREPARE_INPUTS_SCRIPT", line[:120]
+        return "install", argparse.Namespace(mode="install", campaign_dir=argv[4], campaign=argv[5],
+                                             stage_scope=argv[6], candidate_stage_manifest=argv[7])
+    if line.startswith("p1_sign_auth "):
+        argv = shlex.split(_substitute(line))
+        assert len(argv) == 4, line[:120]
+        return "sign", argparse.Namespace(mode="sign", request=argv[1], authorization=argv[2], signer=argv[3])
     # reviewer ruling 2026-12-11 round 11 point 4 / round 13: the after-pod group (section E.2)
     for module, parser in _MAC_PARSERS.items():
         if line.startswith(f"python -m {module} "):

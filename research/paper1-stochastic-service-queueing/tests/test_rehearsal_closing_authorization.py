@@ -24,17 +24,25 @@ from tests.test_rehearsal_contingent_stages import DEFAULT_ORDER, _Recorder
 FINAL = drv.FINAL
 
 
-def test_the_option_is_split_off_and_defaults_to_off() -> None:
+def test_the_option_is_split_off_and_defaults_to_on() -> None:
+    """Reviewer round-17 ruling item 62 (F1): ``--closing-auth`` is the default; ``--no-closing-auth`` turns it off
+    (kept only to reproduce the run 2-3 refusal); ``--closing-auth`` is still accepted."""
     assert drv.split_closing_auth_option(["--topup", "OPEN-DEV/RHO092", "--closing-auth"]) == (
         {"closing_auth": True}, ["--topup", "OPEN-DEV/RHO092"])
     assert drv.split_closing_auth_option(["--topup", "OPEN-DEV/RHO092"]) == (
+        {"closing_auth": True}, ["--topup", "OPEN-DEV/RHO092"])
+    assert drv.split_closing_auth_option(["--no-closing-auth", "--topup", "OPEN-DEV/RHO092"]) == (
         {"closing_auth": False}, ["--topup", "OPEN-DEV/RHO092"])
 
 
-def test_the_default_order_is_unchanged(tmp_path: Path) -> None:
+def test_the_default_order_stages_installs_and_signs_the_closing_scope(tmp_path: Path) -> None:
     r = _Recorder(tmp_path)
     r.all()
     assert r.steps() == DEFAULT_ORDER
+    i = DEFAULT_ORDER.index(f"{FINAL}.closing-check")
+    assert DEFAULT_ORDER[i - 3:i] == [f"{FINAL}.stage-closing", f"{FINAL}.install-closing", f"{FINAL}.sign-closing"]
+    argv = r.call(f"{FINAL}.closing-check")[1]
+    assert argv[argv.index("--authorization") + 1] == str(r.root / FINAL / "manifest" / "closing-authorization.json")
 
 
 def test_with_the_option_closing_is_staged_installed_signed_and_authorized(tmp_path: Path) -> None:
@@ -50,13 +58,11 @@ def test_with_the_option_closing_is_staged_installed_signed_and_authorized(tmp_p
     assert install[-1] == "closing" and install[-2].endswith("prepared-closing/stage-manifest.json")
 
 
-def test_with_the_option_the_whole_path_only_adds_install_and_sign(tmp_path: Path) -> None:
+def test_without_the_option_the_whole_path_only_drops_install_and_sign(tmp_path: Path) -> None:
     r = _Recorder(tmp_path)
-    r.set_closing_auth(True)
+    r.set_closing_auth(False)
     r.all()
-    i = DEFAULT_ORDER.index(f"{FINAL}.stage-closing")
-    assert r.steps() == [*DEFAULT_ORDER[:i + 1], f"{FINAL}.install-closing", f"{FINAL}.sign-closing",
-                         *DEFAULT_ORDER[i + 1:]]
+    assert r.steps() == [s for s in DEFAULT_ORDER if s not in (f"{FINAL}.install-closing", f"{FINAL}.sign-closing")]
 
 
 def test_closing_resume_sets_the_first_attempt_aside_and_completes_s6(tmp_path: Path) -> None:

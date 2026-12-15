@@ -165,3 +165,53 @@ def test_every_driver_pod_command_uses_only_sheet_flags() -> None:
     assert ("paper1ctl", "qualify") in shared and ("paper1ctl", "collect") in shared and ("prep", "stage") in shared
     extra = {key: sorted(driver[key] - sheet[key] - DRIVER_ONLY.get(key, set())) for key in shared}
     assert not {k: v for k, v in extra.items() if v}
+
+
+# Reviewer round-17 ruling item 62 (F1): the closing scope is staged, installed and signed in the sheet, in the same
+# order and with the same files as the driver's default S6 (``Rehearsal.closing`` via ``stage_auth``).
+
+
+def _sheet_closing_steps() -> list[tuple[str, list[str]]]:
+    """(step, argv) of the sheet lines that stage, install or sign the FINAL closing scope, then closing-check."""
+    out = []
+    for line in _command_lines():
+        argv = shlex.split(_substitute(line))
+        if line.startswith('python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage ') and "closing" in argv:
+            out.append(("stage-closing", argv))
+        elif line.startswith("python3 -c ") and "install_active_stage_manifest" in line and "closing" in argv:
+            out.append(("install-closing", argv))
+        elif line.startswith("p1_sign_auth ") and "closing-authorization.json" in line:
+            out.append(("sign-closing", argv))
+        elif line.startswith("paper1ctl closing-check "):
+            out.append(("closing-check", argv))
+    return out
+
+
+def test_the_sheet_stages_installs_and_signs_the_closing_scope_like_the_driver(tmp_path: Path) -> None:
+    from tests.test_rehearsal_contingent_stages import _Recorder
+
+    sheet = _sheet_closing_steps()
+    assert [s for s, _a in sheet] == ["stage-closing", "install-closing", "sign-closing", "closing-check"], sheet
+    stage, install, sign, check = (a for _s, a in sheet)
+    final = "nvidia-campaign-v4-final"
+    assert stage[stage.index("--campaign") + 1] == final and stage[stage.index("--scope") + 1] == "closing"
+    out_dir = Path(stage[stage.index("--output-dir") + 1])
+    assert out_dir.parts[-3:] == (final, "manifest", "prepared-closing")
+    assert install[-4:] == [str(out_dir.parent.parent), final, "closing", str(out_dir / "stage-manifest.json")]
+    auth = Path(check[check.index("--authorization") + 1])
+    assert sign[1:3] == [str(out_dir / "authorization.request.json"), str(auth)]
+    assert auth.parts[-3:] == (final, "manifest", "closing-authorization.json")
+
+    r = _Recorder(tmp_path)
+    r.closing()
+    drv = {step.split(".", 1)[1]: argv for step, argv, _env in r.calls}
+    assert list(drv) == [s for s, _a in sheet]
+    assert _flags(drv["stage-closing"]) == _flags(stage)
+    assert drv["stage-closing"][drv["stage-closing"].index("--scope") + 1] == "closing"
+    d_out = Path(drv["stage-closing"][drv["stage-closing"].index("--output-dir") + 1])
+    assert d_out.parts[-3:] == out_dir.parts[-3:]
+    assert drv["install-closing"][-2:] == [str(d_out / "stage-manifest.json"), "closing"]
+    d_auth = Path(drv["closing-check"][drv["closing-check"].index("--authorization") + 1])
+    assert d_auth.parts[-3:] == auth.parts[-3:]
+    assert drv["sign-closing"][-3:-1] == [str(d_out / "authorization.request.json"), str(d_auth)]
+    assert _flags(drv["closing-check"]) == _flags(check)

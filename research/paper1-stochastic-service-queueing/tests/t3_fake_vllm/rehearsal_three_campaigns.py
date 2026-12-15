@@ -302,9 +302,11 @@ SERVICE_PROFILE_DEFAULT = "estimate"
 def split_closing_auth_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
     """``--closing-auth`` (R2 run 4 finding, ``tests/test_rehearsal_closing_authorization.py``): S6 is staged,
     installed and signed like qualify (``Rehearsal.stage_auth``), so ``closing-check`` gets the sheet's
-    ``--authorization <FINAL>/manifest/closing-authorization.json``. Default off: the pinned order is unchanged."""
-    rest = [a for a in argv if a != "--closing-auth"]
-    return {"closing_auth": len(rest) != len(argv)}, rest
+    ``--authorization <FINAL>/manifest/closing-authorization.json``. Default ON since reviewer round-17 ruling item 62
+    (F1; pinned order updated); ``--closing-auth`` is still accepted, ``--no-closing-auth`` turns it off (only to
+    reproduce the run 2-3 AUTH_IS_NONE refusal)."""
+    rest = [a for a in argv if a not in ("--closing-auth", "--no-closing-auth")]
+    return {"closing_auth": "--no-closing-auth" not in argv}, rest
 
 
 def split_service_profile_option(argv: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
@@ -465,6 +467,7 @@ class Rehearsal:
         self.outcomes = out / "outcomes.jsonl"
         self.stopped: set[str] = set()
         self.set_options()
+        self.set_closing_auth(True)  # reviewer round-17 ruling item 62 (F1)
         self.set_sizes()
 
     def set_options(self, *, lose_open_dev_selection_run: bool = False,
@@ -476,7 +479,7 @@ class Rehearsal:
         self.topup_cells = tuple((str(a), str(b)) for a, b in topup_cells)
 
     def set_closing_auth(self, on: bool) -> None:
-        """``--closing-auth`` (``split_closing_auth_option``)."""
+        """``--closing-auth`` (``split_closing_auth_option``; default on, reviewer round-17 ruling item 62)."""
         self._closing_auth = bool(on)
 
     def set_service_env(self, env: dict[str, str] | None) -> None:
@@ -1085,7 +1088,7 @@ class Rehearsal:
 
     def closing(self) -> bool:
         c = self.chain
-        if getattr(self, "_closing_auth", False):  # stage -> install -> sign, as the sheet's closing-check needs
+        if getattr(self, "_closing_auth", True):  # stage -> install -> sign, as the sheet's closing-check needs
             auth_path = self.stage_auth(FINAL, "closing")
             argv = [self.ctl, "closing-check", "--campaign", FINAL, "--root", str(self.root), "--release",
                     str(c.RELEASE)]

@@ -86,6 +86,8 @@ def _entry(status: str, reason: str | None = None) -> dict[str, Any]:
 
 
 # The step order of the 2026-12-07 rehearsal (driver at 59ba0b4), by step name: the default path must not move.
+# One ruled change: reviewer round-17 ruling item 62 (F1) makes ``--closing-auth`` the driver default, so S6 is
+# staged, installed and signed before ``closing-check`` (install-closing, sign-closing added; nothing else moves).
 _FRONT = ["init", "preflight", "stage-qualify", "install-qualify", "sign-qualify", "qualify"]
 _FREEZE = ["candidate-main", "sign-approvals", "sign-main", "freeze"]
 DEFAULT_ORDER = (
@@ -98,7 +100,8 @@ DEFAULT_ORDER = (
     + [f"{FINAL}.{s}" for s in [*_FRONT, "copy-calibration-from-dev-3b", "source-preflights",
                                  "name-dev-scenario-freezes", "copy-e3-sizes-record", *_FREEZE, "qualify-main7b",
                                  "collect-sealed-main7b", "qualify-external3b", "collect-sealed-external3b",
-                                 "stop-owned", "stage-closing", "closing-check", "export"]]
+                                 "stop-owned", "stage-closing", "install-closing", "sign-closing",
+                                 "closing-check", "export"]]
 )
 
 

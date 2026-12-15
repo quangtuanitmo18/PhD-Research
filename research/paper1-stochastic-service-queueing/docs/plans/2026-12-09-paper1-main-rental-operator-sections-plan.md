@@ -127,7 +127,7 @@ paper1ctl export --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE
 1. Before candidate-main, once: plain `qualify` runs both models' A/B/C on the labelled capacity set (Q28 (a)). Then the copies (`copy-calibration` from DEV-3B, `source-preflights`, `name-dev-scenario-freezes`, `install-e3-sizes`), candidate-main, signatures, `freeze`, as in P1's FINAL section.
 2. **7B block.** `qualify --model main7b` (its server start is the restart; it runs the two k = 16 repeats, seeds 1101/1102, and writes `qualification/final-start-capacity-main7b.json`), then at once `collect --model main7b` (E3, E6).
 3. **3B block.** `qualify --model external3b`, then at once `collect --model external3b` (E5).
-4. S6 `closing-check`, then `stop-owned`, export, verify-copy (P1).
+4. S6: `stage --scope closing` → `install_active_stage_manifest` → `p1_sign_auth` (P1 sets `MR_FINAL_CLOSING_S` / `MR_FINAL_CLOSING_USD`), then `closing-check --authorization …/closing-authorization.json`, then `stop-owned`, export, verify-copy (P1). Without the install and the signature `closing-check` refuses `AUTH_IS_NONE` (R2 runs 2–3; reviewer round-17 ruling item 62).
 
 ```bash
 paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json"
@@ -136,6 +136,10 @@ paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CA
 paper1ctl collect --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-final" --model main7b
 paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json" --model external3b --release "${PAPER1_RELEASE_MANIFEST}"
 paper1ctl collect --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-final" --model external3b
+# S6: stage, install and sign the closing scope (reviewer round-17 ruling item 62; R2 runs 2-3 refused AUTH_IS_NONE without them)
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope closing --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds "${MR_FINAL_CLOSING_S}" --max-usd "${MR_FINAL_CLOSING_USD}" --hourly-rate-usd "${MR_RATE}" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-closing"
+python3 -c 'import importlib.util, pathlib, sys; spec = importlib.util.spec_from_file_location("prep", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(sys.argv[2]), campaign_id=sys.argv[3], stage_scope=sys.argv[4], candidate_stage_manifest=pathlib.Path(sys.argv[5]))' "${PAPER1_PREPARE_INPUTS_SCRIPT}" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final" nvidia-campaign-v4-final closing "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-closing/stage-manifest.json"
+p1_sign_auth "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-closing/authorization.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/closing-authorization.json" "${MR_OPERATOR}"
 paper1ctl closing-check --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/closing-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"
 ```
 
