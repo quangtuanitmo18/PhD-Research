@@ -1,0 +1,7 @@
+$ <main .venv python> -m analysis.main.pipeline_v4 fit-dev --model-id external3b --out <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/fit-dev-external3b --campaign-dir <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-3b --asset-root <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-3b/workload --config <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-3b/manifest/nvidia-campaign-v4-dev-3b.toml --parent-manifest <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/freeze-main7b/model-freeze/manifest.json --parent-receipt <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/freeze-main7b/model-freeze/freeze-receipt.json --parent-receipt-sha256 cc1796fa9c61ea27cc70a1c284fbe5f80e0b2872cf286e6aafcac0ba7b51ad8d
+rc=0
+--- stdout
+{"dev_fit_sha256": "4c5bc2923a8f01c466a8d57ddf665c18daca6d21b4c84477a4a7c30999abdd02", "mu_hat_check": "MU_HAT_USED_HAS_NULL", "out": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/fit-dev-external3b"}
+
+--- stderr
+WARNING: MU_HAT_USED_HAS_NULL: external3b mu_hat_used is null at c = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] (mu_hat_status NOT_QUALIFIED); reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block (P1); L1 / L1-const become NOT_EVALUATED_NO_MU_HAT and H1 / H4 NOT_EVALUATED. Reported, not refused: the decision is the researcher's

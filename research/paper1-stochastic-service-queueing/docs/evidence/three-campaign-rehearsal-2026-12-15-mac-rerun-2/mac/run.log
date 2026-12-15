@@ -1,0 +1,35 @@
+[mac] extract-nvidia-campaign-v4-dev: PASS rc=0 0s
+[mac] extract-nvidia-campaign-v4-dev-3b: PASS rc=0 0s
+[mac] extract-nvidia-campaign-v4-final: PASS rc=0 0s
+[mac] extract-nvidia-campaign-v4-dev-replacement: NOT_RUN rc=None 0s no verified copy
+[mac] extract-nvidia-campaign-v4-dev-topup: PASS rc=0 0s
+[mac] case: INFO rc=0 0s
+[mac] pipeline_v4-fit-dev-main7b: PASS rc=0 84s WARNING: MU_HAT_USED_HAS_NULL: main7b mu_hat_used is null at c = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] (mu_hat_status NOT_QUALIFIED); reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block (P1); L1 / L1-const become NOT_EVALUATED_NO
+[mac] case: INFO rc=0 0s kernel read from the 7B DEV fit
+[mac] coverage_gates_v4-coverage-gates-main7b.json: RC1 rc=1 0s
+[mac] coverage_gates_v4-coverage-gates-main7b-with-topup.json: RC1 rc=1 1s
+[mac] h1b_scv1: PASS rc=0 0s
+[mac] h1b-scv1.summary: INFO rc=0 0s
+[mac] train-only-report.started: INFO rc=0 0s
+[mac] wp5_attest-G1: PASS rc=0 1s
+[mac] wp5_attest-G3: PASS rc=0 2s
+[mac] wp5_attest-G6: PASS rc=0 5s
+[mac] wp5_attest-G4: PASS rc=0 2s
+[mac] wp5_attest-G7: PASS rc=0 0s
+[mac] wp5_gates: RC1 rc=1 2s
+[mac] wp5-decision.summary: INFO rc=0 0s
+[mac] g2-lost-run.pass-criterion: PASS rc=0 0s
+[mac] pipeline_v4-wp5-contract-unsupported: PASS rc=0 1s release_json_check: {"campaign_copy_sha256": "7038d17161ac9f47d937d9a48f8ec0789aa31573d36ad4cf3a7b428410d9f2ec", "checkout_path": "<P>/environment/nvidia/release.json", "checkout_sh
+[mac] sealed_final-digest: PASS rc=0 0s
+[mac] adapter-schedule-hashes: PASS rc=0 3s
+[mac] schedule-hashes.summary: INFO rc=0 0s
+[mac] pipeline_v4-freeze: PASS rc=0 1s WARNING: MU_HAT_USED_HAS_NULL: main7b mu_hat_used is null at c = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] (mu_hat_status NOT_QUALIFIED); reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block (P1); L1 / L1-const become NOT_EVALUATED_NO
+[mac] freeze-main7b.summary: INFO rc=0 0s
+[mac] pipeline_v4-fit-dev-external3b: PASS rc=0 4s WARNING: MU_HAT_USED_HAS_NULL: external3b mu_hat_used is null at c = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] (mu_hat_status NOT_QUALIFIED); reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block (P1); L1 / L1-const become NOT_EVALUATE
+[mac] wp5_attest-G1-3B: PASS rc=0 1s
+[mac] pipeline_v4-freeze-3b: PASS rc=0 1s WARNING: MU_HAT_USED_HAS_NULL: external3b mu_hat_used is null at c = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] (mu_hat_status NOT_QUALIFIED); reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block (P1); L1 / L1-const become NOT_EVALUATE
+[mac] train-only-report: PASS rc=0 1323s
+[mac] pipeline_v4-evaluate: PASS rc=0 57s
+[mac] evaluate.pass-criteria: PASS rc=0 0s
+[mac] display-NOT-A-SHEET-LINE: PASS rc=0 0s
+rc=0

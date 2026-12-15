@@ -1,0 +1,21 @@
+$ <main .venv python> -c '
+import hashlib, json, sys
+from pathlib import Path
+from analysis.main import pipeline_v4 as pv4
+from analysis.rehearsal import display_v4 as dv
+ev, f7, f3, out = (Path(a) for a in sys.argv[1:])
+report = json.loads((ev / pv4.FINAL_REPORT_FILE).read_text(encoding="utf-8"))
+report_e5 = json.loads((ev / pv4.E5_REPORT_FILE).read_text(encoding="utf-8"))
+fit7 = pv4.load_dev_fit(f7, expected_sha256=hashlib.sha256(f7.read_bytes()).hexdigest())
+fit3 = pv4.load_dev_fit(f3, expected_sha256=hashlib.sha256(f3.read_bytes()).hexdigest())
+labels = {**dv.ENGLISH_LABELS, "data_label": "fake-engine rehearsal (not NVIDIA evidence)"}
+out.mkdir()
+for name, text in dv.render_all(report, report_e5, fit7, fit3, labels=labels).items():
+    (out / name).write_text(text, encoding="utf-8")
+print(len(list(out.iterdir())))
+' <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/evaluate <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/fit-dev-main7b/dev-fit.json <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/fit-dev-external3b/dev-fit.json <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/display
+rc=0
+--- stdout
+8
+
+--- stderr

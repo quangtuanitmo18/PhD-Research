@@ -1,0 +1,8 @@
+$ <main .venv python> -m analysis.adapter schedule-hashes --campaign <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-final --asset-root <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-final/workload --campaign-config <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-final/manifest/nvidia-campaign-v4-final.toml --repo-root <P> --expected-asset-manifest-sha256 6360847d0fbb90576998d1f4c96ab907ab037bf566cd6b851e3f0e7942081cb9 --out <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/final-schedule-hashes
+rc=0
+--- stdout
+{
+  "final-schedule-hashes.json": "ce61f8f465bf09f8a7d0cf51028ae9adf53e94b5041d9b3f537c6bde5677b228"
+}
+
+--- stderr

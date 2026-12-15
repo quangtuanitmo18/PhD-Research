@@ -1,0 +1,6 @@
+$ <main .venv python> -m analysis.preregistered.sealed_final digest --archive <scratchpad>/r19/mac/scratch/copies/nvidia-campaign-v4-final/nvidia-campaign-v4-final.tar --copy-receipt <scratchpad>/r19/mac/scratch/receipts/nvidia-campaign-v4-final/copy-receipt.json
+rc=0
+--- stdout
+48c144ad72868d948acbb6bc43a25b956013f165b81b5f7adfd9696668fe34a8
+
+--- stderr

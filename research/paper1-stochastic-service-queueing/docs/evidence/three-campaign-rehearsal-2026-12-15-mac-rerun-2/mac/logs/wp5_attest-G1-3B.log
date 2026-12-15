@@ -1,0 +1,6 @@
+$ <main .venv python> -m analysis.preregistered.wp5_attest --gate G1-3B --out <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/wp5-attest/g1-3b.json --campaign-dir <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-3b --asset-root <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-3b/workload --config <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-3b/manifest/nvidia-campaign-v4-dev-3b.toml --dev-fit <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/fit-dev-external3b/dev-fit.json --expected-dev-fit-sha256 4c5bc2923a8f01c466a8d57ddf665c18daca6d21b4c84477a4a7c30999abdd02
+rc=0
+--- stdout
+{"gate": "G1-3B", "out": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/wp5-attest/g1-3b.json", "outcome": "PASS", "sha256": "05eb405d9051f240aaa1e765dae25d9e8d4849fe2e4b66f76a747121a35f9eb6"}
+
+--- stderr

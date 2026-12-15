@@ -1,0 +1,255 @@
+{
+  "checks": {
+    "accounting": {
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed61": {
+        "attempt_set_equal": true,
+        "measured_completed": 22,
+        "measured_failed": 0,
+        "measured_unresolved": 2178,
+        "passed": true,
+        "scheduled": 2200
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed79": {
+        "attempt_set_equal": true,
+        "measured_completed": 22,
+        "measured_failed": 0,
+        "measured_unresolved": 2178,
+        "passed": true,
+        "scheduled": 2200
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": {
+        "attempt_set_equal": true,
+        "measured_completed": 22,
+        "measured_failed": 0,
+        "measured_unresolved": 2178,
+        "passed": true,
+        "scheduled": 2200
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed61": {
+        "attempt_set_equal": true,
+        "measured_completed": 22,
+        "measured_failed": 0,
+        "measured_unresolved": 2178,
+        "passed": true,
+        "scheduled": 2200
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed79": {
+        "attempt_set_equal": true,
+        "measured_completed": 22,
+        "measured_failed": 0,
+        "measured_unresolved": 2178,
+        "passed": true,
+        "scheduled": 2200
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed47": {
+        "attempt_set_equal": true,
+        "measured_completed": 22,
+        "measured_failed": 0,
+        "measured_unresolved": 2178,
+        "passed": true,
+        "scheduled": 2200
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed61": {
+        "attempt_set_equal": true,
+        "measured_completed": 22,
+        "measured_failed": 0,
+        "measured_unresolved": 2178,
+        "passed": true,
+        "scheduled": 2200
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed79": {
+        "attempt_set_equal": true,
+        "measured_completed": 22,
+        "measured_failed": 0,
+        "measured_unresolved": 2178,
+        "passed": true,
+        "scheduled": 2200
+      }
+    },
+    "base_seed": 20261013,
+    "drift_table": {
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed61": {
+        "cell": "OPEN-DEV/RHO040",
+        "status": "NOT_EVALUATED_OUT_OF_SUPPORT"
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed79": {
+        "cell": "OPEN-DEV/RHO040",
+        "status": "NOT_EVALUATED_OUT_OF_SUPPORT"
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47": {
+        "cell": "OPEN-DEV/RHO075",
+        "status": "NOT_EVALUATED_OUT_OF_SUPPORT"
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed61": {
+        "cell": "OPEN-DEV/RHO075",
+        "status": "NOT_EVALUATED_OUT_OF_SUPPORT"
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed79": {
+        "cell": "OPEN-DEV/RHO075",
+        "status": "NOT_EVALUATED_OUT_OF_SUPPORT"
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed47": {
+        "cell": "OPEN-DEV/RHO092",
+        "status": "NOT_EVALUATED_OUT_OF_SUPPORT"
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed61": {
+        "cell": "OPEN-DEV/RHO092",
+        "status": "NOT_EVALUATED_OUT_OF_SUPPORT"
+      },
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed79": {
+        "cell": "OPEN-DEV/RHO092",
+        "status": "NOT_EVALUATED_OUT_OF_SUPPORT"
+      }
+    },
+    "k": 16,
+    "mc_replications": 200,
+    "seed_derivation": "SHA256(base_seed|run_id|model_id|queue_model|replication)[:16]",
+    "selection_run_ids": [
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed61",
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed79",
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47",
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed61",
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed79",
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed47",
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed61",
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed79"
+    ],
+    "support": {
+      "counts": {
+        "1": 59,
+        "10": 17,
+        "11": 21,
+        "12": 40,
+        "13": 10,
+        "14": 7,
+        "15": 14,
+        "16": 19,
+        "2": 67,
+        "3": 26,
+        "4": 61,
+        "5": 25,
+        "6": 21,
+        "7": 21,
+        "8": 43,
+        "9": 11
+      },
+      "fit_stages": [
+        "CL-MIX1",
+        "OPEN-DEV"
+      ],
+      "k_cap": 16,
+      "max_supported_c_adm": 0,
+      "model_id": "main7b",
+      "n_min": 100,
+      "note": "WP5 F3 on the rows that fit the winning kernel (DR-2 R4.4 point 1); c_adm only",
+      "provisional": false,
+      "rows": "completed NATURAL_EOS TRAIN rows of the fit stages with a MIX1 L bin and a recorded C_adm",
+      "rule": "WP5 record F3 (contiguous coverage, at most K)",
+      "support_basis": "WINNING_KERNEL_FIT_ROWS",
+      "topup": {
+        "asset_manifest_sha256": "7e71357afa89075ff59f63cc21cdb5639ab553dc6b1bf9c4d015951f2194b569",
+        "before_topup": {
+          "counts": {
+            "1": 58,
+            "10": 16,
+            "11": 20,
+            "12": 38,
+            "13": 6,
+            "14": 5,
+            "15": 13,
+            "16": 17,
+            "2": 66,
+            "3": 25,
+            "4": 60,
+            "5": 24,
+            "6": 20,
+            "7": 20,
+            "8": 42,
+            "9": 10
+          },
+          "max_supported_c_adm": 0
+        },
+        "campaign_id": "nvidia-campaign-v4-dev-topup",
+        "cells": [
+          {
+            "cell_id": "RHO092",
+            "gate": "C_ADM",
+            "run_id": "nvidia-campaign-v4-dev-topup-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed113",
+            "stage": "OPEN-DEV"
+          }
+        ],
+        "excluded_runs": [],
+        "ledger_sha256": "a1c2862c4f7b71252160bf99a4f2d58bebdad102a7f93c6c88929fac6473a5e1",
+        "model_id": "main7b",
+        "rule": "reviewer ruling 2026-12-09 Q41 (DR-4 \u00a75; signed note of 2026-12-08 lines 2 and 7): COMPLETE seed-113 TRAIN runs of the self-qualified top-up campaign join the model's TRAIN rows; never SELECTION; PARTIAL never used",
+        "run_ids_pooled": [
+          "nvidia-campaign-v4-dev-topup-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed113"
+        ],
+        "runs": [
+          {
+            "cell_id": "RHO092",
+            "gate": "C_ADM",
+            "ledger_reason": "OK",
+            "ledger_status": "COMPLETE",
+            "pooled": true,
+            "run_id": "nvidia-campaign-v4-dev-topup-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed113",
+            "stage": "OPEN-DEV",
+            "used": true
+          }
+        ],
+        "selection_sha256": "66d98079a67e2c80b58c2046e4bd32df8b3ca018338245c77a10df961963e01e",
+        "start_check": {
+          "ratio": 1.0033507092956468,
+          "report": "qualification/topup-start-capacity-main7b.json",
+          "topup_collect_may_start": true
+        },
+        "start_check_sha256": "0543310c4d71275dfee6ec2cba08c44d571d53a0cf7173261658e760f02ff36a"
+      },
+      "winning_family": "lognormal"
+    },
+    "winning_family": "lognormal"
+  },
+  "code_commit": "b849cf969ad7fee354e0d47396c221a9f9c58677",
+  "evidence": [
+    "(a) completions = attempts in every replication: runs failing []",
+    "(b) cells with a run whose b_k grow strictly over the last half (blocks of 100): []; runs not evaluable []; out of support ['nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed61', 'nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed79', 'nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed47', 'nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed61', 'nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed79', 'nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed47', 'nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed61', 'nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed79']",
+    "(c) attempt-set and accounting reconciliation: runs failing []"
+  ],
+  "gate": "G6",
+  "inputs": [
+    {
+      "ledger_sha256": "109ef353530aa4c2a70e5a527a8ab1cfc7b2d21757994792f312c28d49467768",
+      "name": "campaign_dir",
+      "path": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev"
+    },
+    {
+      "name": "asset_root",
+      "path": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev/workload"
+    },
+    {
+      "name": "config",
+      "path": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml",
+      "sha256": "e18709891a55ed0ea4620bceba1c5aafb6661dc027448a9a30ac82872613cffa"
+    },
+    {
+      "name": "dev_fit",
+      "path": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/fit-dev-main7b/dev-fit.json",
+      "sha256": "f8cf169fa9b6d5b39d49a32654753f59e5194738867639859393319b11f6f8e2"
+    },
+    {
+      "ledger_sha256": "a1c2862c4f7b71252160bf99a4f2d58bebdad102a7f93c6c88929fac6473a5e1",
+      "name": "topup_campaign_dir",
+      "path": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-topup"
+    },
+    {
+      "name": "topup_config",
+      "path": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-topup/manifest/nvidia-campaign-v4-dev-topup.toml",
+      "sha256": "aa39db37942dccdeeab4e95ac236d006a6ae2184a4ae56d826bf2378435ba968"
+    }
+  ],
+  "note": "computed by wp5_attest from named inputs (gate readings note \u00a73); slope and b_m/b_1 are descriptive",
+  "outcome": "INCONCLUSIVE",
+  "readings": "docs/decisions/2026-12-11-paper1-wp5-gate-readings-note.md (signed 2026-12-11)",
+  "record": "docs/decisions/2026-11-11-paper1-wp5-q1-state-contract.md",
+  "schema_version": "paper1-wp5-attest-v1"
+}

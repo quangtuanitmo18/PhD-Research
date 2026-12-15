@@ -1,0 +1,6 @@
+$ <main .venv python> -m analysis.preregistered.wp5_attest --gate G6 --out <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/wp5-attest/g6.json --campaign-dir <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev --asset-root <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev/workload --config <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml --dev-fit <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/fit-dev-main7b/dev-fit.json --expected-dev-fit-sha256 f8cf169fa9b6d5b39d49a32654753f59e5194738867639859393319b11f6f8e2 --topup-campaign-dir <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-topup --topup-config <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-topup/manifest/nvidia-campaign-v4-dev-topup.toml
+rc=0
+--- stdout
+{"gate": "G6", "out": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/wp5-attest/g6.json", "outcome": "INCONCLUSIVE", "sha256": "9527cde0b4a99eeef4e3781c133c4df2bf5d8deb7e9d4f3af63739dc59d5ce92"}
+
+--- stderr

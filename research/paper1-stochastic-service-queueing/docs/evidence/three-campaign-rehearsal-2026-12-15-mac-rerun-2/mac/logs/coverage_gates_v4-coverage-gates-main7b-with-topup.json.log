@@ -1,0 +1,6 @@
+$ <main .venv python> -m analysis.preregistered.coverage_gates_v4 --campaign-dir <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev --asset-root <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev/workload --topup-campaign-dir <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-topup --out <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/coverage-gates-main7b-with-topup.json
+rc=1
+--- stdout
+{"all_passed": false, "failing_gates": ["DISTINCT_PROMPTS_PER_MARK", "C_ADM_LEVELS", "HAZARD_SUPPORT"], "out": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/coverage-gates-main7b-with-topup.json", "rows_used": 550}
+
+--- stderr

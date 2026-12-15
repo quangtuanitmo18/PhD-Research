@@ -1,0 +1,8 @@
+$ pytest tests/analysis/test_measurement_integrity_reproducers.py::TestConfirmedBugs::test_gap8a_k1_serial_and_state_simulators_must_agree_on_campaign_poisson_rho_scenario
+.                                                                        [100%]
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/analysis/test_measurement_integrity_reproducers.py::TestConfirmedBugs::test_gap8a_k1_serial_and_state_simulators_must_agree_on_campaign_poisson_rho_scenario
+1 passed in 0.79s
+
+--- stderr

@@ -1,0 +1,7 @@
+$ <main .venv python> -m analysis.main.pipeline_v4 wp5-contract --unsupported --campaign-dir <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev --topup-campaign-dir <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/copies/nvidia-campaign-v4-dev-topup --wp5-decision <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/wp5-decision.json --wp5-decision-sha256 41de59a4ba4dcff27fc84226f766167475ffaeabd1d740017d87d64f6000aa1a --dev-fit <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/fit-dev-main7b/dev-fit.json --dev-fit-sha256 f8cf169fa9b6d5b39d49a32654753f59e5194738867639859393319b11f6f8e2 --out <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/wp5-contract
+rc=0
+--- stdout
+{"decision": "UNSUPPORTED_SUPPORT_OR_TELEMETRY", "status": "UNSUPPORTED", "wp5_contract": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/wp5-contract/wp5-contract.json", "wp5_contract_file_sha256": "0bb9b505c5e35cec64f4c0d08964c04dfa064fc4323d24099968382cfe3190dd"}
+
+--- stderr
+release_json_check: {"campaign_copy_sha256": "7038d17161ac9f47d937d9a48f8ec0789aa31573d36ad4cf3a7b428410d9f2ec", "checkout_path": "<P>/environment/nvidia/release.json", "checkout_sha256": "7038d17161ac9f47d937d9a48f8ec0789aa31573d36ad4cf3a7b428410d9f2ec", "rule": "reviewer ruling 2026-12-10 Q45 (b): reported, never refused", "status": "MATCH"}

@@ -1,0 +1,6 @@
+$ <main .venv python> -m analysis.preregistered.wp5_attest --gate G7 --out <scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/wp5-attest/g7.json --repo <P> --release-commit b849cf969ad7fee354e0d47396c221a9f9c58677
+rc=0
+--- stdout
+{"gate": "G7", "out": "<scratchpad>/r19/mac/home/paper1-results/rehearsal/r19rerun2/wp5-attest/g7.json", "outcome": "PASS", "sha256": "b7c2ac2435fb094fe5f9e126b42011e5903d14bc7fce86892e3655dddd32894e"}
+
+--- stderr
