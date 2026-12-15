@@ -3,7 +3,8 @@
 #   run-t9.sh   two pytest lines (D4 suite; rental-day chain + estimate-v4 chain scenarios)
 #   after-t9.sh one pytest line with a -k filter (unit tests after T9)
 #   t9-mac.sh   one pytest line with a -k filter (cgroup and mount probes)
-# ALL entries (both sections) are exactly what the v4 T9 scripts docs/evidence/t9-v4-dryrun-2026-12-15/scripts/ run
+# ALL entries (both sections) are exactly what the v4 T9 scripts docs/evidence/t9-v4-dryrun-2026-12-15-r20/scripts/ run
+# (round-20 copy of the round-19 set docs/evidence/t9-v4-dryrun-2026-12-15/scripts/, which runs the same entries)
 # (reviewer round-19 ruling B.1, gap G-a; all in run-t9.sh, steps S3, S4, S9).
 #
 # Format: one test file per line, path relative to the Paper 1 directory. A file run with a -k filter

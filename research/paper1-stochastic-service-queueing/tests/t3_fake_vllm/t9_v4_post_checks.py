@@ -21,7 +21,10 @@ Three subcommands, each reading the driver's trees only (statuses, digests, hash
     campaign with a spool directory. Every ``collect`` command writes one ``_close`` unit when it ends (also a refused
     one: R2 run 4 DEV had two, collect and collect-resume, and FINAL two, one per model block), so the pilot rule
     "one ``_close`` unit" of ``m1_spool`` is replaced here by "``_close`` units = the campaign's collect commands in
-    outcomes.jsonl". Pass: each required campaign present and every campaign passes.
+    outcomes.jsonl". Reviewer round-20 ruling B.3: the T9 sheet states the expected ``_close`` count per campaign
+    beforehand (``EXPECTED_CLOSE_UNITS``, pinned to the sheet's item 5 by ``tests/test_t9_v4_scripts.py``) and the check
+    compares it too: ``_close`` units = collect commands = the sheet's count. Pass: each required campaign present
+    and every campaign passes. The DEV rehearsal (``--rehearse-dev``) has no spool and no ``<cid>.collect*`` row.
 
 Fake-engine rehearsal data: engineering evidence only, never NVIDIA evidence (guardrail 8).
 """
@@ -39,6 +42,10 @@ DEV, DEV_3B, FINAL = "nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b", "nvi
 REPLACEMENT, TOPUP = "nvidia-campaign-v4-dev-replacement", "nvidia-campaign-v4-dev-topup"
 CAMPAIGNS = (DEV, DEV_3B, TOPUP, REPLACEMENT, FINAL)
 REQUIRED = (DEV, DEV_3B, FINAL)
+# Reviewer round-20 ruling B.3: the expected ``_close`` units per campaign for the sheet's S5 command (one per collect
+# command: DEV collect + collect-resume after the forced stop, DEV-3B one, top-up one (OPEN-DEV/RHO092, 7B only),
+# FINAL one per model block). The T9 v4 sheet's must-show item 5 states the same numbers.
+EXPECTED_CLOSE_UNITS: dict[str, int] = {DEV: 2, DEV_3B: 1, TOPUP: 1, FINAL: 2}
 # R2 run 4 (docs/evidence/three-campaign-rehearsal-2026-12-15/README.md, pass point 6): the same driver settings
 RUN4_SESSION_COUNTS: dict[str, dict[str, int]] = {
     DEV: {"SEALED": 43, "SESSION_NOT_RECORDED": 1},
@@ -143,8 +150,13 @@ def collect_commands(outcomes: Path) -> Counter[str]:
     return n
 
 
-def spool_report(scratch: Path, outcomes: Path) -> dict[str, Any]:
+def spool_report(scratch: Path, outcomes: Path,
+                 expected_close_units: dict[str, int] | None = None) -> dict[str, Any]:
+    """``expected_close_units`` (round-20 ruling B.3; default ``EXPECTED_CLOSE_UNITS``): a campaign with a spool must
+    have exactly that many ``_close`` units; a campaign the map does not name fails (no count stated beforehand)."""
     from tests.t3_fake_vllm.t9_post_checks import m1_spool
+
+    expected = EXPECTED_CLOSE_UNITS if expected_close_units is None else dict(expected_close_units)
 
     collects = collect_commands(outcomes)
     out: dict[str, Any] = {}
@@ -158,8 +170,10 @@ def spool_report(scratch: Path, outcomes: Path) -> dict[str, Any]:
             continue
         _m1, rec = m1_spool(spool, _json(ledger_path))
         rec["collect_commands"] = collects.get(cid, 0)
+        rec["expected_close_units"] = expected.get(cid)
         passed = (rec["verify_status"] == "SPOOL_VERIFIED" and not rec["runs_without_unit"]
-                  and not rec["post_failure_checks_failed"] and rec["close_units"] == rec["collect_commands"] > 0)
+                  and not rec["post_failure_checks_failed"] and rec["close_units"] == rec["collect_commands"] > 0
+                  and rec["close_units"] == rec["expected_close_units"])
         out[cid] = {"passed": passed, **rec}
     missing = [cid for cid in REQUIRED if cid not in out]
     return {"campaigns": out, "missing_required": missing,
@@ -183,6 +197,7 @@ def _print(kind: str, rep: dict[str, Any]) -> None:
         for cid, r in rep["campaigns"].items():
             print(f"{cid}: {'PASS' if r['passed'] else 'FAIL'} verify={r.get('verify_status')} units={r.get('units')} "
                   f"close_units={r.get('close_units')} collect_commands={r.get('collect_commands')} "
+                  f"expected_close_units={r.get('expected_close_units')} "
                   f"runs_without_unit={len(r.get('runs_without_unit') or [])}")
     for p in rep.get("problems", []):
         print(f"PROBLEM {p}")

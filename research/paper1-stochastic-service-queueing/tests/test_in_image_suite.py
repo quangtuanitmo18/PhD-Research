@@ -3,7 +3,7 @@
 (a) The list equals what the T9 scripts of ``docs/evidence/t9-2k-dryrun-2026-11-30/scripts/`` run: the
     same test files with the same -k filters, no more and no less.
 (a') Reviewer round-19 ruling B.1 (gap G-a): ALL entries of the list (both sections) equal what the v4 T9 scripts of
-    ``docs/evidence/t9-v4-dryrun-2026-12-15/scripts/`` run, each once; and ``run-t9.sh`` runs the sheet's S5 command
+    ``docs/evidence/t9-v4-dryrun-2026-12-15-r20/scripts/`` (round-20 copy) run, each once; and ``run-t9.sh`` runs the sheet's S5 command
     (gap G-c: S5 is a sheet step whose command is pinned in run-t9.sh).
 (b) No listed file, and no tests/ helper they import (conftest.py, t3_fake_vllm/*.py, basetemp_disk.py and
     every tests/ module reached through imports, resolved with ast), runs git or reads ``.git``: the image
@@ -25,7 +25,8 @@ SUITE = TESTS / "in_image_suite.txt"
 T9_SCRIPTS = ROOT / "docs" / "evidence" / "t9-2k-dryrun-2026-11-30" / "scripts"
 SCRIPT_NAMES = ("run-t9.sh", "after-t9.sh", "t9-mac.sh")
 # Reviewer round-19 ruling B.1 (G-a, G-c): the v4 T9 script set and the sheet whose S5 command run-t9.sh pins.
-T9_V4_SCRIPTS = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15" / "scripts"
+# Round-20 ruling B.3/B.4/C.0 (a) 4: the round-20 copy of the set is the one T9 runs (the round-19 set is evidence).
+T9_V4_SCRIPTS = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15-r20" / "scripts"
 T9_V4_SHEET = ROOT / "docs" / "plans" / "2026-12-15-paper1-t9-v4-sheet-plan.md"
 S5_MODULE = "tests.t3_fake_vllm.rehearsal_three_campaigns run"
 ALWAYS_CHECKED_HELPERS = ("tests/conftest.py", "tests/basetemp_disk.py")

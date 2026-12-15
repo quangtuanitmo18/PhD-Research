@@ -30,7 +30,9 @@ from tests.t3_fake_vllm import t9_v4_post_checks as pc
 from tests.test_rehearsal_d6_unconfirmed_stop import _Pod
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15" / "scripts"
+# Round-20 ruling B.3/B.4/C.0 (a) 4: the round-20 copy (the round-19 set stays as the evidence of its Mac dry-run)
+SCRIPTS = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15-r20" / "scripts"
+ROUND19 = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15" / "scripts"
 SHEET = ROOT / "docs" / "plans" / "2026-12-15-paper1-t9-v4-sheet-plan.md"
 STUB = ROOT / "tests" / "t9" / "fake_nvidia_smi" / "nvidia-smi"
 MR_MAC = ROOT / "docs" / "plans" / "2026-12-05-paper1-main-rental-scripts" / "mr-mac.sh"
@@ -352,3 +354,92 @@ def test_close_units_are_counted_per_collect_command(tmp_path: Path) -> None:
     path = tmp_path / "outcomes.jsonl"
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     assert pc.collect_commands(path) == {pc.DEV: 2, pc.FINAL: 2}
+
+
+# ---- round 20 (reviewer round-20 ruling B.3, B.4, C.0 (a) 4) ---------------------------------------------------------
+
+def test_the_round20_set_differs_from_round19_only_where_the_ruling_says() -> None:
+    """All files equal the round-19 set after the folder name; only run-t9.sh changes (S4 basetemp log, S5
+    --rehearse-dev, header); the round-19 set is evidence and stays as it is."""
+    old_sub, new_sub = "t9-v4-dryrun-2026-12-15/scripts", "t9-v4-dryrun-2026-12-15-r20/scripts"
+    assert sorted(p.name for p in SCRIPTS.iterdir()) == sorted(p.name for p in ROUND19.iterdir())
+    for path in sorted(ROUND19.iterdir()):
+        new = (SCRIPTS / path.name).read_text(encoding="utf-8")
+        assert os.access(SCRIPTS / path.name, os.X_OK) == os.access(path, os.X_OK), path.name
+        if path.name != "run-t9.sh":
+            assert new == path.read_text(encoding="utf-8").replace(old_sub, new_sub), path.name
+    old_lines = set(_code_lines((ROUND19 / "run-t9.sh").read_text(encoding="utf-8").replace(old_sub, new_sub)))
+    added = [ln for ln in _code_lines(_text("run-t9.sh")) if ln not in old_lines]
+    assert len(added) == 4, added  # the basetemp block (2 lines), the S4 pytest (>>) and the S5 line
+    assert any("--rehearse-dev" in ln for ln in added)
+
+
+def test_s4_names_its_basetemp_and_disk_before_the_tests_run() -> None:
+    """Ruling B.4: the log of the three below-marker files names their basetemp (and the disk it is on)."""
+    lines = _code_lines(_text("run-t9.sh"))
+    head = next(k for k, ln in enumerate(lines) if ln.startswith('{ echo "basetemp /workspace/t3-tmp-s4'))
+    pytest_line = next(k for k, ln in enumerate(lines) if "tests/test_t3_final_qualify_v4.py" in ln and "/bin/pytest" in ln)
+    assert head < pytest_line
+    for name in ("tests/test_t3_final_qualify_v4.py", "tests/test_q44_replacement_installed_layout.py",
+                 "tests/test_v4_final_collect_model_freeze.py"):
+        assert name in lines[head], name
+    assert 'findmnt -T /workspace' in lines[head + 1] and lines[head + 1].endswith('> "$EV/s4-new.log"')
+    assert lines[pytest_line].endswith('>> "$EV/s4-new.log" 2>&1')  # appended, the head stays
+
+
+def test_s5_runs_the_dev_rehearsal() -> None:
+    (s5,) = [ln for ln in _code_lines(_text("run-t9.sh")) if "-m tests.t3_fake_vllm.rehearsal_three_campaigns run" in ln]
+    assert " --rehearse-dev " in s5 and " --nvidia-smi-stub " in s5
+    sheet = SHEET.read_text(encoding="utf-8")
+    s5r = next(ln for ln in sheet.splitlines() if ln.startswith("| S5r |"))
+    assert "pending signature" in s5r and "no `--spool-dir`" in s5r and "rehearsal-check" in s5r
+    assert "9. **DEV rehearsal**" in sheet
+
+
+def test_the_expected_close_units_are_the_sheets() -> None:
+    """Ruling B.3: the sheet states the expected _close count per campaign beforehand; the post-check uses it."""
+    sheet = SHEET.read_text(encoding="utf-8")
+    item5 = next(ln for ln in sheet.splitlines() if ln.startswith("5. **Spool**"))
+    stated = re.search(r"\*\*Expected `_close` units, stated beforehand \(ruling B\.3\), for the S5 command: "
+                       r"DEV (\d) \(collect \+ collect-resume\), DEV-3B (\d), top-up (\d), FINAL (\d) "
+                       r"\(one per model block\)\*\*", item5)
+    assert stated, item5
+    assert pc.EXPECTED_CLOSE_UNITS == dict(zip((pc.DEV, pc.DEV_3B, pc.TOPUP, pc.FINAL),
+                                               map(int, stated.groups()), strict=True))
+
+
+def _spool_tree(tmp: Path, close_units: dict[str, int], collects: dict[str, int], monkeypatch: pytest.MonkeyPatch
+                ) -> tuple[Path, Path]:
+    import tests.t3_fake_vllm.t9_post_checks as t9pc
+
+    scratch = tmp / "r2"
+    for cid in close_units:
+        (scratch / "spool" / cid).mkdir(parents=True)
+        led = scratch / "campaigns" / cid / "manifest" / "campaign-ledger.json"
+        led.parent.mkdir(parents=True)
+        led.write_text(json.dumps({"runs": {}, "cid": cid}), encoding="utf-8")
+
+    def fake_m1(spool: Path, ledger: dict) -> tuple[bool, dict]:
+        return True, {"verify_status": "SPOOL_VERIFIED", "runs_without_unit": [], "post_failure_checks_failed": [],
+                      "close_units": close_units[ledger["cid"]], "units": 1}
+
+    monkeypatch.setattr(t9pc, "m1_spool", fake_m1)
+    outcomes = tmp / "outcomes.jsonl"
+    outcomes.write_text("".join(json.dumps({"step": f"{cid}.collect", "campaign": cid, "rc": 0}) + "\n"
+                                for cid, n in collects.items() for _ in range(n)), encoding="utf-8")
+    return scratch, outcomes
+
+
+def test_the_spool_check_compares_with_the_expected_count(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    exp = dict(pc.EXPECTED_CLOSE_UNITS)
+    scratch, outcomes = _spool_tree(tmp_path, exp, exp, monkeypatch)
+    rep = pc.spool_report(scratch, outcomes)
+    assert rep["passed"] and all(r["expected_close_units"] == exp[c] for c, r in rep["campaigns"].items())
+    # a campaign with a spool but no stated count fails
+    rep = pc.spool_report(scratch, outcomes, expected_close_units={pc.DEV: 2})
+    assert not rep["campaigns"][pc.FINAL]["passed"] and rep["campaigns"][pc.DEV]["passed"]
+    # close units = collect commands, but not the count stated beforehand: FAIL
+    other = {**exp, pc.DEV: 3}
+    scratch2, outcomes2 = _spool_tree(tmp_path / "b", other, other, monkeypatch)
+    rep = pc.spool_report(scratch2, outcomes2)
+    assert not rep["passed"] and not rep["campaigns"][pc.DEV]["passed"] and rep["campaigns"][pc.FINAL]["passed"]
