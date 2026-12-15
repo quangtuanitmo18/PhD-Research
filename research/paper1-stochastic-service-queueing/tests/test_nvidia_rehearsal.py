@@ -148,9 +148,15 @@ def test_select_rehearsal_runs_takes_one_run_per_cell_with_reduced_targets() -> 
     assert all(r.completion_target == 20 and r.attempt_budget == 22 for r in chosen)
 
 
-def test_select_rehearsal_runs_refuses_a_missing_cell() -> None:
-    with pytest.raises(rh.RehearsalError, match="REHEARSAL_CELL_MISSING"):
-        rh.select_rehearsal_runs([_Run("CL-MIX1", "K04", 200, 220)])
+def test_a_plan_without_the_four_pilot_cells_rehearses_the_first_run_of_each_family() -> None:
+    """Reviewer round-20 ruling C.0 (a) point 1 (2026-12-15) replaces the REHEARSAL_CELL_MISSING refusal: a plan that
+    lacks the four pilot cells rehearses the first run in plan order of each stage family."""
+    runs = [_Run("CL-MIX1", "K04", 200, 220, "cl-0"), _Run("CL-MIX1", "K01", 200, 220, "cl-1"),
+            _Run("OPEN-DEV", "RHO092", 200, 220, "open-0")]
+    assert rh.rehearsal_rule(runs) == "FAMILY_FIRST"
+    chosen = rh.select_rehearsal_runs(runs)
+    assert [r.run_id for r in chosen] == ["cl-0", "open-0"]  # by the reviewer round-20 ruling C.0 (a) (2026-12-15)
+    assert all(r.completion_target == 20 and r.attempt_budget == 22 for r in chosen)
 
 
 def test_results_destination_and_export_name(tmp_path: Path) -> None:
@@ -455,3 +461,143 @@ def test_rental1_prior_has_no_source_for_the_3b_closed_loop_cell() -> None:
         compute_warmup_timeouts(ordered, timing_prior=prior, lambda_cap_by_model=_CAPS, gpu_name=GPU)
     with pytest.raises(ValueError, match="FEASIBILITY_NO_TIMING_SOURCE"):
         compute_warmup_timeouts(cl_3b, timing_prior=prior, lambda_cap_by_model=_CAPS, gpu_name=GPU)
+
+
+# --- reviewer round-20 ruling C.0, option (a) (2026-12-15): the DEV campaign is rehearsed ---------------------------
+
+_PILOT2_PRIOR = Path(__file__).resolve().parent / "data" / "pilot2-timing-prior.json"
+# The pilot-2 capacity estimates (qualification/capacity-<model>.json lambda_cap_hat_rps of the pilot-2 export,
+# ~/paper1-results/nvidia-campaign-v4-pilot-pilot2/analysis-extract-001; engineering values, read only).
+_PILOT2_CAPS = {"main7b": 1.5254128320078224, "external3b": 2.4228144171366797}
+
+
+def _plan(campaign: str, caps: dict[str, float]):
+    from paper1.nvidia_campaign import build_macroblock_schedule
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from tests.operator_workflow_fixtures import REPO_ROOT
+
+    toml = REPO_ROOT / "configs" / f"{campaign}.toml"
+    return build_macroblock_schedule(expand_runs(load_campaign(toml)), lambda_cap_by_model=caps)
+
+
+def _dev_plan_with_pilot2_prior():
+    """The v4 DEV runs in collect order, warm-up timeouts computed (Task 4) from the pilot-2 timing prior
+    (``tests/data/pilot2-timing-prior.json``: the ``timing-prior`` output of the pilot-2 export, SHA-256 e5a7d6b6…;
+    pilot-2 run table row 25: "timing prior for DEV") at the pilot-2 lambda caps."""
+    from dataclasses import replace
+
+    from paper1.nvidia_feasibility import compute_warmup_timeouts
+    from tests.test_nvidia_warmup_timeouts import GPU
+
+    prior = json.loads(_PILOT2_PRIOR.read_text(encoding="utf-8"))
+    ordered = _plan("nvidia-campaign-v4-dev", _PILOT2_CAPS)
+    frozen = compute_warmup_timeouts(ordered, timing_prior=prior, lambda_cap_by_model=_PILOT2_CAPS, gpu_name=GPU)
+    return [replace(r, warmup_timeout_s=frozen[r.run_id]["timeout_s"]) for r in ordered], frozen
+
+
+def test_v4_dev_rehearsal_takes_the_first_run_of_each_family() -> None:
+    """Reproducer of C.0: on the release before the ruling this refused REHEARSAL_CELL_MISSING
+    OPEN-DEV-NOSAMPLER/RHO092 (v4-dev, 44 runs)."""
+    ordered = _plan("nvidia-campaign-v4-dev", _CAPS)
+    assert len(ordered) == 44
+    chosen = rh.select_rehearsal_runs(ordered)
+    assert rh.rehearsal_rule(ordered) == "FAMILY_FIRST"
+    # by the reviewer round-20 ruling C.0 (a) point 1: one run per stage family, the first in plan order
+    assert _cells(chosen) == [("main7b", "CL-MIX1", "K16"), ("main7b", "OPEN-DEV", "RHO075"), ("main7b", "E1", "P03")]
+    position = {r.run_id: i for i, r in enumerate(ordered)}
+    for run in chosen:
+        family = [r for r in ordered if rh.stage_family(r) == rh.stage_family(run)]
+        assert run.run_id == family[0].run_id
+    assert [position[r.run_id] for r in chosen] == sorted(position[r.run_id] for r in chosen)
+    by_id = {r.run_id: r for r in ordered}
+    assert all(r.completion_target == rh.rehearsal_target(by_id[r.run_id].completion_target) for r in chosen)
+
+
+def test_v4_dev_rehearsal_adds_the_l7_runs() -> None:
+    ordered, frozen = _dev_plan_with_pilot2_prior()
+    warm = _expected_warmup(frozen)
+    chosen = rh.select_rehearsal_runs(ordered, expected_warmup_s=warm)
+    # by the reviewer round-20 ruling C.0 (a) point 1: the first run of each family plus, per family, the run with the
+    # longest expected warm-up (L7); DEV is 7B only, so it has no model change
+    assert _cells(chosen) == [
+        ("main7b", "CL-MIX1", "K16"), ("main7b", "OPEN-DEV", "RHO075"), ("main7b", "E1", "P03"),
+        ("main7b", "E1", "P05"), ("main7b", "OPEN-DEV", "RHO020"), ("main7b", "CL-MIX1", "K01-S"),
+    ]
+    picked = {r.run_id for r in chosen}
+    for family in {rh.stage_family(r) for r in ordered}:
+        members = [r for r in ordered if rh.stage_family(r) == family]
+        top = max(warm[r.run_id] for r in members)
+        assert any(warm[r.run_id] == top and r.run_id in picked for r in members), family
+    position = {r.run_id: i for i, r in enumerate(ordered)}
+    assert [position[r.run_id] for r in chosen] == sorted(position[r.run_id] for r in chosen)  # plan order
+    assert all(r.warmup_timeout_s == frozen[r.run_id]["timeout_s"] for r in chosen)
+
+
+def test_v4_pilot_rehearsal_set_is_unchanged_by_option_a() -> None:
+    """Round-20 ruling C.0 (a) point 1: "The pilot set is unchanged" (v4-pilot config, 26 runs -> 4 runs)."""
+    ordered = _plan("nvidia-campaign-v4-pilot", _CAPS)
+    assert len(ordered) == 26
+    assert rh.rehearsal_rule(ordered) == "PILOT_CELLS"
+    chosen = rh.select_rehearsal_runs(ordered)
+    assert [(r.stage, r.cell_id) for r in chosen] == list(rh.REHEARSAL_CELLS)
+    assert len(chosen) == 4
+
+
+def test_family_first_rehearsal_covers_every_model_change() -> None:
+    @dataclass(frozen=True)
+    class _MRun:
+        stage: str
+        cell_id: str
+        model_id: str
+        run_id: str
+        completion_target: int = 200
+        attempt_budget: int = 220
+
+    runs = [_MRun("CL-A", "K1", "a", "r0"), _MRun("CL-A", "K2", "a", "r1"), _MRun("OPEN-B", "R1", "b", "r2"),
+            _MRun("OPEN-B", "R2", "b", "r3"), _MRun("CL-A", "K3", "a", "r4")]
+    warm = {"r0": 10.0, "r1": 50.0, "r2": 10.0, "r3": 10.0, "r4": 10.0}
+    chosen = rh.select_rehearsal_runs(runs, expected_warmup_s=warm)
+    models = [r.model_id for r in chosen]
+    assert {(a, b) for a, b in itertools.pairwise(models) if a != b} == {("a", "b"), ("b", "a")}
+    assert [r.run_id for r in chosen] == ["r0", "r1", "r2", "r3", "r4"]
+
+
+@pytest.mark.parametrize("campaign", ["nvidia-campaign-v4-dev-3b", "nvidia-campaign-v4-final", "nvidia-campaign-v4-main",
+                                      "nvidia-campaign-v4-dev-topup", "nvidia-campaign-v4-dev-replacement"])
+def test_only_the_pilot_and_dev_are_rehearsed(tmp_path: Path, campaign: str) -> None:
+    """Round-20 ruling C.0 (a) point 2: rehearse only DEV (7B); no rehearsal for DEV-3B or FINAL. Refused at init and
+    by every command's rehearsal guard (``rehearsal_state``)."""
+    src = tmp_path / "campaigns" / campaign
+    (src / "manifest").mkdir(parents=True)
+    (src / "manifest" / "main-manifest.json").write_text("{}")
+    (src / "manifest" / "runtime-config.json").write_text(json.dumps({"campaign_id": campaign}))
+    with pytest.raises(rh.RehearsalError, match="REHEARSAL_NOT_FOR_CAMPAIGN"):
+        rh.init_rehearsal_from_frozen(src, rehearsal_root=tmp_path / "rehearsal")
+    assert not (tmp_path / "rehearsal" / campaign).exists()
+    planted = tmp_path / "rehearsal" / campaign
+    planted.mkdir(parents=True)
+    (planted / rh.REHEARSAL_MARKER).write_text("x")
+    with pytest.raises(rh.RehearsalError, match="REHEARSAL_NOT_FOR_CAMPAIGN"):
+        rh.rehearsal_state(planted, {"rehearsal": True}, rehearsal_root=tmp_path / "rehearsal")
+
+
+def test_the_dev_campaign_can_be_rehearsed(tmp_path: Path) -> None:
+    dev = tmp_path / "campaigns" / "nvidia-campaign-v4-dev"
+    (dev / "manifest").mkdir(parents=True)
+    (dev / "manifest" / "main-manifest.json").write_text("{}")
+    (dev / "manifest" / "runtime-config.json").write_text(json.dumps({"campaign_id": "nvidia-campaign-v4-dev"}))
+    reh = rh.init_rehearsal_from_frozen(dev, rehearsal_root=tmp_path / "rehearsal")
+    cfg = json.loads((reh / "manifest" / "runtime-config.json").read_text())
+    assert rh.rehearsal_state(reh, cfg, rehearsal_root=tmp_path / "rehearsal") is True
+
+
+def test_cli_init_campaign_rehearsal_refuses_dev_3b(tmp_path: Path, capsys) -> None:
+    prep = _prep_module()
+    src = tmp_path / "campaigns" / "nvidia-campaign-v4-dev-3b"
+    (src / "manifest").mkdir(parents=True)
+    (src / "manifest" / "main-manifest.json").write_text("{}")
+    (src / "manifest" / "runtime-config.json").write_text(json.dumps({"campaign_id": "nvidia-campaign-v4-dev-3b"}))
+    rc = prep.main(["init-campaign", "--campaign", "nvidia-campaign-v4-dev-3b", "--root", str(tmp_path / "rehearsal"),
+                    "--rehearsal", "--from-frozen", str(src)])
+    assert rc == 2
+    assert "REHEARSAL_NOT_FOR_CAMPAIGN" in capsys.readouterr().out + capsys.readouterr().err

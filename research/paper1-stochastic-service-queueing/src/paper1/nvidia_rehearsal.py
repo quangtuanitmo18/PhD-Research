@@ -5,6 +5,12 @@ collect runs (plus, under run-limits record L7, the slowest run of each stage fa
 switches) at reduced targets to exercise the collect path on the real GPU. It produces no
 evidence: a marker file and a runtime-config flag (which must agree) mark it, every key document
 carries ``"rehearsal": true``, and every real-campaign path refuses it.
+
+Reviewer round-20 ruling C.0, option (a) (2026-12-15, batch plan "Round-20 ruling"): a campaign that lacks the
+four pilot cells (``REHEARSAL_CELLS``) rehearses the first run in plan order of each stage family, plus the L7
+runs (the run with the longest expected warm-up of each family, and every model change). The pilot set is
+unchanged. Of the v4 campaigns only the pilot and DEV (7B) are rehearsed; DEV-3B, FINAL and the other v4
+campaigns are refused (``REHEARSAL_NOT_FOR_CAMPAIGN``). The time rule below applies to the DEV set too.
 """
 
 from __future__ import annotations
@@ -37,6 +43,9 @@ REHEARSAL_RESULTS_DIRNAME = "rehearsal"  # ~/paper1-results/rehearsal/
 REHEARSAL_MAX_SECONDS = 15600.0  # by the signed uniform-cap amendment B3 (2026-11-25)
 REHEARSAL_MAX_USD = 10.0  # by the signed uniform-cap amendment B3 (2026-11-25)
 V4_CAMPAIGN_PREFIX = "nvidia-campaign-v4"
+# Round-20 ruling C.0 (a) point 2: the v4 campaigns that may be rehearsed (the pilot, and DEV for the main rental).
+# Every other v4 campaign (DEV-3B, FINAL, main, top-up, replacement) is refused at init and at every command.
+REHEARSED_V4_CAMPAIGNS: tuple[str, ...] = ("nvidia-campaign-v4-pilot", "nvidia-campaign-v4-dev")
 # Runtime-config keys that change the signed sample size; forbidden in every real v4 campaign,
 # allowed only in a rehearsal campaign (decision 2026-11-20, §9.3).
 TARGET_OVERRIDE_KEYS: tuple[str, ...] = ("completion_target_override", "attempt_budget_override")
@@ -69,6 +78,15 @@ def rehearsal_target(completion_target: int) -> int:
     return min(target, max(20, math.ceil(0.05 * target)))
 
 
+def require_rehearsable_campaign(campaign_id: str) -> None:
+    """Round-20 ruling C.0 (a) point 2: only the pilot and DEV are rehearsed among the v4 campaigns."""
+    cid = str(campaign_id)
+    if cid.startswith(V4_CAMPAIGN_PREFIX) and cid not in REHEARSED_V4_CAMPAIGNS:
+        raise RehearsalError(
+            f"REHEARSAL_NOT_FOR_CAMPAIGN: {cid} is not rehearsed (only {', '.join(REHEARSED_V4_CAMPAIGNS)})"
+        )
+
+
 def _under(path: Path, root: Path) -> bool:
     try:
         Path(os.path.abspath(path)).relative_to(os.path.abspath(root))
@@ -98,6 +116,7 @@ def rehearsal_state(
     if marker:
         if not _under(Path(campaign_dir), rehearsal_root):
             raise RehearsalError(f"REHEARSAL_OUTSIDE_ROOT: {campaign_dir} is not under {rehearsal_root}")
+        require_rehearsable_campaign(Path(campaign_dir).name)
         return True
     # ``allow_test_overrides`` comes only from in-process test hooks; the CLI never passes it.
     is_v4 = Path(campaign_dir).name.startswith(V4_CAMPAIGN_PREFIX)
@@ -176,22 +195,8 @@ def _model_switches(runs: Sequence[Any]) -> set[tuple[str, str]]:
     return {(a, b) for a, b in itertools.pairwise(models) if a != b}
 
 
-def select_rehearsal_runs(
-    runs: Sequence[Any],
-    *,
-    expected_warmup_s: Mapping[str, float] | None = None,
-) -> list[Any]:
-    """The rehearsal runs, in the order collect runs them, with reduced targets.
-
-    - Always the first run (in plan order) of each of the four ``REHEARSAL_CELLS``.
-    - Run-limits record L7 (signed 2026-11-25), when the freeze carries per-run warm-up timeouts
-      (``expected_warmup_s``, run id -> the frozen expected warm-up): per stage family (``stage_family``),
-      also the run with the largest expected warm-up (ties: the first in plan order), unless that cell is
-      already included. The order then holds every model switch of the plan order, each after an
-      earlier run of the same collect process: the first model's runs of today's cells, the other
-      model's runs, then the first model's added runs.
-    - ``expected_warmup_s=None`` (a freeze made before L2): today's four runs, unchanged.
-    """
+def _pilot_cell_runs(runs: Sequence[Any]) -> list[Any] | None:
+    """The first run (in plan order) of each of the four ``REHEARSAL_CELLS``; None when any of them is absent."""
     base: list[Any] = []
     for stage, cell in REHEARSAL_CELLS:
         match = next(
@@ -199,11 +204,27 @@ def select_rehearsal_runs(
             None,
         )
         if match is None:
-            raise RehearsalError(f"REHEARSAL_CELL_MISSING: {stage}/{cell}")
+            return None
         base.append(match)
-    if expected_warmup_s is None:
-        return [_reduced(r) for r in base]
+    return base
 
+
+def _family_first_runs(runs: Sequence[Any]) -> list[Any]:
+    """Round-20 ruling C.0 (a) point 1: the first run in plan order of each stage family (``stage_family``)."""
+    first: dict[tuple[str, str], Any] = {}
+    for run in runs:
+        first.setdefault(stage_family(run), run)
+    return list(first.values())
+
+
+def rehearsal_rule(runs: Sequence[Any]) -> str:
+    """``PILOT_CELLS`` when the plan holds the four ``REHEARSAL_CELLS``, else ``FAMILY_FIRST`` (round-20 C.0 (a))."""
+    return "PILOT_CELLS" if _pilot_cell_runs(runs) is not None else "FAMILY_FIRST"
+
+
+def _l7_extras(runs: Sequence[Any], base: Sequence[Any], expected_warmup_s: Mapping[str, float]) -> list[Any]:
+    """Run-limits record L7: per stage family, the run with the largest expected warm-up (ties: the first in
+    plan order), unless that cell is already included."""
     missing = [str(r.run_id) for r in runs if str(r.run_id) not in expected_warmup_s]
     if missing:
         raise RehearsalError(f"REHEARSAL_EXPECTED_WARMUP_MISSING: {missing[0]} (and {len(missing) - 1} more)")
@@ -219,6 +240,64 @@ def select_rehearsal_runs(
             continue
         extras.append(slowest[0])
         included.add(_cell_key(slowest[0]))
+    return extras
+
+
+def _family_first_order(runs: Sequence[Any], chosen: Sequence[Any]) -> list[Any]:
+    """Plan order of ``chosen``; every model change of the plan is covered by adding, for each change the chosen
+    runs miss, the two plan-adjacent runs around it (L7 "every model change"). Refuses what is still uncovered."""
+    position = {str(r.run_id): i for i, r in enumerate(runs)}
+    picked = {position[str(r.run_id)]: r for r in chosen}
+    plan_switches = _model_switches(runs)
+
+    def ordered() -> list[Any]:
+        return [picked[i] for i in sorted(picked)]
+
+    for i in range(1, len(runs)):
+        a, b = str(getattr(runs[i - 1], "model_id", "")), str(getattr(runs[i], "model_id", ""))
+        if a != b and (a, b) not in _model_switches(ordered()):
+            picked.setdefault(i - 1, runs[i - 1])
+            picked.setdefault(i, runs[i])
+    out = ordered()
+    uncovered = plan_switches - _model_switches(out)
+    if uncovered:
+        raise RehearsalError(f"REHEARSAL_MODEL_SWITCH_MISSING: {sorted(uncovered)}")
+    return out
+
+
+def select_rehearsal_runs(
+    runs: Sequence[Any],
+    *,
+    expected_warmup_s: Mapping[str, float] | None = None,
+) -> list[Any]:
+    """The rehearsal runs, in the order collect runs them, with reduced targets.
+
+    ``runs`` is the campaign's plan in collect order. Two rules (``rehearsal_rule``):
+
+    - ``PILOT_CELLS`` (the plan holds the four ``REHEARSAL_CELLS``; the v4 pilot): always the first run (in plan
+      order) of each of the four cells. Run-limits record L7 (signed 2026-11-25), when the freeze carries per-run
+      warm-up timeouts (``expected_warmup_s``, run id -> the frozen expected warm-up): per stage family
+      (``stage_family``), also the run with the largest expected warm-up (ties: the first in plan order), unless
+      that cell is already included. The order then holds every model switch of the plan order, each after an
+      earlier run of the same collect process: the first model's runs of today's cells, the other model's runs,
+      then the first model's added runs. Unchanged by the round-20 ruling.
+    - ``FAMILY_FIRST`` (any of the four cells absent; round-20 ruling C.0 (a) point 1, e.g. the v4 DEV
+      campaign): the first run in plan order of each stage family, plus, with ``expected_warmup_s``, the L7 runs
+      (the slowest of each family as above, and every model change of the plan), all in plan order.
+    - ``expected_warmup_s=None`` (a freeze made before L2): the base runs only (pilot: today's four runs).
+    """
+    pilot_base = _pilot_cell_runs(runs)
+    if pilot_base is None:
+        base = _family_first_runs(runs)
+        if expected_warmup_s is None:
+            return [_reduced(r) for r in base]
+        extras = _l7_extras(runs, base, expected_warmup_s)
+        return [_reduced(r) for r in _family_first_order(runs, [*base, *extras])]
+
+    base = pilot_base
+    if expected_warmup_s is None:
+        return [_reduced(r) for r in base]
+    extras = _l7_extras(runs, base, expected_warmup_s)
 
     first_model = str(getattr(runs[0], "model_id", ""))
     first_base = [r for r in base if str(r.model_id) == first_model]
@@ -257,6 +336,7 @@ def init_rehearsal_from_frozen(
     """
     pilot_dir = Path(os.path.abspath(pilot_dir))
     rehearsal_root = Path(os.path.abspath(rehearsal_root))
+    require_rehearsable_campaign(pilot_dir.name)
     if _under(pilot_dir, rehearsal_root):
         raise RehearsalError("REHEARSAL_SOURCE_IS_A_REHEARSAL: --from-frozen must be a real campaign")
     rt_path = pilot_dir / "manifest" / "runtime-config.json"

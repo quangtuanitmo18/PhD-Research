@@ -1,0 +1,170 @@
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "cells": {
+    "external3b/CL-MIX1-3B/K04": {
+      "concurrency": 4,
+      "median_latency_s": 4.326093341456726,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "external3b/OPEN-DEV-3B/RHO075": {
+      "concurrency": 0,
+      "median_latency_s": 5.8297360353171825,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/CL-MIX1/K01": {
+      "concurrency": 1,
+      "median_latency_s": 7.798259664908983,
+      "n_requests": 200,
+      "n_runs": 2,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/CL-MIX1/K04": {
+      "concurrency": 4,
+      "median_latency_s": 8.21494868292939,
+      "n_requests": 200,
+      "n_runs": 2,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/CL-MIX1/K16": {
+      "concurrency": 16,
+      "median_latency_s": 10.23558293597307,
+      "n_requests": 200,
+      "n_runs": 2,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/E1/P02": {
+      "concurrency": 1,
+      "median_latency_s": 0.3621066970517859,
+      "n_requests": 200,
+      "n_runs": 2,
+      "output_max_tokens": 32,
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/E1/P03": {
+      "concurrency": 1,
+      "median_latency_s": 1.4466884209541604,
+      "n_requests": 200,
+      "n_runs": 2,
+      "output_max_tokens": 128,
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/E1/P04": {
+      "concurrency": 1,
+      "median_latency_s": 2.9609699913999066,
+      "n_requests": 200,
+      "n_runs": 2,
+      "output_max_tokens": 256,
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/E1/P05": {
+      "concurrency": 1,
+      "median_latency_s": 12.046204514917918,
+      "n_requests": 200,
+      "n_runs": 2,
+      "output_max_tokens": 1024,
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/OPEN-DEV-LONG/RHO075": {
+      "concurrency": 0,
+      "median_latency_s": 9.73540890950244,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/OPEN-DEV-LONG/RHO092": {
+      "concurrency": 0,
+      "median_latency_s": 14.427772939321585,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/OPEN-DEV-NOSAMPLER/RHO092": {
+      "concurrency": 0,
+      "median_latency_s": 14.935688041499816,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/OPEN-DEV/RHO040": {
+      "concurrency": 0,
+      "median_latency_s": 8.822411177447066,
+      "n_requests": 200,
+      "n_runs": 2,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/OPEN-DEV/RHO075": {
+      "concurrency": 0,
+      "median_latency_s": 9.590280276024714,
+      "n_requests": 200,
+      "n_runs": 2,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/OPEN-DEV/RHO092": {
+      "concurrency": 0,
+      "median_latency_s": 10.156973571400158,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/OPEN-DEV/RHO092-S": {
+      "concurrency": 0,
+      "median_latency_s": 14.548383996007033,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/PILOT-E6/BURST075": {
+      "concurrency": 0,
+      "median_latency_s": 9.58109506953042,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    }
+  },
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "schema_version": "paper1-nvidia-timing-prior-v2",
+  "source_archive_sha256": "a44144016f31d73c4becd4102ae214fb08d7e385c81f8ec750e772e4ec2acf7f"
+}
