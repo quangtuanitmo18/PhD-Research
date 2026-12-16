@@ -146,6 +146,29 @@ If DEV-3B repeats the work (inferred from code, not measured on an A100), each c
 
 **Note C — what L6 actually compares (kept).** `freeze` computes the expected total from the estimator's ETA upper bound plus the per-run warm-up and drain times (`nvidia_feasibility.build_feasibility_report`, `:330-392`), not from the cost model. The sample-size record says the estimator's ETA understates closed-loop and sequential runs about 7.8 × and ignores warm-up (`:897`). An L6 pass at freeze is therefore weaker than the expected/cap column above; the ETA value is **TO BE MEASURED** at each `freeze` (§3.4 item 5).
 
+### 3.3a L6 collect caps after estimate (round 30 C; DRAFT — in force only with the researcher's signature of P1)
+
+Why: with §3.3's DEV 56.0 h / DEV-3B 19.3 h, L6 (freeze refuses when ETA upper + warm-up + drain > 0.70 × the cost
+approval) refuses DEV under readings (i) and (iii) of the cost model (ratio ETA / limit 1.41 / 1.10) and is marginal under
+(ii) (1.03); DEV-3B under (i) (1.44). Batch plan round-28 D and round-30 C; `docs/evidence/qualify-host-noise-and-eta-2026-12-17/c-eta.md`.
+
+1. **Rule (DEV and DEV-3B only).** Right after `estimate` (R5) and before `candidate-main` (R6), the operator runs
+   `mr_checks.py l6-cap <estimate.json> <table_h> <ceiling_h> --timing-prior <prior> --campaign-config <config>` (code
+   `cf87ac0`): collect cost-approval cap = max(§3.3 table value, 1.02 × (`eta_estimate.upper_planning_seconds` + Σ expected
+   warm-up + Σ expected drain) / 0.70), rounded up to 0.1 h. The operator signs it under §6 item 16 up to the **ceiling: DEV
+   87.5 h, DEV-3B 32.9 h** (= (1.25 × reading-(i) ETA + warm-up + drain) / 0.70). Above the ceiling (`ABOVE_CEILING_ASK`,
+   exit 3): stop and ask the researcher. R5 prints the computed cap and the ETA limit beside the estimate (round 30 D(1)).
+   The order is not blocked: only `candidate-main` reads the cost approval (`prepare-operator-inputs.py:2253`).
+2. **FINAL, top-up, replacement: unchanged** (101.6 h; ≤ 6.0 h; 10.0 h). `estimate` is refused for them, so L6 sees ETA = 0
+   and only warm-up + drain (shares 0.037 / 0.52 / 0.054); it cannot refuse these caps. A top-up given the timing prior
+   needs a cost approval ≥ 4.6 h, because freeze sums warm-up + drain over the whole config table, not the selection
+   (finding F1, `nvidia_commands.py:8573`; read from code, not run); so top-up cap = max(1.5 × named runs, 4.6) h, ≤ 6.0 h.
+3. **Whole-rental cap = sum of the stage caps: 260.0 h / 569.4 USD at 2.19 USD/h** (was 208.2 h / 456.0 USD, "1.5 ×
+   expected"). Expected time and cost unchanged (132.9–138.8 h; share 0.53 of the new cap). §5 balance levels, top-up
+   formula and the §5.4 checkpoint use expected hours and do not change; the worst-case signed spend rises.
+4. Cost-model ETA readings for DEV / DEV-3B (hours): (i) 40.56 / 17.03, (ii) 29.50 / 10.35, (iii) 31.43 / 9.37 (pilot-2
+   λ̂ through `estimate_campaign_eta_from_probes`). The real value is the pod's `estimate.json`.
+
 ### 3.4 TO BE MEASURED (no source figure exists)
 
 1. **S11 at the full reference design** (Plan D Task 16). Not timed; the planning run took about 20 min per part, 4 parts (plan `:356`); to be timed once on the Mac for P1 (plan `:374`). Comes from Task 16, after the image build and T9 (order G1 → image → T9 → Task 16 → rental, plan `:374`). Mac time, not GPU cost, but it sets the earliest rental date.
