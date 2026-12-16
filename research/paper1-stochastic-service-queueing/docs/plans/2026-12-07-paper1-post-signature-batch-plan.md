@@ -1230,3 +1230,36 @@ it passed on the pod at S4).
 
 **Disclosure.** The B.1 agent ran one wide grep over `environment/` that printed a few lines of `release-assets-v2` files
 (token ids, a partition id list, numeric skeleton fields); no prompt or output text.
+
+### Round-31 status (2026-12-17)
+
+**A. B/A gate.** Awaiting the researcher's choice (A) or (B, 12 blocks). Nothing drafted yet for A.1 (Category B addendum,
+12-block bootstrap, new qualify time) until the choice is made.
+
+**B. L6 ETA.** (1) FINAL 101.6 h and replacement 10.0 h kept; top-up = max(1.5 × named runs, 4.6 h if the prior is used) ≤ 6.0 h
+(P1 §3.3a item 2). (2) Ceilings DEV 75.0 h, DEV-3B 27.5 h: `mr_checks.L6_CEILING_H` (`8f15f59`; new test
+`test_l6_ceilings_are_p1_round_31` red then green; checks + spool loop 59 passed; ruff clean); P1 §3.3a updated (records
+`d5f95da`). Whole-rental cap checked: 260.0 − 12.5 − 5.4 = **242.1 h / 530.2 USD** at 2.19 USD/h (matches the reviewer), before
+any qualify change. (3) P1 states "whole-rental cap = sum of stage caps" and reading (iii) as the main prediction (DEV 31.43 h,
+DEV-3B 9.37 h). (4) F1 written as P1 §8 item 19, "read from code, not run"; no fake-engine reproducer added.
+
+**C. release-assets-v2 exposure** (`a3586e1`, `docs/evidence/qualify-host-noise-and-eta-2026-12-17/release-assets-exposure.md`).
+12 lines of a grep over `environment/` (cut at 200 characters): 2 from release.json, 10 from release-assets-v2: `slice/P1A.json`
+(1 line, start of a unit-id list), `snapshots/external3b/tokenizer.json` (2), `snapshots/external3b/vocab.json` (1),
+`snapshots/main7b/tokenizer.json` (1), `workloads/warmup-open-skeleton.jsonl` (5, numeric schedule fields). No path names FINAL.
+**But P1 holds every split (TRAIN, SELECTION and FINAL are assigned inside it by hashed user id; pre-DEV note `:87-89`), so the
+printed prefix of the P1A unit-id list may contain FINAL unit ids. Not checked (that needs the split mapping). Per C: STOP on
+this item; reviewer to decide.** The "no prompt text" sentence is corrected in `b1-b5.md`: unit ids identify prompts. Nothing
+printed was used in any computation. Rules: CLAUDE.md guardrail 7 and the project's grep-exclusion rule; no signed record
+found that restricts tool reads beyond that (not searched exhaustively).
+
+**D. `test_t3_final_qualify_v4.py` on the Mac: environment, not code.** `PREFLIGHT_RELEASE_DIGEST_MISMATCH`
+(`nvidia_commands.py:3763`, `verify_release_descriptor`). The driver runs `~/paper1-builds/t3-harness-venv/bin/python`, whose
+editable `.pth` points at the old `paper1-v4-run-limits` worktree `src`; the driver sets PYTHONPATH to the tests root only, so
+the old verifier runs (it expects `release-assets-v2`, the release names `release-assets-v2-i6`; also
+`UNEXPECTED_PHASE_CAMPAIGN_V4` for dev-replacement / dev-topup). With the code worktree's verifier the same release.json gives
+`descriptor_verified` True. G1 runs this test (serial part; it passed in 1 047 s at 833f431 with `T3_HARNESS_VENV` pointing at a
+venv whose `.pth` ends at the G1 worktree); also `tests/in_image_suite.txt:42`, passed on the pod at S4; not in
+`baseline-failures.txt`. **The next G1 goes red unless** the G1 procedure (i) sets `T3_HARNESS_VENV` to a venv whose `.pth` ends
+at the G1 worktree `src`, (ii) runs `prepare-assets` for the new descriptor, (iii) has port 8000 free. No code change. The shared
+`t3-harness-venv` is left as is.
