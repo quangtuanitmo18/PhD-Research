@@ -1054,3 +1054,82 @@ researcher relays that section verbatim.
    `freeze`. The commands take minutes. But a cost approval above P1 §3.3's table is not delegated (P1 §6 item 16:
    researcher only), so the A100 idles until the researcher signs: at 2.19 USD/h, 1 h idle costs 2.19 USD. Not run;
    no test exercises a re-approval after an ETA refusal.
+
+### Round-28 ruling (2026-12-17) — summary
+A: B/A gate risk on pilot-2 rows (per-cell bounds, bootstrap P(fail) per qualify and over N, what a refusal does and
+costs, where the sample size lives); blocks P1 signature; no threshold change. B: M1 = collects that ended normally, read
+from each step's log; SIGKILL and "collect failed" steps write 0 close units; every unit covered by a later close.
+C: wire delete-check into mr-mac.sh and P1 R21 with a sheet-vs-driver test; 12 h vs 18 h. D: ETA facts, threshold
+formula, minimum caps for limit ≥ 1.25 × ETA. E: send the full round-27 file. F: E -> A–D -> reviewer.
+
+### Round-28 status (2026-12-17)
+
+**E.** The full round-27 answer file (round-26 answers in Part 1) went to the researcher on 2026-12-17; resent with this.
+
+**A. B/A gate (computed on the Mac with the release functions; read only; evidence
+`docs/evidence/qualify-ba-gate-risk-2026-12-17/`, script `ba_boot.py`, output `ba_boot.out`).**
+1. Per cell, pilot 2 (n = 6 blocks per cell, each block = A, B, C of 64 measured requests; interval = exp(mean ± t₀.₉₅,₅ ×
+   sd/√6) of the six paired block log-ratios, t = 2.0150, `nvidia_qualification.py:2841-2858`, two-sided 90 %):
+   | Cell | B/A latency point [lo, up] | B/A makespan point [lo, up] | sd of log B/A (mk) | C/B upper lat / mk |
+   |---|---|---|---|---|
+   | external3b burst32 | 0.9998 [0.9884, 1.0114] | 1.0001 [0.9878, 1.0125] | 0.0150 | 1.0149 / 1.0142 |
+   | external3b burst4 | 1.0115 [0.9747, **1.0497**] | 1.0111 [0.9738, **1.0498**] | **0.0457** | 0.9958 / 0.9965 |
+   | main7b burst32 | 0.9996 [0.9890, 1.0103] | 0.9999 [0.9888, 1.0112] | 0.0137 | 1.0088 / 1.0095 |
+   | main7b burst4 | 1.0035 [0.9929, 1.0141] | 1.0030 [0.9923, 1.0139] | 0.0131 | 1.0168 / 1.0173 |
+   Rental 1, same cells: all sd 0.006–0.013, bounds within [0.9913, 1.0140]. The pilot-2 external3b/burst4 cell is not one
+   outlier block: A and B makespans alternate between about 15.4 s and 16.5 s (block B/A 1.065, 0.963, 1.017, 0.988, 0.971,
+   1.069), i.e. two levels that A and B land on independently. Rental 1's same cell shows no such split.
+2. Probability of a refusal (gate as coded: any cell with C/B upper ≥ 1.05 or a B/A bound outside [0.95, 1.05]):
+   | Data | Method (seed, B = 20 000) | P(refuse), one qualify | N = 3 | N = 4 | N = 5 |
+   |---|---|---|---|---|---|
+   | pilot 2 | block bootstrap (unit = block, A/B/C together; seed 20261217) | **0.457** | 0.840 | 0.913 | 0.953 |
+   | pilot 2 | normal on log scale per cell (seed 20261218) | 0.793 | 0.991 | 0.998 | 1.000 |
+   | rental 1 | both | 0.000 | 0.000 | 0.000 | 0.000 |
+   All of pilot 2's risk comes from external3b/burst4 (other cells 0.000). N: plain A/B/C qualify of both models in DEV,
+   DEV-3B and FINAL = 3 (P1 `:82`: "qualify runs both models in every normal qualify"); + top-up and replacement, each
+   with its own plain qualify = up to 5 (operator sheet `:49`, `:115`). N > 1 assumes independent qualifies.
+   Caveats: 6 blocks are a very small base; the bootstrap understates spread (6 resampled from 6), the normal model may
+   overstate it; the two pilots disagree completely; which one the A100 of the main rental resembles is unknown.
+3. A refusal: `run_qualification` returns FAILED with `BA_FIDELITY_OUT_OF_BOUNDS_<model>_<regime>`; qualify exits 2 and
+   writes a failure record with the reason (pilot run-table record 2026-11-16 §4); the campaign cannot pass
+   candidate-main / freeze without a QUALIFIED report (inferred from code). Rerun: not L5 (L5 is per collect run). A new
+   qualify authorization may be signed and qualify run again; "every new authorization gets a fresh cap" (budget-scope
+   note 2026-11-23 B1, `:68`). No signed record limits the number of re-qualifies or says what a refusal means for the
+   campaign. Threshold source: the engine-event overhead design spec `docs/specs/2026-09-27-mac-engine-event-overhead-design.md`
+   `:219`, `:256` ("full two-sided 90 % B/A interval lies within [0.95, 1.05]"), carried into the NVIDIA qualify code;
+   inferred that this is the signed basis; not checked whether a decision record restates it. Cost of one refusal:
+   one qualify again, P1 cost model 3.92 h both models (P1 `:90`) ≈ 8.6 USD at 2.19 USD/h, plus any wait for a signature.
+   Observation for the reviewer: re-running qualify until it passes would turn a 90 % interval gate into a much weaker
+   one; no rule says how many tries are allowed.
+4. Sample size is in a release file: `nvidia_qualification.py` (in `release.json` file_digests): 6 blocks
+   (`_paired_log_ratio_bounds` requires exactly 6), `MEASURED_REQUESTS_PER_CONDITION = 64` (`:2782`), t constant `:2793`.
+   Changing any of them = release change -> re-sync, G1, new image, T9.
+
+**B. M1 done (`af40c68`, tests only, no release file).** `m1_spool` now: expected close units = chain collect steps that
+ended normally (log first line not `rc=-9` and no "collect failed:"), from the six step logs; a missing log fails M1;
+units are attributed to steps by mtime (log written after the process ends); fails if a SIGKILL or failed step owns a
+close unit, if a run unit has no later close unit, if a unit is newer than every log, or if the spool is not
+SPOOL_VERIFIED. 9 new synthetic tests; `test_t9_m1_close_units.py` + `test_t9_post_checks_paper1ctl.py` +
+`test_t9_v4_scripts.py`: 51 passed. On the kept attempt-4 workspace (`m1_spool` called directly, read only): **M1 PASS**,
+SPOOL_VERIFIED, 11 units, close 4 = expected 4. Units by step: collect-1 runs 1,2 close 3; collect-2 run 4 close 5;
+SIGKILL none; resume runs 6,7 close 8; E1 runs 9,10 close 11; fault none. B.2 holds: every run unit has a later close
+unit. Caveat: mtime attribution needs preserved mtimes (true here and in the evidence copy).
+
+**C.** 1. `mr-mac.sh delete-check` and `verify-copy-log` (`881740a`; copies root = `MR_COPIES` of the operator sheet, no
+default, `43be68a`); P1 R21 names it and R22 only if it exits 0 (records `0a6bf1f`); test
+`tests/test_main_rental_delete_check_wiring.py` (R21 text, driver step, end-to-end good / missing / empty log): with the
+two main-rental test files 45 passed. 2. 18 h was the round-24 cap of a T9 with S9 on the pod (11.48 h expected). After
+round 26 moved S9 to the Mac the expected became 7.48 h and the cap 12 h (1.5 × 7.48 rounded up, round-24 D rule). Both
+T9 pods used 12 h (`stopAt` 12 h after creation; attempt-1 README `:8`); 18 h was never applied.
+
+**D. L6 ETA.** 1. ETA = `eta_estimate.upper_planning_seconds` = 1 200 s + 1.5 × (Σ closed-loop attempts / probe rate +
+Σ (open-loop last offset + 60 s)); collect only, no warm-up, no L5 reruns. Expected under P1's cost model (collect 37.33 h /
+12.82 h minus warm-up+drain): reading (i) DEV 40.55 h, DEV-3B 17.03 h; reading (ii) (pilot-2 probe/collect ratio 0.521)
+29.49 h / 10.35 h. Ratio ETA / limit: (i) 1.41 / 1.44; (ii) 1.03 / 0.88. 2. Limit = 0.70 × cost-approval max_seconds −
+(Σ expected warm-up + Σ expected drain): DEV 0.70 × 56.0 − 10.52 = 28.68 h; DEV-3B 0.70 × 19.3 − 1.69 = 11.82 h.
+3. Minimum cap for limit ≥ 1.25 × ETA: cap = (1.25 × ETA + warm-up+drain) / 0.70.
+   | Reading | DEV cap | DEV-3B cap | Whole rental (208.2 h now; stage caps added) |
+   |---|---|---|---|
+   | (i) | 87.44 h (+31.44) | 32.83 h (+13.53) | 253.2 h (+45.0 h, +98.5 USD at 2.19) |
+   | (ii) | 67.69 h (+11.69) | 20.90 h (+1.60) | 221.5 h (+13.3 h, +29.1 USD) |
+   Expected cost unchanged; caps and the balance needed rise. P1 not changed.

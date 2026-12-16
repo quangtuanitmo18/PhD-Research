@@ -1,0 +1,22 @@
+== pilot 2: 4 cells x 6 blocks x 3 conditions
+  external3b/burst32 n=6 blocks | B/A lat point 0.9998 [0.9884,1.0114] sd_log 0.0140 | B/A mk point 1.0001 [0.9878,1.0125] sd_log 0.0150 | C/B up lat 1.0149 mk 1.0142 | gate pass
+  external3b/burst4 n=6 blocks | B/A lat point 1.0115 [0.9747,1.0497] sd_log 0.0451 | B/A mk point 1.0111 [0.9738,1.0498] sd_log 0.0457 | C/B up lat 0.9958 mk 0.9965 | gate pass
+  main7b/burst32 n=6 blocks | B/A lat point 0.9996 [0.9890,1.0103] sd_log 0.0129 | B/A mk point 0.9999 [0.9888,1.0112] sd_log 0.0137 | C/B up lat 1.0088 mk 1.0095 | gate pass
+  main7b/burst4 n=6 blocks | B/A lat point 1.0035 [0.9929,1.0141] sd_log 0.0128 | B/A mk point 1.0030 [0.9923,1.0139] sd_log 0.0131 | C/B up lat 1.0168 mk 1.0173 | gate pass
+  block bootstrap (seed 20261217, B=20000): P(fail) per cell external3b/burst32 0.0000, external3b/burst4 0.4569, main7b/burst32 0.0000, main7b/burst4 0.0000; P(any cell fails, one qualify) 0.4569
+  parametric normal-on-log (seed 20261218, B=20000): P(any cell fails, one qualify) 0.7934
+    N=2 qualifies: bootstrap 0.7050, parametric 0.9573
+    N=3 qualifies: bootstrap 0.8398, parametric 0.9912
+    N=4 qualifies: bootstrap 0.9130, parametric 0.9982
+    N=5 qualifies: bootstrap 0.9528, parametric 0.9996
+== rental 1: 4 cells x 6 blocks x 3 conditions
+  external3b/burst32 n=6 blocks | B/A lat point 1.0024 [0.9937,1.0112] sd_log 0.0106 | B/A mk point 1.0025 [0.9927,1.0124] sd_log 0.0119 | C/B up lat 1.0091 mk 1.0084 | gate pass
+  external3b/burst4 n=6 blocks | B/A lat point 1.0037 [0.9937,1.0138] sd_log 0.0121 | B/A mk point 1.0036 [0.9934,1.0140] sd_log 0.0125 | C/B up lat 1.0063 mk 1.0077 | gate pass
+  main7b/burst32 n=6 blocks | B/A lat point 1.0031 [0.9983,1.0079] sd_log 0.0058 | B/A mk point 1.0033 [0.9987,1.0079] sd_log 0.0056 | C/B up lat 1.0029 mk 1.0023 | gate pass
+  main7b/burst4 n=6 blocks | B/A lat point 0.9997 [0.9918,1.0076] sd_log 0.0096 | B/A mk point 0.9993 [0.9913,1.0073] sd_log 0.0098 | C/B up lat 1.0054 mk 1.0062 | gate pass
+  block bootstrap (seed 20261217, B=20000): P(fail) per cell external3b/burst32 0.0000, external3b/burst4 0.0000, main7b/burst32 0.0000, main7b/burst4 0.0000; P(any cell fails, one qualify) 0.0000
+  parametric normal-on-log (seed 20261218, B=20000): P(any cell fails, one qualify) 0.0000
+    N=2 qualifies: bootstrap 0.0000, parametric 0.0000
+    N=3 qualifies: bootstrap 0.0000, parametric 0.0000
+    N=4 qualifies: bootstrap 0.0000, parametric 0.0000
+    N=5 qualifies: bootstrap 0.0000, parametric 0.0000
