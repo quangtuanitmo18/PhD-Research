@@ -156,18 +156,20 @@ approval) refuses DEV under readings (i) and (iii) of the cost model (ratio ETA 
    `mr_checks.py l6-cap <estimate.json> <table_h> <ceiling_h> --timing-prior <prior> --campaign-config <config>` (code
    `cf87ac0`): collect cost-approval cap = max(§3.3 table value, 1.02 × (`eta_estimate.upper_planning_seconds` + Σ expected
    warm-up + Σ expected drain) / 0.70), rounded up to 0.1 h. The operator signs it under §6 item 16 up to the **ceiling: DEV
-   87.5 h, DEV-3B 32.9 h** (= (1.25 × reading-(i) ETA + warm-up + drain) / 0.70). Above the ceiling (`ABOVE_CEILING_ASK`,
+   75.0 h, DEV-3B 27.5 h** (round 31 B.2; they cover reading (i), 74.5 / 27.3 h; `mr_checks.L6_CEILING_H`, `8f15f59`). Above the ceiling (`ABOVE_CEILING_ASK`,
    exit 3): stop and ask the researcher. R5 prints the computed cap and the ETA limit beside the estimate (round 30 D(1)).
    The order is not blocked: only `candidate-main` reads the cost approval (`prepare-operator-inputs.py:2253`).
 2. **FINAL, top-up, replacement: unchanged** (101.6 h; ≤ 6.0 h; 10.0 h). `estimate` is refused for them, so L6 sees ETA = 0
    and only warm-up + drain (shares 0.037 / 0.52 / 0.054); it cannot refuse these caps. A top-up given the timing prior
    needs a cost approval ≥ 4.6 h, because freeze sums warm-up + drain over the whole config table, not the selection
    (finding F1, `nvidia_commands.py:8573`; read from code, not run); so top-up cap = max(1.5 × named runs, 4.6) h, ≤ 6.0 h.
-3. **Whole-rental cap = sum of the stage caps: 260.0 h / 569.4 USD at 2.19 USD/h** (was 208.2 h / 456.0 USD, "1.5 ×
-   expected"). Expected time and cost unchanged (132.9–138.8 h; share 0.53 of the new cap). §5 balance levels, top-up
+3. **Whole-rental cap = sum of the stage caps** (rule, round 31 B.3; replaces "1.5 × expected"): **242.1 h / 530.2 USD at
+   2.19 USD/h** with the ceilings above (was 208.2 h / 456.0 USD; before the qualify change of round 31 A, which will add
+   to it if chosen). Expected time and cost unchanged (132.9–138.8 h). §5 balance levels, top-up
    formula and the §5.4 checkpoint use expected hours and do not change; the worst-case signed spend rises.
-4. Cost-model ETA readings for DEV / DEV-3B (hours): (i) 40.56 / 17.03, (ii) 29.50 / 10.35, (iii) 31.43 / 9.37 (pilot-2
-   λ̂ through `estimate_campaign_eta_from_probes`). The real value is the pod's `estimate.json`.
+4. **Main prediction: reading (iii)** (round 31 B.3): DEV 31.43 h, DEV-3B 9.37 h (pilot-2 λ̂ through the release's
+   `estimate_campaign_eta_from_probes`). Bounds: (i) 40.56 / 17.03, (ii) 29.50 / 10.35. The real value is the pod's
+   `estimate.json`.
 
 ### 3.4 TO BE MEASURED (no source figure exists)
 
@@ -343,6 +345,7 @@ So the code binds the string by **content digest and storage only**: no check co
 16. **The replacement campaign has never run end to end** (round 26, D): not in R2 run 4, not at T9 attempt 2 (both: the forced stall ends as `PARTIAL BUDGET_CEILING_EXCEEDED`, an unconfirmed stop, because of the 300 s watchdog; §7 item 1). On the v4 image (`8cfe7a89…`) it ran only as the installed-layout probe `tests/test_q44_replacement_installed_layout.py` (T9 attempt 2, S4, passed). Its first real run would be on the A100, and only if a `CLIENT_TIMEOUT_CONFIRMED_STOP` loss occurs, which §7 item 1 says cannot happen with this harness. Source: batch plan round-26 status D; T9 attempt 2 README correction (`2bc2a52`). **Reachability (round 30 A):** as coded the path is very likely unreachable in production: the 300 s watchdog always fires before the 300 s client timeout, so a stall ends as an unconfirmed stop, never `CLIENT_TIMEOUT_CONFIRMED_STOP` (inferred from code and both rehearsals).
 17. **The qualify B/A overhead gate is a production gate and can refuse on the A100** (round 27, D.3). `run_qualification` (`src/paper1/nvidia_qualification.py`, reason `BA_FIDELITY_OUT_OF_BOUNDS_<model>_<regime>` at `:3088`) requires the paired log-ratio interval of B/A latency and makespan inside [0.95, 1.05] and C/B upper < 1.05 (signed thresholds). Recomputed with the release function `overhead_bounds_diagnostics` from the qualification reports on real A100 pods: pilot 2, external3b/burst4 B/A latency [0.9747, **1.0497**], makespan [0.9738, **1.0498**] (0.0002 below the upper bound); the other three cells of pilot 2 and all four of rental 1 lie within [0.9878, 1.0141]. A refusal stops the campaign at qualify; the thresholds are signed and are not changed on the pod. S9 attempt 3 in the emulated container refused on makespan lower 0.9414 (environment failure, round 27 D). Source: batch plan round-27 status D.
 18. **Three S9 tests ran only under emulation** (round 30 A): `test_full_rental_day_chain_on_linux` and the two estimate scenarios (G1 skips 2, 3, 10) passed only in the image container on the Mac under linux/amd64 emulation (S9 attempts 1, 2, 4), never on real Linux hardware for image `8cfe7a89…`. T9 was accepted as PASSED with this gap (round 30 A).
+19. **Top-up with the timing prior needs a cost approval ≥ 4.6 h** (finding F1, round 30 C / round 31 B.4): freeze sums warm-up + drain over the whole config table (`nvidia_commands.py:8573`), not the selected runs, so a smaller approval is refused `FEASIBILITY_TOTAL_SECONDS` however few runs are named. **Read from code, not run.** Today the sheet's top-up has no prior; §3.3a item 2 sets top-up = max(1.5 × named runs, 4.6 h if the prior is used) ≤ 6.0 h.
 
 ## 8a. Tool behaviour (what the code does in edge cases; pinned by tests, code branch `feature/paper1-main-campaign-code`)
 
