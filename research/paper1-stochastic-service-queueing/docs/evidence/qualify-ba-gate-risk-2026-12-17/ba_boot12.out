@@ -1,0 +1,21 @@
+== pilot 2: 4 cells; n = 6 bounds identical to the release function
+  n= 6: P(refuse, one qualify) bootstrap 0.4659 / normal 0.7929; per cell (bootstrap) external3b/burst32 0.0000, external3b/burst4 0.4659, main7b/burst32 0.0000, main7b/burst4 0.0000; N=3/5 qualifies: bootstrap 0.8476/0.9565, normal 0.9911/0.9996
+  n=12: P(refuse, one qualify) bootstrap 0.1022 / normal 0.2888; per cell (bootstrap) external3b/burst32 0.0000, external3b/burst4 0.1022, main7b/burst32 0.0000, main7b/burst4 0.0000; N=3/5 qualifies: bootstrap 0.2763/0.4167, normal 0.6402/0.8180
+  n=18: P(refuse, one qualify) bootstrap 0.0192 / normal 0.0784; per cell (bootstrap) external3b/burst32 0.0000, external3b/burst4 0.0192, main7b/burst32 0.0000, main7b/burst4 0.0000; N=3/5 qualifies: bootstrap 0.0566/0.0926, normal 0.2172/0.3352
+== rental 1: 4 cells; n = 6 bounds identical to the release function
+  n= 6: P(refuse, one qualify) bootstrap 0.0000 / normal 0.0000; per cell (bootstrap) external3b/burst32 0.0000, external3b/burst4 0.0000, main7b/burst32 0.0000, main7b/burst4 0.0000; N=3/5 qualifies: bootstrap 0.0000/0.0000, normal 0.0000/0.0000
+  n=12: P(refuse, one qualify) bootstrap 0.0000 / normal 0.0000; per cell (bootstrap) external3b/burst32 0.0000, external3b/burst4 0.0000, main7b/burst32 0.0000, main7b/burst4 0.0000; N=3/5 qualifies: bootstrap 0.0000/0.0000, normal 0.0000/0.0000
+  n=18: P(refuse, one qualify) bootstrap 0.0000 / normal 0.0000; per cell (bootstrap) external3b/burst32 0.0000, external3b/burst4 0.0000, main7b/burst32 0.0000, main7b/burst4 0.0000; N=3/5 qualifies: bootstrap 0.0000/0.0000, normal 0.0000/0.0000
+== power (one B/A ratio, normal on log)
+  one cell, sd_log 0.0457, true B/A 1.00, n= 6: P(refuse) 0.4850
+  one cell, sd_log 0.0457, true B/A 1.00, n=12: P(refuse) 0.0580
+  one cell, sd_log 0.0457, true B/A 1.00, n=18: P(refuse) 0.0058
+  one cell, sd_log 0.0457, true B/A 1.05, n= 6: P(refuse) 0.9516
+  one cell, sd_log 0.0457, true B/A 1.05, n=12: P(refuse) 0.9493
+  one cell, sd_log 0.0457, true B/A 1.05, n=18: P(refuse) 0.9526
+  one cell, sd_log 0.0125, true B/A 1.00, n= 6: P(refuse) 0.0000
+  one cell, sd_log 0.0125, true B/A 1.00, n=12: P(refuse) 0.0000
+  one cell, sd_log 0.0125, true B/A 1.00, n=18: P(refuse) 0.0000
+  one cell, sd_log 0.0125, true B/A 1.05, n= 6: P(refuse) 0.9513
+  one cell, sd_log 0.0125, true B/A 1.05, n=12: P(refuse) 0.9493
+  one cell, sd_log 0.0125, true B/A 1.05, n=18: P(refuse) 0.9526
