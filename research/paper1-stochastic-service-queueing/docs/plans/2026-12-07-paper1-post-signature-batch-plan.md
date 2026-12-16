@@ -834,3 +834,89 @@ The reviewer did not read the repository in this session; the ruling rests on th
   - Recommendation for the reviewer: (a); it is the only option that keeps release and image.
 - **D. Four round-24 questions, verbatim:** (1) print the ETA limits (DEV 28.68 h, DEV-3B 11.82 h) beside P1 R5 so the operator compares right after estimate? (2) prior for FINAL and replacement (open-loop: only per-run checks and report binding) yes; top-up only if its cost approval includes warm-up (else refusal risk)? (3) without the prior DEV E1-P05 keeps nominal 3 600 s against expected warm-up 2 409 s (ratio 1.49 < 1.5, unchecked): shows the prior matters. (4) add the prior to the driver's DEV-3B too (main rental DEV-3B has it now)?
 - Next per E: the researcher's T9 "go" naming the 18 h cap, with price and balance read then; with it, approval to create template `paper1-harness-v4` by digest.
+
+### Round-26 ruling (2026-12-16, on T9 attempt 2, evidence 6b1ed31) — summary
+A: T9 attempt 2 not yet accepted; waits on B and C; pod/volume deletion noted. B: read ledger and trace for the
+SESSION_NOT_RECORDED run; session table for every run; a COMPLETE run unsealed or unrecorded = T9 fails, stop. C: seven
+questions (S9 move, attempt 1, S5r, resolve probes, runtime_sha256, the 10 G1 skips, step times). D: replacement path not
+run on the pod accepted as a documented gap if README and P1 §8 say so; why the pod driver did not force a loss as run 4.
+E: round-25 C, D, B.2 still owed. F: B, C, E -> reviewer -> Task 16 -> P1 final -> signature; no rental before.
+
+### Round-26 status (2026-12-16) — answers; all read from the copied exports and `t9-evidence.tgz` (sha f03111b0…)
+
+**B. Sessions — no COMPLETE run is unsealed or unrecorded; B.3 does not trigger.**
+1. Seed 47 RHO040 (`nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47`): ledger status **PARTIAL**,
+   reason **BUDGET_CEILING_EXCEEDED**, split SELECTION; `manifest/unconfirmed-stop-resolutions/1.json` names this run,
+   `original_unconfirmed_stop_reason` `CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_REQUEST`, resolved 15:30:37Z. It is the
+   forced-stop run (driver `--lose-open-dev-selection-run`).
+2. Ledger status × session status (driver `SESSION_STATUS` lines joined to each copy's `campaign-ledger.json`; no
+   line outside a ledger):
+   | Campaign | Ledger state | COMPLETE + SEALED | Other |
+   |---|---|---|---|
+   | dev | PARTIAL | 43 | 1 PARTIAL + SESSION_NOT_RECORDED (the forced stop) |
+   | dev-3b | CAPTURE_COMPLETE | 20 | — |
+   | dev-topup | CAPTURE_COMPLETE | 1 | — |
+   | final | CAPTURE_COMPLETE | — | 58 COMPLETE + FINAL_NOT_OPENED |
+   FINAL_NOT_OPENED: the post-check never opens a FINAL bundle (`tests/t3_fake_vllm/t9_post_checks.py:119,146`;
+   FINAL isolation). FINAL admission integrity is covered instead by `admission_evidence_defects: 0` on all four
+   exports (`t3-evidence/r2/admission-defects.jsonl`) and FINAL spool PASS (60 units, 2 close units). Counts equal
+   `RUN4_SESSION_COUNTS` (`tests/t3_fake_vllm/t9_v4_post_checks.py:49-54`); S8 sessions rc 0.
+
+**C.**
+1. **S9 move.** Proposed by Claude Code on 2026-12-16 after the researcher asked to shorten T9; the researcher
+   approved in chat ("oke duyệt"); the reviewer has not yet confirmed (this report asks). Why: S9 (the 2k chain tests
+   `test_estimate_v4_chain_scenarios.py` + `test_t3_rental_day_chain.py`) is the longest step (about 4 h) and needs no
+   pod-only hardware. Not run on the pod because of it: the three S9 tests under real Linux timing (G1 skips 2, 3, 10);
+   in the container they run under linux/amd64 emulation on macOS. **S9 result so far:** container attempt 1
+   (12:30–15:37Z): 12 passed, **1 failed** — `tests/test_t3_rental_day_chain.py::test_full_rental_day_chain_on_linux`
+   `:254` "no run started before the SIGKILL: rc=1"; post-check **M1 FAIL** ("spool units verify and the L4 scan stayed
+   clean"). Attempt 2 is running in container `p1-t9v4-s9-20261216-a2` (the agent has not reported). Not diagnosed yet;
+   until it is, S9 is **open** and blocks T9 acceptance.
+2. **Attempt 1** (`docs/evidence/t9-v4-2026-12-16-attempt1/`): pod `cpu3c` 32 vCPU / 64 GB, `/workspace` on container
+   disk. P2b–P5 passed. S4: D4 1 error (local-disk persist 59.5 ms > 20 ms), 2 below-marker failures
+   (`test_q44…` FileNotFoundError; `test_t3_final_qualify_v4` preflight refused). S5: DEV preflight REFUSED
+   `WORKSPACE_DISK_PROBE_FAILED, INSUFFICIENT_FREE_DISK, INSUFFICIENT_HOST_CPU_OR_RAM` (59.6 GiB < 64 GiB; `/workspace`
+   not a mount); later campaigns NOT_RUN. Changed for attempt 2: pod class `cpu3g` 32 / 128 GB + 200 GB network volume
+   at `/workspace`; commit `a400e53` (`tests/test_q44_replacement_installed_layout.py` reads `T3_PROJECT_ROOT`; T9 sheet
+   rows). `git diff e8521e0 a400e53`: no file of `release.json` file_digests; image unchanged (`8cfe7a89…`).
+3. **S5r on the pod:** 6-run set, rehearsal ledger 6 COMPLETE, CAPTURE_COMPLETE; 14:20:38–14:38:30Z = 1 072 s (collect
+   1 060 s); `rehearsal-check` PASS (`cap_stop` false, `dev_unchanged` true, export + verify-copy true).
+4. **resolve-unconfirmed-stop.** Real /proc path: yes — record `1.json` checks `no_process_references_campaign`
+   (5 processes scanned), `vllm_port_closed`, `lock_released` all real on the pod. Negative probe: before the stub,
+   `nvidia-smi` not on PATH (`t3-evidence/nvidia-smi-on-path.txt`); the run was refused
+   `GPU_COMPUTE_PROCESS_OR_PROBE_FAILED` (`ERROR:GPU_PROCESS_PROBE_FAILED`), and `negative-gpu-probe-check` PASS asserts
+   the resolution-record count unchanged (`rehearsal_three_campaigns.py:1092-1105`). Then with the stub on PATH:
+   resolve PASS (`r2-out/fake-nvidia-smi-calls.log`: 2 calls, 15:30:37Z), L4 checks PASS, second resolve REFUSED
+   `ALREADY_RESOLVED`, after resume `NOTHING_TO_RESOLVE`.
+5. **runtime_sha256** (`t3-evidence/r2/s6-runtime-sha.log`): dev `fc1d2f4d…`, dev-3b `ebb3c0dd…`, topup `e8673cf1…`,
+   final `65f9113c…` — all differ; capacity reports carry the source campaign's value (7B `fc1d…`, 3B `ebb3…`);
+   `compare_preflight_stable_fields`: `differing []`, `host_change False`; runtime-sha PASS.
+6. **The 10 G1 skips:** S3 ran 7 of them on the pod, none skipped (JUnit `skipped="0"`): #1 `holding_the_port`
+   (s3-unit), #4–#7 real-Linux /proc probes (s3-probe), #8–#9 in-image vLLM (s3-vllm) — all passed. #2, #3, #10 are S9
+   (Mac container): #2 and #3 passed in container attempt 1; #10 is the S9 failure above.
+7. **Step times (pod), against the sheet's 7.48 h expected / 12 h cap:**
+   | Step | Real | Sheet |
+   |---|---|---|
+   | pod create → SSH ready (image pull) | 12:56:25 → about 13:08 (≈ 0.2 h) | 0.1 + 0.3 |
+   | P2b–P6 (weights 15 s, prepare-assets 60 s) | ≈ 0.1 h | 0.1 |
+   | S3 | 14 s | — |
+   | S4 (D4 562 s + new files 1 348 s) | 0.53 h | 0.8 |
+   | S5 incl. S5r | 13:45:32 → 18:32:40 = 4.79 h (S5r 0.30 h) | 5.14 + 0.34 = 5.48 |
+   | S6, S8 | 7 s | 0.05 + 0.2 |
+   | S7, copy, verify-copy, delete-check | 18:32 → 18:37 | 0.2 + 0.2 |
+   | **pod life** | **5.68 h** (deleted 18:37Z) | 7.48 h, cap 12 h |
+   Cost: balance 35.14 → 27.70 USD (attempt 2 ≈ 7.4 USD, pod + volume; billing may lag).
+
+**D. Replacement path.** The premise "the pod driver did not force a loss as run 4" does not hold: run-t9.sh passes the
+same `--lose-open-dev-selection-run --loss-request-infix measurement` as run 4. In both runs the forced stall ends as an
+unconfirmed stop (`PARTIAL BUDGET_CEILING_EXCEEDED`), because the 300 s watchdog fires before the 300 s client timeout
+(D6), so `CLIENT_TIMEOUT_CONFIRMED_STOP` — the only replaceable reason — is never reached; R2 run 4 README `:41`, `:120`
+says replacement NOT_RUN too. The attempt-2 README's claim that it ran in run 4 was wrong (corrected, `2bc2a52`). Also
+not accurate: "on the real image it ran in the emulated container" — on the v4 image it ran only as the installed-layout
+probe `test_q44_replacement_installed_layout` (S4 on the pod, passed). P1 §8 gets a line (records branch).
+
+**E. Round-25 items** — written above under "Round-25 status" (this file): C (L6 ETA: DEV limit 28.68 h, DEV-3B 11.82 h;
+P1 expected ETA reading (i) 40.55 / 17.03 h refused, reading (ii) 29.49 h marginal refuse / 10.35 h pass; options a/b/c,
+recommendation (a): raise P1 cost approvals to about 73 h / 26.7 h; blocks P1 signature); D (four questions verbatim);
+B.2 (no reference uses tag 0.1.0; template `uqi81i3e8t` created by digest `8cfe7a89…` and read back; P1 §1 / §3.4 item 8
+still "TO BE FILLED", to be filled with `8cfe7a89…` and `uqi81i3e8t` in the P1 final draft).
