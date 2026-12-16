@@ -144,12 +144,22 @@ def test_driver_step_calls_the_script():
 def test_driver_exit_codes(tmp_path):
     env = {**os.environ, "MR_DIR": str(tmp_path / "mr"), "MR_CAMPAIGN_ID": "nvidia-campaign-v4-dev",
            "HOME": str(tmp_path / "home"), "MR_PY": sys.executable}
-    for rep, rc in ((_report(), 0), (_report({("m1", "burst4", "mk"): 0.05}), 3)):
-        p = tmp_path / f"r{rc}.json"
+    # round 31 A: description only -- the driver step never blocks (exit 0 for HOST_OK, HOST_NOISY and INCOMPLETE)
+    # and writes the screen JSON under $MR_DIR/host-screen/ for the report.
+    cases = ((_report(), "HOST_OK"), (_report({("m1", "burst4", "mk"): 0.05}), "HOST_NOISY"),
+             ({"measurements": []}, "INCOMPLETE"))
+    for i, (rep, verdict) in enumerate(cases):
+        p = tmp_path / f"r{i}.json"
         p.write_text(json.dumps(rep))
         r = subprocess.run(["bash", str(SCRIPTS / "mr-mac.sh"), "host-screen", str(p)], env=env,
                            capture_output=True, text=True, check=False)
-        assert r.returncode == rc, r.stdout + r.stderr
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert f"host-screen verdict {verdict} (description only; blocks no step)" in r.stdout
+    written = sorted((tmp_path / "mr" / "host-screen").glob("nvidia-campaign-v4-dev-*.json"))
+    assert [json.loads(w.read_text())["verdict"] for w in written] == ["HOST_OK", "HOST_NOISY", "INCOMPLETE"]
+    r = subprocess.run(["bash", str(SCRIPTS / "mr-mac.sh"), "host-screen"], env=env, capture_output=True, text=True,
+                       check=False)
+    assert r.returncode != 0  # a missing argument is still a usage error
 
 
 def _read_member(tar_path: Path) -> bytes:

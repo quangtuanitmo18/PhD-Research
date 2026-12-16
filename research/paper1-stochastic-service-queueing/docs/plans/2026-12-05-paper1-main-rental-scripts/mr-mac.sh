@@ -23,7 +23,7 @@
 #                                      $MR_COPIES (operator sheet, no default); ledgers at <root>/<id>/manifest/campaign-ledger.json)
 #                                      and the verify-copy log (default $MR_DIR/verify-copy.log); exit 0 pass, 3 fail. R22 only on 0
 #   mr-mac.sh host-screen <qualification-report.json>  round-30 B.2 host-noise screen (mr_host_screen.py): sd of the per-block
-#                                      log(B/A) per cell, latency and makespan; JSON out; exit 0 HOST_OK, 3 HOST_NOISY or INCOMPLETE
+#                                      log(B/A) per cell, latency and makespan; JSON to $MR_DIR/host-screen/; DESCRIPTION ONLY (round 31 A): exit 0 for every verdict
 # A FINAL spool's member names and sizes are never printed: counts and pass/fail only. A leftover SEAL_FAILED session
 # blocks qualify for the life of that campaign. MR_DRYRUN=1 prints the remote commands instead of running them.
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -133,7 +133,15 @@ delete-check)
   [ -f "${2:-$MR_DIR/verify-copy.log}" ] || { echo "STOP: no verify-copy log ${2:-$MR_DIR/verify-copy.log}"; exit 3; }
   $CHK delete-check "${1:-${MR_COPIES:?MR_COPIES (operator sheet): the folder of verified campaign copies}}" "${2:-$MR_DIR/verify-copy.log}"; exit $? ;;
 host-screen)
-  "$MR_PY" "$HERE/mr_host_screen.py" "${1:?qualification-report.json of the DEV qualify}"; exit $? ;;
+  # round 31 A: description only. Runs after every qualify; the JSON goes to $MR_DIR/host-screen/ for the campaign
+  # report; the verdict (HOST_OK, HOST_NOISY, INCOMPLETE) blocks no step. Only a usage error stops.
+  rep="${1:?qualification-report.json of this qualify}"
+  mkdir -p "$MR_DIR/host-screen"
+  out="$MR_DIR/host-screen/${MR_CAMPAIGN_ID:?}-$(date -u +%Y%m%dT%H%M%SZ)-$$.json"
+  "$MR_PY" "$HERE/mr_host_screen.py" "$rep" > "$out"; rc=$?
+  [ "$rc" = 0 ] || [ "$rc" = 3 ] || { echo "STOP: host screen usage error rc=$rc"; exit 2; }
+  v=$("$MR_PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["verdict"])' "$out")
+  echo "host-screen verdict $v (description only; blocks no step): $out"; exit 0 ;;
 handover) $CHK handover "$MR_DIR" "$@" ;;
 *) echo "unknown subcommand $cmd (see the header)"; exit 2 ;;
 esac
