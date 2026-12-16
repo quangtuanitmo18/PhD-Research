@@ -33,16 +33,20 @@ MR="$P1/docs/plans/2026-12-05-paper1-main-rental-scripts/mr-mac.sh"   # the real
 PY_MAC=/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python
 REV7B=a09a35458c702b33eeacc393d103063234e8bc28
 REV3B=aa8e72537993ba99e69dfaafa59ed015b17504d1
-SHEET_RATE_USD_H=1.28; STORAGE_USD_H=0.03; EXPECTED_H=10.5; CAP_H=16
+SHEET_RATE_USD_H=1.28; STORAGE_USD_H=0.03; CAP_H=16
+# expected = S1-S11 of the sheet (10.5 h) + S5r, the DEV rehearsal inside S5 (reviewer round-23 C.4: 0.15 h, from the
+# container dry-run of 2026-12-16, docs/evidence/t9-v4-container-dryrun-2026-12-16/); 1.5 x 10.65 = 15.98 -> cap 16 h
+BASE_H=10.5; S5R_H=0.15; EXPECTED_H=10.65
 R2_CAMPAIGNS="nvidia-campaign-v4-dev nvidia-campaign-v4-dev-3b nvidia-campaign-v4-dev-topup nvidia-campaign-v4-final"
 KNOWN=${T9_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}
 
 if [ "$STEP" = go-check ]; then
   price=${2:?usd per hour of the day}; balance=${3:?balance usd}
-  awk -v p="$price" -v b="$balance" -v s="$SHEET_RATE_USD_H" -v st="$STORAGE_USD_H" -v e="$EXPECTED_H" -v c="$CAP_H" 'BEGIN {
+  awk -v p="$price" -v b="$balance" -v s="$SHEET_RATE_USD_H" -v st="$STORAGE_USD_H" -v e="$EXPECTED_H" -v c="$CAP_H" \
+      -v base="$BASE_H" -v s5r="$S5R_H" 'BEGIN {
     eff = p + st; exp_usd = e * eff; cap_usd = c * eff
     if (p != s) printf "PRICE DIFFERS FROM THE SHEET (%.2f USD/h): restated at %.2f USD/h compute\n", s, p
-    printf "expected %.1f h x %.2f = %.2f USD; hard cap %d h x %.2f = %.2f USD\n", e, eff, exp_usd, c, eff, cap_usd
+    printf "expected %.2f h (S1-S11 %.2f h + S5r DEV rehearsal %.2f h) x %.2f = %.2f USD; hard cap %d h x %.2f = %.2f USD\n", e, base, s5r, eff, exp_usd, c, eff, cap_usd
     printf "balance %.2f USD; after the hard cap %.2f USD\n", b, b - cap_usd
     if (b < cap_usd) { print "STOP: balance below the hard cap"; exit 3 } }'
   exit $?

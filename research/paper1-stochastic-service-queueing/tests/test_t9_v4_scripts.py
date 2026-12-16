@@ -15,6 +15,7 @@ Pinned here (the list coverage and the S5 command are in ``tests/test_in_image_s
 from __future__ import annotations
 
 import dataclasses
+import difflib
 import json
 import os
 import re
@@ -122,7 +123,9 @@ def _go(price: str, balance: str) -> subprocess.CompletedProcess:
 def test_go_check_restates_cost_and_cap_when_the_price_differs() -> None:
     same = _go("1.28", "100")
     assert same.returncode == 0 and "PRICE DIFFERS" not in same.stdout
-    assert "expected 10.5 h x 1.31 = 13.76 USD; hard cap 16 h x 1.31 = 20.96 USD" in same.stdout
+    # reviewer round-23 C.4: the expected cost includes S5r (container dry-run 2026-12-16)
+    assert ("expected 10.65 h (S1-S11 10.50 h + S5r DEV rehearsal 0.15 h) x 1.31 = 13.95 USD; "
+            "hard cap 16 h x 1.31 = 20.96 USD") in same.stdout
     other = _go("1.50", "100")
     assert other.returncode == 0 and "PRICE DIFFERS FROM THE SHEET (1.28 USD/h)" in other.stdout
     assert "hard cap 16 h x 1.53 = 24.48 USD" in other.stdout
@@ -358,6 +361,12 @@ def test_close_units_are_counted_per_collect_command(tmp_path: Path) -> None:
 
 # ---- round 20 (reviewer round-20 ruling B.3, B.4, C.0 (a) 4) ---------------------------------------------------------
 
+def _round23_go_check_line(line: str) -> bool:
+    """A line of the go-check block that the round-23 S5r addition (C.4) may change."""
+    return (line.startswith(("SHEET_RATE_USD_H=", "BASE_H=", "# expected = S1-S11", "# container dry-run of 2026-12-16"))
+            or "awk -v p=" in line or "-v base=" in line or 'printf "expected' in line)
+
+
 def test_the_round20_set_differs_from_round19_only_where_the_ruling_says() -> None:
     """All files equal the round-19 set after the folder name; only run-t9.sh changes (S4 basetemp log, S5
     --rehearse-dev, header); the round-19 set is evidence and stays as it is. t9-mac.sh's release check
@@ -372,7 +381,10 @@ def test_the_round20_set_differs_from_round19_only_where_the_ruling_says() -> No
         if path.name == "t9-mac.sh":
             old = path.read_text(encoding="utf-8")
             assert old.count(old_release) == 2
-            assert new == old.replace(old_sub, new_sub).replace(old_release, new_release), path.name
+            # reviewer round-23 C.4: go-check's expected time includes S5r; nothing else of t9-mac.sh changes
+            want = old.replace(old_sub, new_sub).replace(old_release, new_release)
+            changed = [ln for ln in difflib.ndiff(want.splitlines(), new.splitlines()) if ln[:2] in ("- ", "+ ")]
+            assert changed and all(_round23_go_check_line(ln[2:]) for ln in changed), changed
         elif path.name != "run-t9.sh":
             assert new == path.read_text(encoding="utf-8").replace(old_sub, new_sub), path.name
     old_lines = set(_code_lines((ROUND19 / "run-t9.sh").read_text(encoding="utf-8").replace(old_sub, new_sub)))

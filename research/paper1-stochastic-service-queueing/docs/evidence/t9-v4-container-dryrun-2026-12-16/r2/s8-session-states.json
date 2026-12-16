@@ -1,0 +1,31 @@
+{
+  "after_step": {
+    "nvidia-campaign-v4-dev": "nvidia-campaign-v4-dev.stop-owned",
+    "nvidia-campaign-v4-dev-3b": "nvidia-campaign-v4-dev-3b.stop-owned",
+    "nvidia-campaign-v4-dev-topup": "nvidia-campaign-v4-dev-topup.stop-owned",
+    "nvidia-campaign-v4-final": "nvidia-campaign-v4-final.stop-owned"
+  },
+  "counts": {
+    "nvidia-campaign-v4-dev": {
+      "SEALED": 43,
+      "SESSION_NOT_RECORDED": 1
+    },
+    "nvidia-campaign-v4-dev-3b": {
+      "SEALED": 20
+    },
+    "nvidia-campaign-v4-dev-topup": {
+      "SEALED": 1
+    },
+    "nvidia-campaign-v4-final": {
+      "FINAL_NOT_OPENED": 58
+    }
+  },
+  "counts_as_run4": {
+    "nvidia-campaign-v4-dev": true,
+    "nvidia-campaign-v4-dev-3b": true,
+    "nvidia-campaign-v4-dev-topup": true,
+    "nvidia-campaign-v4-final": true
+  },
+  "passed": true,
+  "unsealed_in_complete_runs": {}
+}

@@ -1,0 +1,2 @@
+2026-12-16T02:37:24Z FAKE-nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits
+2026-12-16T02:37:24Z FAKE-nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits

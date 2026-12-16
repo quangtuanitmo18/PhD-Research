@@ -1,0 +1,5 @@
+nvidia-campaign-v4-dev: PASS verify=SPOOL_VERIFIED units=46 close_units=2 collect_commands=2 expected_close_units=2 runs_without_unit=0
+nvidia-campaign-v4-dev-3b: PASS verify=SPOOL_VERIFIED units=21 close_units=1 collect_commands=1 expected_close_units=1 runs_without_unit=0
+nvidia-campaign-v4-dev-topup: PASS verify=SPOOL_VERIFIED units=2 close_units=1 collect_commands=1 expected_close_units=1 runs_without_unit=0
+nvidia-campaign-v4-final: PASS verify=SPOOL_VERIFIED units=60 close_units=2 collect_commands=2 expected_close_units=2 runs_without_unit=0
+spool: PASS

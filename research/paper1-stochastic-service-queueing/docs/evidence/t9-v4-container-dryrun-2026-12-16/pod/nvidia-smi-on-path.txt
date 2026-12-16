@@ -1,0 +1,1 @@
+no nvidia-smi on PATH

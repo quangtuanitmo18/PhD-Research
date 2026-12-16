@@ -1,0 +1,50 @@
+[2026-12-16T00:15:12Z] service-profile: INFO rc=0 6s
+[2026-12-16T00:15:12Z] environment: INFO rc=0 0s
+[2026-12-16T00:15:19Z] nvidia-campaign-v4-dev.init: PASS rc=0 7s
+[2026-12-16T00:16:09Z] nvidia-campaign-v4-dev.preflight: PASS rc=0 50s
+[2026-12-16T00:16:11Z] nvidia-campaign-v4-dev.stage-qualify: PASS rc=0 2s
+[2026-12-16T00:16:12Z] nvidia-campaign-v4-dev.install-qualify: PASS rc=0 1s
+[2026-12-16T00:16:12Z] nvidia-campaign-v4-dev.sign-qualify: PASS rc=0 0s
+[2026-12-16T00:32:13Z] nvidia-campaign-v4-dev.qualify: PASS rc=0 961s
+[2026-12-16T00:32:15Z] nvidia-campaign-v4-dev.stage-estimate: PASS rc=0 2s
+[2026-12-16T00:32:16Z] nvidia-campaign-v4-dev.install-estimate: PASS rc=0 1s
+[2026-12-16T00:32:16Z] nvidia-campaign-v4-dev.sign-estimate: PASS rc=0 0s
+[2026-12-16T00:49:20Z] nvidia-campaign-v4-dev.estimate: PASS rc=0 1024s
+[2026-12-16T00:50:30Z] nvidia-campaign-v4-dev.candidate-main: PASS rc=0 70s
+[2026-12-16T00:50:30Z] nvidia-campaign-v4-dev.sign-approvals: PASS rc=0 0s
+[2026-12-16T00:50:30Z] nvidia-campaign-v4-dev.sign-main: PASS rc=0 0s
+[2026-12-16T00:52:19Z] nvidia-campaign-v4-dev.freeze: PASS rc=0 108s
+[2026-12-16T00:52:20Z] nvidia-campaign-v4-dev.rehearsal-hash-before: PASS rc=0 1s
+[2026-12-16T00:52:21Z] nvidia-campaign-v4-dev.rehearsal-init: PASS rc=0 1s
+[2026-12-16T00:58:45Z] nvidia-campaign-v4-dev.rehearsal-collect: PASS rc=0 384s
+[2026-12-16T00:58:45Z] nvidia-campaign-v4-dev.rehearsal-stop-owned: PASS rc=0 1s
+[2026-12-16T00:58:46Z] nvidia-campaign-v4-dev.rehearsal-verify: PASS rc=0 1s
+[2026-12-16T00:58:48Z] nvidia-campaign-v4-dev.rehearsal-export: PASS rc=0 2s
+[2026-12-16T00:58:49Z] nvidia-campaign-v4-dev.rehearsal-verify-copy: PASS rc=0 1s
+[2026-12-16T00:58:50Z] nvidia-campaign-v4-dev.rehearsal-check: PASS rc=0 0s
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/t3/tests/t3_fake_vllm/rehearsal_three_campaigns.py", line 1561, in <module>
+    sys.exit(main(sys.argv[1:]))
+             ^^^^^^^^^^^^^^^^^^
+  File "/workspace/t3/tests/t3_fake_vllm/rehearsal_three_campaigns.py", line 1550, in main
+    r.all()
+  File "/workspace/t3/tests/t3_fake_vllm/rehearsal_three_campaigns.py", line 1450, in all
+    self._after_dev(self.dev(), start)
+                    ^^^^^^^^^^
+  File "/workspace/t3/tests/t3_fake_vllm/rehearsal_three_campaigns.py", line 887, in dev
+    lost = first_replaceable_dev_run()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/t3/tests/t3_fake_vllm/rehearsal_three_campaigns.py", line 279, in first_replaceable_dev_run
+    order = cmds._dev_run_table_order()
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_replacement.py", line 126, in _dev_run_table_order
+    root = _repo_root() if root is None else Path(root)
+           ^^^^^^^^^^^^
+  File "/opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_replacement.py", line 102, in _repo_root
+    return release_root()
+           ^^^^^^^^^^^^^^
+  File "/opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_release.py", line 278, in release_root
+    raise ReleaseRootNotFoundError(
+paper1.nvidia_release.ReleaseRootNotFoundError: RELEASE_ROOT_NOT_FOUND: tried PAPER1_RELEASE_ROOT (unset) and /opt/paper1-harness-venv/lib/python3.12 (no pyproject.toml); source environment/nvidia/session.env (guide C4) or set PAPER1_RELEASE_ROOT

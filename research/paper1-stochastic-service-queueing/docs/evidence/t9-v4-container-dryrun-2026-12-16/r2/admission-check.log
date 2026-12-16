@@ -1,0 +1,4 @@
+{"campaign": "nvidia-campaign-v4-dev-3b", "archive": "nvidia-campaign-v4-dev-3b.tar", "rc": 0, "output": "admission_evidence_defects: 0"}
+{"campaign": "nvidia-campaign-v4-dev-topup", "archive": "nvidia-campaign-v4-dev-topup.tar", "rc": 0, "output": "admission_evidence_defects: 0"}
+{"campaign": "nvidia-campaign-v4-dev", "archive": "nvidia-campaign-v4-dev.tar", "rc": 0, "output": "admission_evidence_defects: 0"}
+{"campaign": "nvidia-campaign-v4-final", "archive": "nvidia-campaign-v4-final.tar", "rc": 0, "output": "admission_evidence_defects: 0"}

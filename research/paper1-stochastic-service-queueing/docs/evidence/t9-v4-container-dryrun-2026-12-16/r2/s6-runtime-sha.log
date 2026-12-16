@@ -1,0 +1,18 @@
+nvidia-campaign-v4-dev: evidence_sha256 3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32 qualification 3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32
+    capacity-main7b.json: runtime_sha256 3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32
+nvidia-campaign-v4-dev-3b: evidence_sha256 1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a qualification 1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a
+    capacity-external3b.json: runtime_sha256 1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a
+    capacity-main7b.json: runtime_sha256 3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32
+    source-preflight copy of nvidia-campaign-v4-dev: 3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32
+nvidia-campaign-v4-dev-topup: evidence_sha256 5483c55a61c12ea330095d4cf34d056b7b1a841b6bbe2ce4d156c1761bc02724 qualification 5483c55a61c12ea330095d4cf34d056b7b1a841b6bbe2ce4d156c1761bc02724
+    capacity-external3b.json: runtime_sha256 1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a
+    capacity-main7b.json: runtime_sha256 3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32
+    source-preflight copy of nvidia-campaign-v4-dev: 3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32
+    source-preflight copy of nvidia-campaign-v4-dev-3b: 1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a
+nvidia-campaign-v4-final: evidence_sha256 d8ce49f1fab5d2670faacd622b5d4717e5ce2e1e8abfa10cfca32382a299669b qualification d8ce49f1fab5d2670faacd622b5d4717e5ce2e1e8abfa10cfca32382a299669b
+    capacity-external3b.json: runtime_sha256 1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a
+    capacity-main7b.json: runtime_sha256 3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32
+    source-preflight copy of nvidia-campaign-v4-dev: 3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32
+    source-preflight copy of nvidia-campaign-v4-dev-3b: 1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a
+stable-field comparison: {'differing': [], 'host_change': False}
+runtime-sha: PASS

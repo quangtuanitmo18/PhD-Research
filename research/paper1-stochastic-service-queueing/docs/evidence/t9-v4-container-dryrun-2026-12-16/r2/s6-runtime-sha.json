@@ -1,0 +1,93 @@
+{
+  "campaigns": {
+    "nvidia-campaign-v4-dev": {
+      "capacity_runtime_sha256": {
+        "capacity-main7b.json": "3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32"
+      },
+      "evidence_sha256": "3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32",
+      "host_cpu": {
+        "cpu_logical_cpus": 10,
+        "cpu_model_name": "VirtualApple @ 2.50GHz",
+        "cpu_physical_cores": 10,
+        "cpu_sockets": 1,
+        "error": null,
+        "kernel_release": "6.12.76-linuxkit"
+      },
+      "qualification_runtime_sha256": "3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32",
+      "ram_total_gb": 125.0,
+      "source_preflight_sha256": {},
+      "vcpu_count": 32
+    },
+    "nvidia-campaign-v4-dev-3b": {
+      "capacity_runtime_sha256": {
+        "capacity-external3b.json": "1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a",
+        "capacity-main7b.json": "3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32"
+      },
+      "evidence_sha256": "1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a",
+      "host_cpu": {
+        "cpu_logical_cpus": 10,
+        "cpu_model_name": "VirtualApple @ 2.50GHz",
+        "cpu_physical_cores": 10,
+        "cpu_sockets": 1,
+        "error": null,
+        "kernel_release": "6.12.76-linuxkit"
+      },
+      "qualification_runtime_sha256": "1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a",
+      "ram_total_gb": 125.0,
+      "source_preflight_sha256": {
+        "nvidia-campaign-v4-dev": "3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32"
+      },
+      "vcpu_count": 32
+    },
+    "nvidia-campaign-v4-dev-topup": {
+      "capacity_runtime_sha256": {
+        "capacity-external3b.json": "1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a",
+        "capacity-main7b.json": "3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32"
+      },
+      "evidence_sha256": "5483c55a61c12ea330095d4cf34d056b7b1a841b6bbe2ce4d156c1761bc02724",
+      "host_cpu": {
+        "cpu_logical_cpus": 10,
+        "cpu_model_name": "VirtualApple @ 2.50GHz",
+        "cpu_physical_cores": 10,
+        "cpu_sockets": 1,
+        "error": null,
+        "kernel_release": "6.12.76-linuxkit"
+      },
+      "qualification_runtime_sha256": "5483c55a61c12ea330095d4cf34d056b7b1a841b6bbe2ce4d156c1761bc02724",
+      "ram_total_gb": 125.0,
+      "source_preflight_sha256": {
+        "nvidia-campaign-v4-dev": "3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32",
+        "nvidia-campaign-v4-dev-3b": "1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a"
+      },
+      "vcpu_count": 32
+    },
+    "nvidia-campaign-v4-final": {
+      "capacity_runtime_sha256": {
+        "capacity-external3b.json": "1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a",
+        "capacity-main7b.json": "3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32"
+      },
+      "evidence_sha256": "d8ce49f1fab5d2670faacd622b5d4717e5ce2e1e8abfa10cfca32382a299669b",
+      "host_cpu": {
+        "cpu_logical_cpus": 10,
+        "cpu_model_name": "VirtualApple @ 2.50GHz",
+        "cpu_physical_cores": 10,
+        "cpu_sockets": 1,
+        "error": null,
+        "kernel_release": "6.12.76-linuxkit"
+      },
+      "qualification_runtime_sha256": "d8ce49f1fab5d2670faacd622b5d4717e5ce2e1e8abfa10cfca32382a299669b",
+      "ram_total_gb": 125.0,
+      "source_preflight_sha256": {
+        "nvidia-campaign-v4-dev": "3654481adf15d545ed87846245e303ac5be993819e55e02ebac5e42f588a3a32",
+        "nvidia-campaign-v4-dev-3b": "1b2af85e7b6a8889e5f28ed069227186ab51756c8f173a1519521bd64ef4414a"
+      },
+      "vcpu_count": 32
+    }
+  },
+  "passed": true,
+  "problems": [],
+  "stable_field_comparison": {
+    "differing": [],
+    "host_change": false
+  }
+}
