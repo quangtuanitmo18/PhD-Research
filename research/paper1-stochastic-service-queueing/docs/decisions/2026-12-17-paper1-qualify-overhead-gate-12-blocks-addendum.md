@@ -1,7 +1,8 @@
 # Paper 1 — qualify overhead gate: 12 blocks per cell and one re-qualify (Category B addendum)
 
 - **Date:** 2026-12-17. **Status:** DRAFT for the reviewer (round 31 A.1); not signed. No code is changed before the signature.
-- **Option chosen by the researcher:** (B) with 12 blocks (chat, 2026-12-17, after reviewer round 31 A).
+- **Option chosen by the researcher:** (B) with **12 blocks** (chat, 2026-12-17, after reviewer round 31 A; confirmed after
+  round 32 A, where the reviewer advised 18: the researcher chose 12).
 - **Amends:** the NVIDIA qualify overhead gate (`src/paper1/nvidia_qualification.py:2773-2858`, `:3066-3088`, release
   `b248208d…`), which carries the design of `docs/specs/2026-09-27-mac-engine-event-overhead-design.md` (six-permutation
   crossover `:46`, `:88-99`; 5 % margin `:28`; "no extra block can be appended to narrow an interval after results are
@@ -20,7 +21,9 @@
 2. **At most one re-qualify per campaign** after a `BA_FIDELITY_OUT_OF_BOUNDS_*` refusal, signed by the operator under the P1
    pre-authorization with the same qualify cap. A second refusal in the same campaign: **stop and ask the researcher**. Every
    attempt (passed and refused) is kept with its qualification report and listed in the campaign report. A qualify refused
-   in DEV before any data are collected is handled the same way (one re-qualify, then stop and ask).
+   in DEV before any data are collected is handled the same way (one re-qualify, then stop and ask). **A re-qualify is the whole
+   procedure with all 12 blocks per cell; its measurements are never pooled with the refused attempt; the decision rests on
+   the re-run alone; both reports are kept and listed** (round 32 A.2).
 3. **No host-screen threshold.** `mr-mac.sh host-screen` runs after every qualify and its verdict and per-cell sd are
    written to the report as **description only**; its exit code blocks no step (round 31 A).
 
@@ -50,6 +53,8 @@
   if the true B/A is 1.000 the per-cell figure falls to the reviewer's 0.058. So on a pilot-2-like host, **12 blocks leaves
   about 6–29 % refusal per qualify** (not 6 %), and with one re-qualify about 0.4–8 % per campaign that the campaign stops and
   asks (p²). 18 blocks: 0.5–8 % per qualify. On a rental-1-like host both are 0.
+- **Cost of the re-qualify (round 32 A.3).** With up to two attempts, a true overhead of exactly 1.05 passes the gate with
+  probability about 1 − 0.95² ≈ 0.10 instead of 0.05. This is the price of item 2.
 - **Post-hoc decision, stated.** This change is decided after seeing the pilot measurements, which the source design forbids
   for a single study (`:127`). It is made before any main-campaign qualify, for all cells and campaigns alike, and it changes
   neither the thresholds nor the confidence level. Its effect is a smaller false-refusal rate on a noisy host at the same
@@ -63,8 +68,11 @@
   both / 7B / 3B 3.92 / 3.46 / 3.18 -> 6.45 / 4.93 / 4.24 h. Caps by the P1 rule (1.5 × expected, up 0.1 h): DEV and DEV-3B
   3.9 -> **7.7 h**, FINAL 5.9 -> **9.7 h**, replacement 5.2 -> 7.4 h, top-up qualify 5.9 -> 9.7 h (both models).
 - Expected whole rental: +3 × 2.53 = **+7.6 h** (132.9–138.8 -> about 140.5–146.4 h; +16.6 USD). Whole-rental cap (sum of
-  the planned stage caps): 242.1 + 3 × 3.8 = **253.5 h / 555.2 USD**. A re-qualify (item 2) is not inside these sums: each
-  one costs up to one qualify cap (7.7 h / 16.9 USD for DEV), at most one per campaign.
+  the planned stage caps): 242.1 + 3 × 3.8 = **253.5 h / 555.2 USD**. **Re-qualify rows (round 32 A.4):** each campaign gets a
+  "re-qualify" cap equal to its qualify cap (DEV 7.7 h, DEV-3B 7.7 h, FINAL 9.7 h), added to the whole-rental cap (sum of
+  stage caps) and not to the expected cost. Whole-rental cap **without** re-qualify rows **253.5 h / 555.2 USD**; **with** them
+  **278.6 h / 610.1 USD**. Contingent campaigns (top-up, replacement) carry their own qualify cap as their re-qualify cap
+  if they run.
 - Option 18 blocks for comparison: +5.2 h per qualify, expected whole rental +15.6 h, whole cap about +22.8 h.
 
 ## 4. What the code change will be (after signature only)
@@ -74,12 +82,13 @@ Only `src/paper1/nvidia_qualification.py` and the tests that pin the counts (`te
 G1, image build, container dry run to the end of S5 (with S5r 6 runs), and T9 after a "go". The re-qualify limit (item 2) and
 the descriptive host screen (item 3) are operator rules on the sheet and in `mr-mac.sh`; no release file.
 
-## 5. Questions for the reviewer before signature
+## 5. Reviewer answers (round 32, 2026-12-17)
 
-1. The per-qualify figure on a pilot-2-like host is 6–29 %, not the 6 % of round 31. Is 12 blocks still the choice, or 18?
-   (The researcher chose 12 on the round-31 numbers; I do not change that recommendation here, I report the figure.)
-2. Re-qualify cost: inside the existing whole-rental cap (paid from the margin) or added to it (+7.7 / +7.7 / +9.7 h)?
-3. Should a re-qualify keep the same 12 blocks, or is it the same procedure repeated? (Draft: the same procedure.)
+1. Block count: the reviewer accepted the 6–29 % finding and advised 18 blocks; **the researcher chose 12**. The 12-block
+   figures stand.
+2. Re-qualify cost: one "re-qualify" cap row per campaign, equal to its qualify cap, inside the whole-rental cap, not in the
+   expected cost (§3).
+3. A re-qualify is the whole procedure with all blocks, not pooled with the refused attempt (§1 item 2).
 
 ## 6. Sign-off
 
