@@ -53,3 +53,14 @@ corrected pod class.
 - The SESSION_NOT_RECORDED run is explained (read from the DEV copy's ledger and
   `manifest/unconfirmed-stop-resolutions/1.json`): it is the forced-stop run, status PARTIAL, reason
   BUDGET_CEILING_EXCEEDED. Every COMPLETE run of DEV, DEV-3B and top-up is SEALED.
+
+## Acceptance and recorded gaps (reviewer round 30 A, 2026-12-17)
+
+The reviewer accepted T9 as PASSED (this pod run, `6b1ed31` + `2bc2a52`; S9 attempt 4 in the image container
+`543c55e`; M1 `af40c68`), and confirmed the S9 move to the Mac and the 12 h cap. Gaps:
+1. **Replacement path: never run end to end** (not here, not in R2 run 4). It is very likely unreachable in production as
+   coded. The 300 s request watchdog fires before the 300 s client timeout (D6), so a stalled request ends as an
+   unconfirmed stop (`PARTIAL BUDGET_CEILING_EXCEEDED`), never `CLIENT_TIMEOUT_CONFIRMED_STOP`, which is the only
+   replaceable reason. Inferred from code and both rehearsals, not proven for every stall shape.
+2. **The three S9 tests (G1 skips 2, 3, 10) ran only under linux/amd64 emulation** in the image container on the Mac,
+   never on real Linux hardware for this image.
