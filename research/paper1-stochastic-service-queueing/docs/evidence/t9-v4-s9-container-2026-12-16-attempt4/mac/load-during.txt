@@ -1,0 +1,633 @@
+== 2026-12-16T19:50:12Z avail_kb=23268072 2.96 3.02 2.69
+ 14.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.5 /Applications/Stats.app/Contents/MacOS/Stats
+  8.6 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+== 2026-12-16T19:51:12Z avail_kb=23035364 2.22 2.77 2.62
+111.8 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+  7.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.4 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+== 2026-12-16T19:52:12Z avail_kb=23084960 5.85 3.71 2.98
+102.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 89.1 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+ 36.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T19:53:13Z avail_kb=23106996 4.30 3.70 3.03
+ 15.1 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 13.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 11.9 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+== 2026-12-16T19:54:13Z avail_kb=23104068 5.51 4.26 3.28
+ 82.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 28.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 15.3 /Applications/Telegram.app/Contents/MacOS/Telegram
+== 2026-12-16T19:55:13Z avail_kb=23101460 4.20 4.21 3.34
+ 38.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 31.8 /Applications/Telegram.app/Contents/MacOS/Telegram
+  8.7 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+== 2026-12-16T19:56:13Z avail_kb=23100152 3.89 4.06 3.34
+ 44.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 30.6 /Applications/Telegram.app/Contents/MacOS/Telegram
+  6.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+== 2026-12-16T19:57:13Z avail_kb=23099240 2.65 3.69 3.25
+ 25.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  4.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  4.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T19:58:13Z avail_kb=23104000 1.55 3.20 3.09
+ 27.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 15.8 /Applications/Stats.app/Contents/MacOS/Stats
+  5.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T19:59:13Z avail_kb=23101944 2.41 3.16 3.08
+ 41.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 34.1 /Applications/Telegram.app/Contents/MacOS/Telegram
+ 16.0 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+== 2026-12-16T20:00:13Z avail_kb=23101188 2.30 2.99 3.02
+ 61.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 42.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.5 /Applications/Telegram.app/Contents/MacOS/Telegram
+== 2026-12-16T20:01:13Z avail_kb=23098852 2.45 2.90 2.98
+ 61.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 56.5 /Applications/Telegram.app/Contents/MacOS/Telegram
+ 45.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T20:02:13Z avail_kb=23101124 2.89 2.97 3.00
+ 11.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+  3.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:03:14Z avail_kb=23099960 1.55 2.57 2.85
+ 14.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.0 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  5.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:04:14Z avail_kb=23097900 2.73 2.74 2.89
+ 11.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  3.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  3.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:05:14Z avail_kb=23095956 1.95 2.55 2.81
+ 11.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.0 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  5.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:06:14Z avail_kb=23095436 2.00 2.41 2.74
+119.9 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 24.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 11.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:07:14Z avail_kb=23097036 1.87 2.34 2.69
+ 10.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  4.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:08:14Z avail_kb=23096820 2.35 2.40 2.69
+ 27.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 17.3 /Applications/Stats.app/Contents/MacOS/Stats
+  5.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:09:14Z avail_kb=23095676 1.38 2.13 2.57
+ 19.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.3 /Applications/Stats.app/Contents/MacOS/Stats
+  5.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:10:14Z avail_kb=23099104 1.51 2.03 2.50
+ 17.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.9 /Applications/Stats.app/Contents/MacOS/Stats
+  5.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:11:14Z avail_kb=23098932 1.33 1.88 2.41
+ 49.6 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+ 15.9 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+ 14.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T20:12:14Z avail_kb=23096912 1.77 1.94 2.39
+ 13.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  5.0 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:13:15Z avail_kb=23097240 1.64 1.87 2.34
+ 21.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 15.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+ 11.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:14:15Z avail_kb=23097308 1.41 1.77 2.27
+ 25.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 15.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+ 11.6 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:15:15Z avail_kb=23085436 1.42 1.72 2.21
+ 11.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.2 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  4.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:16:15Z avail_kb=23104432 2.41 1.87 2.23
+112.2 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+ 70.3 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+ 41.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T20:17:15Z avail_kb=23098856 2.27 1.91 2.22
+108.1 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 21.7 /System/Library/Frameworks/AddressBook.framework/Versions/A/Helpers/AddressBookSourceSync.app/Contents/MacOS/AddressBookSourceSync
+ 14.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T20:18:15Z avail_kb=23084960 2.84 2.16 2.29
+ 51.9 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 16.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 12.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:19:15Z avail_kb=23082180 2.19 2.10 2.25
+ 46.0 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 27.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 13.2 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T20:20:15Z avail_kb=23078688 2.85 2.28 2.31
+ 51.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 36.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 31.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:21:15Z avail_kb=23061592 2.06 2.15 2.25
+ 38.2 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 17.8 /usr/libexec/airportd
+ 16.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T20:22:15Z avail_kb=23093616 1.91 2.10 2.23
+ 41.8 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 14.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.5 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T20:23:15Z avail_kb=23092536 2.82 2.34 2.31
+ 43.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 15.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+ 13.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T20:24:16Z avail_kb=23090240 1.65 2.10 2.22
+ 48.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 19.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+ 14.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T20:25:16Z avail_kb=23089132 1.75 2.05 2.19
+ 45.1 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 12.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:26:16Z avail_kb=23087036 1.99 2.09 2.20
+ 43.9 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 10.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  4.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:27:16Z avail_kb=23085888 1.63 1.97 2.14
+ 48.2 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 11.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:28:16Z avail_kb=23064784 1.69 1.94 2.12
+ 44.2 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 10.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.0 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:29:16Z avail_kb=23064704 1.78 1.92 2.09
+ 45.4 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 24.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 15.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:30:16Z avail_kb=23065592 1.58 1.87 2.06
+ 42.9 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 18.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.4 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T20:31:16Z avail_kb=23063432 1.83 1.87 2.05
+ 39.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 15.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.7 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T20:32:16Z avail_kb=23061796 1.97 1.91 2.05
+ 42.1 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 13.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:33:16Z avail_kb=23060620 1.69 1.85 2.02
+ 45.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 11.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.6 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:34:17Z avail_kb=23060520 1.19 1.68 1.94
+ 43.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 12.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:35:17Z avail_kb=23059388 2.10 1.81 1.96
+ 44.4 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 15.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.5 /Applications/Claude Science.app/Contents/Resources/bin/claude-science
+== 2026-12-16T20:36:17Z avail_kb=23056160 2.18 1.93 2.00
+ 42.5 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 11.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:37:17Z avail_kb=23054864 2.12 1.93 1.99
+ 12.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 11.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+  5.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:38:17Z avail_kb=23033904 1.22 1.70 1.90
+ 10.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  4.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  4.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:39:17Z avail_kb=23032716 1.23 1.62 1.85
+ 31.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 18.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+ 13.3 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T20:40:17Z avail_kb=23031468 1.67 1.69 1.87
+ 19.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.8 /Applications/Stats.app/Contents/MacOS/Stats
+  4.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:41:17Z avail_kb=23031416 1.37 1.59 1.82
+ 19.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.2 /Applications/Stats.app/Contents/MacOS/Stats
+  5.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:42:17Z avail_kb=23035380 1.24 1.50 1.76
+ 14.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.0 /Applications/Stats.app/Contents/MacOS/Stats
+  4.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:43:17Z avail_kb=23035124 1.66 1.54 1.76
+ 12.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.2 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+  5.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:44:18Z avail_kb=23032960 2.25 1.76 1.83
+ 19.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 18.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  9.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:45:18Z avail_kb=23031672 2.02 1.79 1.83
+123.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+ 26.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 12.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:46:18Z avail_kb=23032608 1.49 1.67 1.78
+ 12.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.0 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:47:18Z avail_kb=23032220 1.93 1.75 1.80
+ 11.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  5.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:48:18Z avail_kb=23031076 1.34 1.62 1.75
+ 11.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  6.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:49:18Z avail_kb=23030824 1.74 1.67 1.76
+ 29.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 19.8 /Applications/Stats.app/Contents/MacOS/Stats
+  6.6 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:50:18Z avail_kb=23031520 1.48 1.65 1.74
+ 28.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 25.0 /Applications/Stats.app/Contents/MacOS/Stats
+  7.9 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+== 2026-12-16T20:51:18Z avail_kb=23031264 1.40 1.59 1.71
+ 20.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 12.5 /Applications/Stats.app/Contents/MacOS/Stats
+  6.0 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:52:18Z avail_kb=23030864 1.92 1.74 1.76
+ 22.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 13.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.0 /Applications/Docker.app/Contents/MacOS/com.docker.backend
+== 2026-12-16T20:53:18Z avail_kb=23030536 1.87 1.74 1.76
+ 23.0 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 11.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T20:54:18Z avail_kb=23036448 2.23 1.88 1.80
+ 25.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 11.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.5 /Applications/Docker.app/Contents/Resources/bin/docker
+== 2026-12-16T20:55:19Z avail_kb=23037232 1.95 1.85 1.80
+ 18.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 14.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.3 /usr/libexec/dasd
+== 2026-12-16T20:56:19Z avail_kb=23035036 1.31 1.71 1.74
+ 18.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+ 14.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 13.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T20:57:19Z avail_kb=23034996 1.82 1.80 1.77
+ 12.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.1 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+  6.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:58:19Z avail_kb=23035100 1.93 1.83 1.78
+ 12.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.0 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+  6.0 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T20:59:19Z avail_kb=23031728 1.80 1.78 1.76
+ 16.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.7 /Applications/Stats.app/Contents/MacOS/Stats
+  8.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T21:00:19Z avail_kb=23030032 1.46 1.65 1.72
+ 30.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 13.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+ 13.1 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T21:01:19Z avail_kb=23023260 1.59 1.65 1.71
+ 48.0 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 24.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 11.4 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T21:02:19Z avail_kb=23026552 2.07 1.80 1.76
+ 43.2 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 16.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:03:19Z avail_kb=23024412 1.98 1.88 1.79
+ 38.5 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 12.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:04:19Z avail_kb=23022248 2.69 2.06 1.86
+ 46.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 11.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.6 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T21:05:20Z avail_kb=23023188 2.26 2.05 1.87
+ 40.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 17.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.0 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:06:20Z avail_kb=23021992 2.08 2.01 1.86
+ 45.1 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 14.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:07:20Z avail_kb=23020792 1.96 1.99 1.86
+ 47.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 30.0 /System/Library/PrivateFrameworks/CoreParsec.framework/parsec-fbf
+ 13.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T21:08:20Z avail_kb=23018652 2.29 2.08 1.91
+ 49.4 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 14.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:09:20Z avail_kb=23023368 1.57 1.92 1.86
+ 51.9 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 25.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 16.5 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T21:10:20Z avail_kb=23022104 2.23 2.04 1.91
+ 38.1 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 29.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 16.7 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T21:11:20Z avail_kb=22999888 1.99 2.05 1.92
+ 44.1 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 21.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 19.6 /System/Library/PrivateFrameworks/UsageTracking.framework/Versions/A/UsageTrackingAgent
+== 2026-12-16T21:12:20Z avail_kb=22997064 1.74 1.98 1.90
+ 41.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 34.3 /Applications/Antigravity.app/Contents/Resources/bin/language_server
+ 17.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T21:13:20Z avail_kb=22994668 3.30 2.51 2.11
+ 47.0 /Applications/Antigravity.app/Contents/Resources/bin/language_server
+ 35.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 15.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T21:14:20Z avail_kb=22993088 2.16 2.31 2.06
+ 37.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 25.8 /Applications/Antigravity.app/Contents/Resources/bin/language_server
+ 13.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T21:15:20Z avail_kb=22991804 2.17 2.33 2.08
+ 41.2 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 16.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 13.2 /Applications/Antigravity.app/Contents/Resources/bin/language_server
+== 2026-12-16T21:16:21Z avail_kb=22991492 1.42 2.10 2.01
+ 38.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 16.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.1 /Applications/Antigravity.app/Contents/Resources/bin/language_server
+== 2026-12-16T21:17:21Z avail_kb=22988044 1.11 1.90 1.95
+ 39.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 13.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.8 /Applications/Antigravity.app/Contents/Resources/bin/language_server
+== 2026-12-16T21:18:21Z avail_kb=22986828 1.35 1.84 1.92
+ 33.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 14.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.5 /Applications/Antigravity.app/Contents/Resources/bin/language_server
+== 2026-12-16T21:19:21Z avail_kb=22984544 2.72 2.09 2.00
+ 35.8 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 28.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.5 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T21:20:21Z avail_kb=22987156 2.37 2.19 2.05
+ 39.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 35.1 /Applications/Docker.app/Contents/MacOS/Docker Desktop.app/Contents/Frameworks/Docker Desktop Helper (Renderer).app/Contents/MacOS/Docker Desktop Helper (Renderer)
+ 33.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T21:21:21Z avail_kb=22965792 1.50 1.99 1.98
+ 25.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 17.5 /Applications/Stats.app/Contents/MacOS/Stats
+ 10.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+== 2026-12-16T21:22:21Z avail_kb=22964948 0.99 1.76 1.90
+ 24.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.3 /Applications/Stats.app/Contents/MacOS/Stats
+  7.5 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+== 2026-12-16T21:23:21Z avail_kb=22963700 1.47 1.73 1.87
+ 20.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.7 /Applications/Docker.app/Contents/MacOS/Docker Desktop.app/Contents/Frameworks/Docker Desktop Helper (Renderer).app/Contents/MacOS/Docker Desktop Helper (Renderer)
+  6.2 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T21:24:21Z avail_kb=22963488 1.43 1.68 1.84
+ 17.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.0 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+  4.9 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+== 2026-12-16T21:25:21Z avail_kb=22962264 1.76 1.74 1.85
+ 18.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+  6.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:26:22Z avail_kb=22962016 1.44 1.65 1.81
+ 21.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.2 /Applications/Docker.app/Contents/MacOS/Docker Desktop.app/Contents/Frameworks/Docker Desktop Helper (Renderer).app/Contents/MacOS/Docker Desktop Helper (Renderer)
+  6.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:27:22Z avail_kb=22970544 1.72 1.63 1.78
+ 18.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.0 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T21:28:22Z avail_kb=22970168 1.77 1.70 1.80
+ 16.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  5.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:29:22Z avail_kb=22968676 1.55 1.67 1.78
+ 18.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.0 /Applications/Docker.app/Contents/MacOS/Docker Desktop.app/Contents/Frameworks/Docker Desktop Helper (Renderer).app/Contents/MacOS/Docker Desktop Helper (Renderer)
+== 2026-12-16T21:30:22Z avail_kb=22971260 1.16 1.53 1.72
+ 17.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+  5.4 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+== 2026-12-16T21:31:22Z avail_kb=22969844 0.86 1.37 1.65
+ 31.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 21.3 /Applications/Stats.app/Contents/MacOS/Stats
+  7.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:32:22Z avail_kb=22950828 1.93 1.61 1.72
+ 22.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.3 /Applications/Stats.app/Contents/MacOS/Stats
+  6.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T21:33:22Z avail_kb=22969532 1.45 1.54 1.68
+ 18.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.0 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T21:34:22Z avail_kb=22966264 1.12 1.44 1.63
+ 18.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.1 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  5.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T21:35:22Z avail_kb=22974040 1.50 1.46 1.62
+ 16.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T21:36:23Z avail_kb=22973780 1.96 1.60 1.66
+ 19.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  6.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:37:23Z avail_kb=22970404 1.84 1.64 1.67
+ 24.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+ 10.6 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T21:38:23Z avail_kb=22965964 1.62 1.63 1.67
+ 16.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.3 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+  5.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:39:23Z avail_kb=22969508 1.59 1.61 1.65
+ 14.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T21:40:23Z avail_kb=22968272 1.52 1.61 1.65
+ 19.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.9 /Applications/Stats.app/Contents/MacOS/Stats
+  6.6 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:41:23Z avail_kb=22967192 1.56 1.58 1.63
+ 31.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 18.0 /Applications/Stats.app/Contents/MacOS/Stats
+  6.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:42:23Z avail_kb=22966580 1.90 1.69 1.67
+ 24.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 11.4 /Applications/Stats.app/Contents/MacOS/Stats
+  9.1 /opt/homebrew/bin/git
+== 2026-12-16T21:43:23Z avail_kb=22965064 1.55 1.64 1.65
+ 24.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.8 /Applications/Stats.app/Contents/MacOS/Stats
+  6.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:44:23Z avail_kb=22964764 1.33 1.58 1.63
+ 17.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  6.1 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+== 2026-12-16T21:45:23Z avail_kb=22962668 2.34 1.80 1.70
+ 98.2 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 13.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.0 /Applications/Claude Science.app/Contents/Resources/bin/claude-science
+== 2026-12-16T21:46:24Z avail_kb=22963704 2.35 1.88 1.74
+100.0 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 18.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:47:24Z avail_kb=22954700 2.52 2.03 1.80
+100.0 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 23.3 /sbin/launchd
+ 16.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T21:48:24Z avail_kb=22637596 2.11 2.00 1.81
+113.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 21.0 /sbin/launchd
+ 15.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+== 2026-12-16T21:49:24Z avail_kb=22635772 1.94 1.99 1.82
+ 37.9 /sbin/launchd
+ 19.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:50:24Z avail_kb=22641648 1.98 2.04 1.85
+ 23.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 21.8 /sbin/launchd
+ 10.9 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+== 2026-12-16T21:51:24Z avail_kb=22637784 2.17 2.04 1.86
+ 19.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.9 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 10.3 /sbin/launchd
+== 2026-12-16T21:52:24Z avail_kb=22636700 1.83 1.92 1.82
+ 49.9 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 33.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 18.0 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T21:53:24Z avail_kb=22635344 1.53 1.82 1.79
+ 28.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 15.0 /Applications/Stats.app/Contents/MacOS/Stats
+  6.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:54:24Z avail_kb=22634900 1.52 1.75 1.76
+ 22.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  7.4 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T21:55:24Z avail_kb=22634520 1.36 1.65 1.72
+ 18.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 12.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+  5.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T21:56:24Z avail_kb=22426288 2.22 1.83 1.78
+ 17.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+  5.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T21:57:25Z avail_kb=22426792 1.38 1.66 1.72
+ 22.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.6 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+  6.2 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+== 2026-12-16T21:58:25Z avail_kb=22425316 1.94 1.79 1.76
+ 19.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.1 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+  6.4 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+== 2026-12-16T21:59:25Z avail_kb=22362804 1.48 1.70 1.73
+ 17.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.6 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T22:00:25Z avail_kb=22362396 1.20 1.57 1.68
+ 16.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.0 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+  4.6 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+== 2026-12-16T22:01:25Z avail_kb=22361552 1.81 1.68 1.71
+ 20.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.6 /Applications/Stats.app/Contents/MacOS/Stats
+ 11.4 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+== 2026-12-16T22:02:25Z avail_kb=22360308 1.51 1.62 1.69
+ 23.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 20.0 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 11.6 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T22:03:25Z avail_kb=22369584 4.02 2.32 1.94
+107.3 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 19.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.6 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T22:04:25Z avail_kb=22366544 2.80 2.30 1.96
+ 16.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T22:05:25Z avail_kb=22369656 1.59 2.03 1.88
+ 16.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.9 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+  5.8 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T22:06:26Z avail_kb=22366336 1.29 1.85 1.82
+198.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 14.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  3.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T22:07:26Z avail_kb=22366080 2.87 2.12 1.92
+ 18.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.5 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+  6.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T22:08:26Z avail_kb=22365860 2.68 2.26 1.99
+ 17.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T22:09:26Z avail_kb=22362824 3.00 2.36 2.04
+ 96.7 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 17.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T22:10:26Z avail_kb=22360044 3.56 2.62 2.15
+ 36.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 16.4 /Applications/Stats.app/Contents/MacOS/Stats
+ 14.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T22:11:26Z avail_kb=22364744 2.12 2.37 2.09
+ 25.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.4 /Applications/Stats.app/Contents/MacOS/Stats
+  7.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T22:12:26Z avail_kb=22362224 1.56 2.15 2.02
+ 33.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 24.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+ 19.6 /System/Library/Frameworks/AddressBook.framework/Versions/A/Helpers/AddressBookSourceSync.app/Contents/MacOS/AddressBookSourceSync
+== 2026-12-16T22:13:26Z avail_kb=22363080 1.14 1.93 1.95
+ 20.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 12.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+ 10.6 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T22:14:27Z avail_kb=22362956 0.99 1.75 1.88
+ 15.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  7.6 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T22:15:27Z avail_kb=22361496 1.53 1.77 1.88
+ 25.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+ 14.4 /Applications/Claude Science.app/Contents/Resources/bin/claude-science
+== 2026-12-16T22:16:27Z avail_kb=22355788 2.50 2.03 1.97
+ 36.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 21.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  6.9 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+== 2026-12-16T22:17:27Z avail_kb=22359612 1.74 1.89 1.92
+ 15.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  8.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T22:18:27Z avail_kb=22359060 1.14 1.68 1.83
+ 18.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  7.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+== 2026-12-16T22:19:27Z avail_kb=22358716 1.39 1.63 1.80
+ 21.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.3 /Applications/Stats.app/Contents/MacOS/Stats
+  6.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T22:20:27Z avail_kb=22357964 1.35 1.55 1.76
+ 24.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 14.9 /Applications/Stats.app/Contents/MacOS/Stats
+  7.4 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T22:21:27Z avail_kb=22357804 1.47 1.55 1.74
+ 28.9 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+ 22.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  9.7 /Applications/Stats.app/Contents/MacOS/Stats
+== 2026-12-16T22:22:27Z avail_kb=22357096 1.23 1.46 1.70
+ 22.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.1 /Applications/Stats.app/Contents/MacOS/Stats
+  6.5 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T22:23:27Z avail_kb=22360704 2.01 1.67 1.76
+ 25.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 19.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+  8.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+== 2026-12-16T22:24:27Z avail_kb=22359756 1.57 1.66 1.75
+ 15.8 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  6.6 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+  6.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T22:25:28Z avail_kb=22359520 1.51 1.65 1.74
+ 21.1 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+ 19.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  5.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T22:26:28Z avail_kb=22358400 1.27 1.53 1.68
+ 24.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 18.7 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+ 10.2 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+== 2026-12-16T22:27:28Z avail_kb=22353816 1.54 1.53 1.67
+ 19.2 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  8.1 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper
+  6.3 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer)
+rc-s9 present 2026-12-16T22:28:28Z

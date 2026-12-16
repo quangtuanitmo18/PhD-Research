@@ -1,0 +1,13 @@
+== 2026-12-16T19:49:48Z
+/dev/disk3s5   460Gi   401Gi    22Gi    95%    2.0M  231M    1%   /System/Volumes/Data
+== uptime
+22:49  up 28 days,  9:10, 1 user, load averages: 3.37 3.09 2.71
+== top 5 CPU
+  PID  %CPU %MEM COMM
+97831  65.0  0.1 /System/Library/PrivateFrameworks/WorkflowKit.framework/XPCServices/BackgroundShortcutRunner.xpc/Contents/MacOS/BackgroundShortcutRunner
+ 2870  31.7  0.2 /System/Library/PrivateFrameworks/VoiceShortcuts.framework/Versions/A/Support/siriactionsd
+   98  19.6  0.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+55440   8.8  2.3 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer)
+37803   8.3  2.8 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+== docker ps
+1d7e4585ed87 nervous_chaum ghcr.io/github/github-mcp-server Up 6 hours

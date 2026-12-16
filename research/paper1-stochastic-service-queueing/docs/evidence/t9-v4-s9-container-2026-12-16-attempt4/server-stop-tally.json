@@ -1,0 +1,22 @@
+{
+  "record_dirs": [
+    {
+      "finally_end": 81,
+      "launched": 81,
+      "not_finished_pids": [],
+      "record_dir": "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/record",
+      "signalled": 81,
+      "signalled_and_finally_end": 81,
+      "signalled_not_finished_pids": [],
+      "stale_pid_files": []
+    }
+  ],
+  "total": {
+    "finally_end": 81,
+    "launched": 81,
+    "not_finished": 0,
+    "signalled": 81,
+    "signalled_and_finally_end": 81,
+    "stale_pid_files": 0
+  }
+}

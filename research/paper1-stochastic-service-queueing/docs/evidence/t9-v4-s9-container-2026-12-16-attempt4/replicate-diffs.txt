@@ -1,0 +1,2 @@
+/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/qualification/capacity-external3b.json RESOLVED 2.94611882137614 0.00422202817710957
+/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/qualification/capacity-main7b.json RESOLVED 3.0003305853821773 0.01825919398749351
