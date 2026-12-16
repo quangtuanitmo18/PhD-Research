@@ -77,3 +77,19 @@ FAIL M1: spool units verify and the L4 scan stayed clean
 
 - Native amd64 speed and CPU-pod hardware.
 - A single run of all 13 S9 tests in one session: the 12 non-chain tests passed in attempts 1 and 2; the chain passes here.
+
+## All four S9 attempts (added 2026-12-17, reviewer round 27 D.1)
+
+Thresholds unchanged in every attempt (qualify B/A in [0.95, 1.05], C/B upper < 1.05).
+
+| Attempt | Bundle | Scope | Result | Cause | Evidence |
+|---|---|---|---|---|---|
+| 1 | before `4d784b4` | both S9 files | 12 passed, 1 failed | chain test sliced the collect argv the old way (test-side; fixed `4d784b4`) | `docs/evidence/t9-v4-s9-container-2026-12-16/` |
+| 2 | `4d784b4` | both S9 files | 12 passed, 1 failed | stale `server-*.pid`: fake server's `finally` died on BrokenPipe after the D-1 SIGKILL of collect (test-side; fixed `95a45e1`, file `tests/t3_fake_vllm/server_pkg/vllm/entrypoints/openai/api_server.py`, not a release file) | same bundle; repro `docs/evidence/t9-v4-s9-stale-pid-repro-2026-12-16/` |
+| 3 | `95a45e1` | chain test only | 1 failed at `qualify` after 920 s | `BA_FIDELITY_OUT_OF_BOUNDS_external3b_burst32`, makespan B/A lower 0.9414 < 0.95; classified by the reviewer (round 27 D) as an environment failure under amd64 emulation | `docs/evidence/t9-v4-s9-container-2026-12-16-attempt3/` |
+| 4 | `ef43d1b` | chain test only | **1 passed** in 9 465 s | — | this bundle |
+
+Attempt 4 ran the whole S9 chain (`test_full_rental_day_chain_on_linux`: pilot collect, SIGTERM, resume, D-1 SIGKILL,
+stop-owned, resume, E1 cap on the wire, T4 `/metrics` fault, rehearsal) and every post-check line passed except M1
+(`close_units` 4 against the unchanged expectation of 1). The two estimate scenarios and the other S9 tests passed in
+attempts 1 and 2.
