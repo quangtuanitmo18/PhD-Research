@@ -196,11 +196,14 @@ def test_refusal_names_cited_exist_in_the_code() -> None:
         nvidia_campaign as camp,  # section F (ruling 2026-12-14 item 53): ALREADY_RESOLVED
     )
     from paper1 import (
+        nvidia_feasibility as feas,  # section G (round-24 ruling B.1): the L6 and timing-source names
+    )
+    from paper1 import (
         nvidia_rehearsal as reh,  # section D.1 (round-20 ruling C.0 (a)): the rehearsal refusals
     )
 
     code = "".join(inspect.getsource(m) for m in (cmds, cq, nc, rep, pipeline_v4, wp5_attest, train_only_report_v4,
-                                                    camp, reh))
+                                                    camp, reh, feas))
     names = {n for n in re.findall(r"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`", text)
              if not n.startswith(("PAPER1_", "MR_"))}  # shell variables of session.env / P1
     assert len(names) >= 20

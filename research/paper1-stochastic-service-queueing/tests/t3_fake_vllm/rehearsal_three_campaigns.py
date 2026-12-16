@@ -131,6 +131,28 @@ DEV_REHEARSAL_EXPORT = "dev-rehearsal-001"
 DEV_REHEARSAL_STEPS = ("rehearsal-hash-before", "rehearsal-init", "rehearsal-collect", "rehearsal-stop-owned",
                        "rehearsal-verify", "rehearsal-export", "rehearsal-verify-copy", "rehearsal-check")
 DEV_REHEARSAL_COLLECT_TIMEOUT_S = 19_200.0  # the code cap (18 600 s, signed record 2026-12-15) + 600 s start/stop
+# Reviewer round-24 ruling B.4: DEV ``candidate-main`` and ``freeze`` carry the pilot-2 timing prior, as the main
+# rental's do (run-limits operator addendum 2026-11-25 §3: the same file for both; operator sheet section F). Test side
+# only: the file is the ``timing-prior`` output of the pilot-2 export (byte-identical to
+# ~/paper1-results/nvidia-campaign-v4-pilot-pilot2/timing-prior-001.json), never edited, its SHA-256 checked before use.
+# With it the DEV freeze writes per-run warm-up timeouts (L2), binds the L6 feasibility report, and the DEV rehearsal
+# adds the L7 runs (6-run set). Its gpu_name equals the seam's fake nvidia-smi answer (mac_probes.NVIDIA_SMI).
+DEV_TIMING_PRIOR = Path(__file__).resolve().parents[1] / "data" / "pilot2-timing-prior.json"
+DEV_TIMING_PRIOR_SHA256 = "e5a7d6b65e993cd1fbaa17cd4328def198ea6808a95f74b78d18c200cd616ad7"
+TIMING_PRIOR_CAMPAIGNS = (DEV,)
+
+
+def timing_prior_args(cid: str, prior: Path = DEV_TIMING_PRIOR) -> list[str]:
+    """``["--timing-prior", <file>]`` for a campaign in ``TIMING_PRIOR_CAMPAIGNS``, else ``[]``. Refuses (ValueError) a
+    file whose SHA-256 is not the pilot-2 prior's."""
+    if cid not in TIMING_PRIOR_CAMPAIGNS:
+        return []
+    digest = hashlib.sha256(Path(prior).read_bytes()).hexdigest()
+    if digest != DEV_TIMING_PRIOR_SHA256:
+        raise ValueError(f"TIMING_PRIOR_DIGEST_MISMATCH: {prior} has {digest}, expected {DEV_TIMING_PRIOR_SHA256}")
+    return ["--timing-prior", str(prior)]
+
+
 # the lost run's ledger shape at the unconfirmed stop of item 50 (D6): not the replaceable CLIENT_TIMEOUT_CONFIRMED_STOP
 UNCONFIRMED_LOSS_REASON = "BUDGET_CEILING_EXCEEDED"
 
@@ -745,9 +767,7 @@ class Rehearsal:
                 "approved_by": c.TEST_SIGNER,
             }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         out = camp / "manifest" / "prepared-main"
-        if not self.run(f"{cid}.candidate-main", cid,
-                        [self.py, str(c.PREPARE), "candidate-main", "--campaign", cid, "--root", str(self.root),
-                         "--cost-approval", str(cost), "--output-dir", str(out)], timeout=1800):
+        if not self.run(f"{cid}.candidate-main", cid, self.candidate_main_argv(cid, cost, out), timeout=1800):
             return False
         approvals = camp / "manifest" / "human-approvals.json"
         if not self.run(f"{cid}.sign-approvals", cid,
@@ -760,8 +780,17 @@ class Rehearsal:
                          str(out / "main-authorization.request.json"), str(camp / "manifest" / "main-authorization.json"),
                          c.TEST_SIGNER], timeout=120):
             return False
-        return self.run(f"{cid}.freeze", cid, [self.ctl, "freeze", "--campaign", cid, "--root", str(self.root),
-                                               "--approvals", str(approvals)], timeout=1800)
+        return self.run(f"{cid}.freeze", cid, self.freeze_argv(cid, approvals), timeout=1800)
+
+    def candidate_main_argv(self, cid: str, cost: Path, out: Path) -> list[str]:
+        """``candidate-main`` of ``cid``; DEV adds the pilot-2 timing prior (round-24 ruling B.4)."""
+        return [self.py, str(self.chain.PREPARE), "candidate-main", "--campaign", cid, "--root", str(self.root),
+                "--cost-approval", str(cost), "--output-dir", str(out), *timing_prior_args(cid)]
+
+    def freeze_argv(self, cid: str, approvals: Path) -> list[str]:
+        """``freeze`` of ``cid``; DEV adds the same timing prior as its ``candidate-main`` (round-24 ruling B.4)."""
+        return [self.ctl, "freeze", "--campaign", cid, "--root", str(self.root), "--approvals", str(approvals),
+                *timing_prior_args(cid)]
 
     def tiny_run_ids(self, cid: str, picks: list[tuple[str, str | None]]) -> list[str]:
         """One run per (stage, cell_id or None) pick, seed 11 where it exists, lowest rho first."""

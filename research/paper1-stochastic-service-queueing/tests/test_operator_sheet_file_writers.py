@@ -31,7 +31,7 @@ P = "/placeholder/"
 
 # Section -> execution rank (module docstring). Lookup: exact heading id, else its letter.
 RANK = {"A": 1, "B": 1, "C.1": 2, "E.1": 2, "C": 3, "E.2": 4, "C.2": 5, "C.3": 6, "C.4": 7, "E.4": 8, "F": 0, "E": 2,
-        "D": 0}
+        "D": 0, "G": 0}  # G: DEV and DEV-3B freeze with the timing prior (round-24 ruling B.1), DEV time
 
 # (kind, subcommand or None) -> parameters that name a file the command READS.
 READS: dict[tuple[str, str | None], tuple[str, ...]] = {
@@ -113,7 +113,7 @@ def sheet_commands(text: str) -> list[tuple[tuple[int, int], str, str]]:
     """``((rank, document index), section id, line)`` of every command line of the sheet's ``bash`` blocks."""
     out = []
     section, in_bash, block = "", False, []
-    heading = re.compile(r"^#{2,3} ([A-F](?:\.\d)?)[ .]")
+    heading = re.compile(r"^#{2,3} ([A-G](?:\.\d)?)[ .]")
     for raw in text.splitlines():
         m = heading.match(raw)
         if m and not in_bash:
@@ -196,6 +196,12 @@ KNOWN_UNWRITTEN: dict[tuple[str, str, str | None, str, str], str] = {
        if not (cid == "nvidia-campaign-v4-final" and sub == "freeze")},  # FINAL's freeze is the "..." line of C
     **{("MISSING_WRITER", "prep", "candidate-main", "cost_approval", f"{_R}/{cid}/manifest/operator-cost-approval.json"):
        _P1_POD for cid in ("nvidia-campaign-v4-dev-replacement", "nvidia-campaign-v4-dev-topup")},
+    # reviewer round-24 ruling B.1: sheet G.2 names the DEV and DEV-3B candidate-main and freeze lines (with the timing
+    # prior); their cost approval and signed approvals stay P1's DEV-section steps
+    **{("MISSING_WRITER", "prep", "candidate-main", "cost_approval", f"{_R}/{cid}/manifest/operator-cost-approval.json"):
+       _P1_POD for cid in ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b")},
+    **{("MISSING_WRITER", "paper1ctl", "freeze", "approvals", f"{_R}/{cid}/manifest/human-approvals.json"):
+       _P1_POD for cid in ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b")},
     ("MISSING_WRITER", "prep", "init-campaign", "receipt", "$PAPER1_MODEL_ASSET_ROOT/prepared-assets-receipt.json"):
         "P1: prepare-assets writes the receipt once per pod, before any init-campaign",
     ("MISSING_WRITER", "pipeline_v4", "wp5-contract", "resign_record", "$MR_WP5_RESIGN_RECORD"):

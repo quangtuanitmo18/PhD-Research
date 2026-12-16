@@ -13,6 +13,8 @@
 #   mr-mac.sh stop-after-run [reason]  write STOP_AFTER_RUN (token line + reason) on the pod spool path
 #   mr-mac.sh set-campaign             write MR_CAMPAIGN_ID to $MR_DIR/current-campaign (atomic): the campaign that
 #                                      mr-spool-pull-loop.sh pulls (P1 §10a); run at each campaign change
+#   mr-mac.sh push-prior [file]        copy the pilot-2 timing prior to the pod ($MR_TIMING_PRIOR_POD, read-only); SHA-256
+#                                      checked on the Mac before and on the pod after (operator sheet G.1; round-24 B.1)
 #   mr-mac.sh handover key=value ...   rewrite $MR_DIR/HANDOVER.md (atomic; fields of P1 §10b, mr_checks.py
 #                                      HANDOVER_FIELDS) after every step, so that a new session can continue
 # A FINAL spool's member names and sizes are never printed: counts and pass/fail only. A leftover SEAL_FAILED session
@@ -29,6 +31,10 @@ MR_SPOOL_REMOTE="/workspace/spool/$MR_CAMPAIGN_ID"
 MR_SPOOL_LOCAL="$HOME/paper1-results/spool/$MR_CAMPAIGN_ID"  # outside every results folder that the C12 cp -R backs up
 SUB=docs/plans/2026-12-05-paper1-main-rental-scripts
 S=/workspace/t3/$SUB
+# Reviewer round-24 ruling B.1: the pilot-2 timing prior (run-limits operator addendum 2026-11-25 §3), never edited
+MR_TIMING_PRIOR_SHA256=e5a7d6b65e993cd1fbaa17cd4328def198ea6808a95f74b78d18c200cd616ad7
+MR_TIMING_PRIOR_SRC=${MR_TIMING_PRIOR_SRC:-$HOME/paper1-results/nvidia-campaign-v4-pilot-pilot2/timing-prior-001.json}
+MR_TIMING_PRIOR_POD=/workspace/timing-prior/pilot2-timing-prior.json
 [[ "$MR_CAMPAIGN_ID" =~ ^nvidia-campaign-v4-(dev|dev-3b|final|main)([-a-z0-9]*)?$ ]] || { echo "STOP: bad MR_CAMPAIGN_ID"; exit 3; }
 
 ssh_pod() {  # never reads the Mac's stdin (-n)
@@ -99,6 +105,21 @@ stop-after-run)
 set-campaign)
   printf '%s\n' "$MR_CAMPAIGN_ID" > "$MR_DIR/.current-campaign.tmp.$$" && mv "$MR_DIR/.current-campaign.tmp.$$" "$MR_DIR/current-campaign" \
     && echo "current-campaign: $(cat "$MR_DIR/current-campaign")" ;;
+push-prior)
+  src=${1:-$MR_TIMING_PRIOR_SRC}
+  [ -f "$src" ] && [ ! -L "$src" ] || { echo "STOP: timing prior $src is not a regular file"; exit 3; }
+  got=$(shasum -a 256 "$src" | cut -d' ' -f1)
+  [ "$got" = "$MR_TIMING_PRIOR_SHA256" ] || { echo "STOP: timing prior SHA-256 $got is not the pilot-2 prior's $MR_TIMING_PRIOR_SHA256"; exit 3; }
+  echo "timing prior on the Mac: SHA MATCH ($src)"
+  if [ "${MR_DRYRUN:-0}" = 1 ]; then
+    echo "DRYRUN rsync $src root@HOST:$MR_TIMING_PRIOR_POD"
+    echo "DRYRUN ssh_pod chmod 444 + sha256sum $MR_TIMING_PRIOR_POD"; exit 0
+  fi
+  ssh_pod "mkdir -p $(dirname "$MR_TIMING_PRIOR_POD") && test ! -e $MR_TIMING_PRIOR_POD.part" || { echo "STOP: pod not ready"; exit 3; }
+  rsync -a --no-perms -e "$(RSYNC_SSH)" "$src" "root@${MR_HOST:?}:$MR_TIMING_PRIOR_POD.part" || { echo "STOP: copy failed"; exit 3; }
+  pod=$(ssh_pod "mv $MR_TIMING_PRIOR_POD.part $MR_TIMING_PRIOR_POD && chmod 444 $MR_TIMING_PRIOR_POD && sha256sum $MR_TIMING_PRIOR_POD" | cut -d' ' -f1)
+  [ "$pod" = "$MR_TIMING_PRIOR_SHA256" ] || { echo "STOP: timing prior on the pod has SHA-256 '$pod'"; exit 3; }
+  echo "TIMING PRIOR ON POD: SHA MATCH ($MR_TIMING_PRIOR_POD)" ;;
 handover) $CHK handover "$MR_DIR" "$@" ;;
 *) echo "unknown subcommand $cmd (see the header)"; exit 2 ;;
 esac
