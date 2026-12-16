@@ -963,3 +963,94 @@ still needs a ruling.
 - With attempts 1, 2 and 4 every S9 test has passed in the image container. Open for the reviewer: M1 expectation;
   the two agent-set values (checkpoint 8 h; delete-check counts 4 verify-copies); how a timing-gate refusal under
   emulation is treated (attempt 3); round-25 C (L6 ETA vs P1 approvals, blocks P1 signature).
+
+### Round-27 ruling (2026-12-17, on S9 attempts 3–4 and four questions) — summary
+A: the round-26 B and C answers are owed first (the reviewer could not read the repo). B: M1 expectation = the number of
+collect commands the scenario calls for the campaign, computed from the scenario's command list. C: accept the two
+agent-set T9 values; the main rental counts verify-copies from the ledgers (with a test); say what the 8 h checkpoint
+does. D: attempt 3 is an environment failure under emulation; README lists all four attempts; is the makespan gate a
+production gate; the 95a45e1 file. E: three L6 ETA facts, check the old-cap hypothesis, and what a refused freeze costs.
+F: A -> B–E -> reviewer -> Task 16 -> P1 final -> signature; no rental before.
+
+### Round-27 status (2026-12-17)
+
+**A. Round-26 B and C.** Already answered in this file under "Round-26 status (2026-12-16)", written for the reviewer to
+read in full: B.1 (seed-47 run: PARTIAL / BUDGET_CEILING_EXCEEDED, the forced stop, resolution record 1.json), B.2 (session
+table: dev 43 COMPLETE+SEALED + the forced stop; dev-3b 20; topup 1; final 58 COMPLETE + FINAL_NOT_OPENED; admission
+defects 0 on all four exports), C.1–C.7 (S9 move, attempt 1, S5r 6 runs 1 072 s PASS, real /proc and the stub-less
+negative probe refused `GPU_COMPUTE_PROCESS_OR_PROBE_FAILED` with no record written, runtime_sha256 all four differ with
+stable fields equal, the 10 G1 skips, step times: pod life 5.68 h against 7.48 h expected / 12 h cap). Two updates since:
+C.1 S9 is now closed except M1 (attempt 4 passed, below); C.6 skip #10 (the chain test) passed in attempt 4. The
+researcher relays that section verbatim.
+
+**B. M1 — not changed; the literal rule does not match the code. Ruling needed.**
+- The chain calls collect six times for the pilot campaign (`tests/test_t3_rental_day_chain.py`), with these ends in
+  attempt 4 (`chain-logs/*.log`):
+  | # | Step | rc | End | Close unit |
+  |---|---|---|---|---|
+  | 1 | pilot collect, SIGTERM | 143 | returned through the runner, "collect refused: CAMPAIGN_NOT_COMPLETE" then "collect stopped: SIGNAL_TERMINATED" | yes |
+  | 2 | resume | 2 | CAMPAIGN_NOT_COMPLETE (reduced pilot) | yes |
+  | 3 | D-1 SIGKILL | -9 | killed | no |
+  | 4 | resume after stop-owned | 2 | CAMPAIGN_NOT_COMPLETE | yes |
+  | 5 | E1 runs | 2 | CAMPAIGN_NOT_COMPLETE | yes |
+  | 6 | T4 `/metrics` fault | 2 | "collect failed: HTTPError 500" (exception path) | no |
+- Why (read from code): collect writes the close unit only after `resume_collection()` returns
+  (`src/paper1/nvidia_commands.py:9507-9512`, `spool_pending(closing=True)`); a SIGKILL or the `except` path ("collect
+  failed:") skips it. 6 calls, 4 close units: this matches the observed 4. The "Close unit" column above is inferred from
+  the code and the log ends, not from unit timestamps.
+- "Number of collect commands the scenario calls" = 6 would fail. Step 6's end is not fixed by the scenario (the test
+  accepts "refused" or "failed", `:120-121`). Proposed rule for the reviewer: expected close units = the scenario's collect
+  calls that are not SIGKILLed and did not end on the exception path, the latter read from that step's own log
+  ("collect failed:"). It is computed from the scenario list plus each step's recorded end; nothing is pinned to 4. Test
+  code only (`tests/t3_fake_vllm/t9_post_checks.py:218-234` is not among the 104 release files). Not applied until ruled.
+
+**C. Two T9 values; main-rental delete check; 8 h checkpoint.**
+1. T9 sheet: the two values are written as "set by the agent, confirmed by the reviewer afterwards" (round 27 C).
+2. Main rental: `mr_checks.py delete-check <campaigns_root> <verify_copy_log>` (`8a3dbfd`, ledger path fixed `8a97bb9`).
+   Expected set = campaigns with `manifest/campaign-ledger.json` (`nvidia_campaign.py:898`); dev, dev-3b and final
+   required (`MISSING_BASE_CAMPAIGN`), replacement and top-up counted only when their ledger exists; passes only if each
+   expected campaign has exactly one `verify-copy ... rc=0` line; a result for a campaign with no ledger
+   (`UNEXPECTED_CAMPAIGN`) or a duplicate line fails. Exit 0 / 3. 10 tests, including one showing the count follows the
+   ledgers (3, 4, 4, 5) and a CLI test with a decoy ledger outside `manifest/`. `tests/test_main_rental_checks.py` +
+   `test_main_rental_spool_loop.py`: 42 passed. Not yet wired into `mr-mac.sh` or P1 R21 (next: one R21 line naming it).
+3. The 8 h checkpoint is only a sheet row (`docs/plans/2026-12-15-paper1-t9-v4-sheet-plan.md:83`, `:145`): "continue if
+   logs advance". No script reads it; nothing stops or asks at 8 h. Only the 12 h hard cap stops (never restart).
+
+**D. S9 attempt 3 and the makespan gate.**
+1. Attempt-4 README now has a table of all four attempts with results and causes (`64c1687`); thresholds unchanged.
+2. Attempt 4 ran the whole chain (pilot collect, SIGTERM, resume, D-1 SIGKILL, stop-owned, resume, E1 wire check, T4
+   fault, rehearsal) and passed every post-check line except M1.
+3. **Production gate.** `run_qualification` (`src/paper1/nvidia_qualification.py`, `BA_FIDELITY_OUT_OF_BOUNDS_*` at
+   `:3088`) refuses qualify on the A100 too. Recomputed with the release function `overhead_bounds_diagnostics` from the
+   qualification reports of the real A100 pods (read only):
+   | Pod | Cell | B/A latency | B/A makespan | C/B upper lat / mk |
+   |---|---|---|---|---|
+   | pilot 2 | external3b burst32 | [0.9884, 1.0114] | [0.9878, 1.0125] | 1.0149 / 1.0142 |
+   | pilot 2 | external3b burst4 | [0.9747, **1.0497**] | [0.9738, **1.0498**] | 0.9958 / 0.9965 |
+   | pilot 2 | main7b burst32 | [0.9890, 1.0103] | [0.9888, 1.0112] | 1.0088 / 1.0095 |
+   | pilot 2 | main7b burst4 | [0.9929, 1.0141] | [0.9923, 1.0139] | 1.0168 / 1.0173 |
+   | rental 1 | all four cells | within [0.9913, 1.0140] | within [0.9913, 1.0140] | ≤ 1.0091 |
+   Pilot 2's external3b/burst4 upper bound is 0.0002–0.0003 under 1.05: on the A100 a qualify refusal is a real risk.
+   P1 §8 item 17 added (records `18f1fbc`). A refusal stops the campaign at qualify; the thresholds are signed.
+4. `95a45e1` changed `tests/t3_fake_vllm/server_pkg/vllm/entrypoints/openai/api_server.py` and
+   `tests/test_t3_fake_vllm_server.py`; neither is a release file (checked against `release.json` file_digests).
+
+**E. L6 ETA (read from code, release b248208d; nothing run on an A100).**
+1. ETA = `estimate.json` `eta_estimate.upper_planning_seconds` (`nvidia_feasibility.py:310-327`), made by
+   `nvidia_calibration.py:710-760`: variable = Σ closed-loop attempts / probe rate + Σ (open-loop last offset + 60 s
+   drain); upper = 1 200 s + 1.5 × variable. No warm-up, no L5 reruns.
+2. Limit: total = ETA upper + Σ expected warm-up + Σ expected drain (timing prior); refused if total > 0.70 × the cost
+   approval's `max_seconds` (`nvidia_feasibility.py:289`, `:330-410`). **The hypothesis does not hold:** the 28.68 h /
+   11.82 h limits were already computed with P1 aa3b28d: DEV 0.70 × 56.0 h = 39.2 h − 10.52 h warm-up+drain = 28.68 h;
+   DEV-3B 0.70 × 19.3 h = 13.51 h − 1.69 h = 11.82 h.
+3. Expected ETA with P1's cost model, against those limits: reading (i) DEV 40.55 h (ratio 1.41, share 0.91), DEV-3B
+   17.03 h (1.44, 0.97): refused; reading (ii) (pilot-2 calibration ratio 0.521) DEV 29.49 h (1.03, 0.71, refused,
+   marginal), DEV-3B 10.35 h (0.88, 0.62, passes). The reason, as the reviewer notes: cap 1.5 × expected and L6 0.70 give
+   1.05 × expected, while ETA already carries 1.5 × the measured part.
+4. A refused freeze (inferred from code): `candidate-main` builds the same report and refuses first
+   (`nvidia_commands.py:8604-8611`, "freeze refused: <code>"); nothing is published, the schedules directory is removed,
+   and the refused report is written to its own name. `estimate` need not run again (`estimate.json` is read as it is).
+   Recovery: a new cost approval with a larger `max_seconds` -> `candidate-main` again -> new `human-approvals.json` ->
+   `freeze`. The commands take minutes. But a cost approval above P1 §3.3's table is not delegated (P1 §6 item 16:
+   researcher only), so the A100 idles until the researcher signs: at 2.19 USD/h, 1 h idle costs 2.19 USD. Not run;
+   no test exercises a re-approval after an ETA refusal.

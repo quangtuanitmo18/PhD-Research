@@ -176,3 +176,8 @@ Engineering evidence on a CPU pod with the fake vLLM engine: not NVIDIA evidence
 5. S7 uses `mr-mac.sh` against the T9 pod; its `MR_SPOOL_LOCAL` is `$HOME/paper1-results/spool/<campaign>`, the same path the rental will use. Run it with a separate `HOME` or a copy, so T9 units never mix with rental units.
 6. Deleting the T9 pod after the SHA-matched copy: researcher's word each time, or pre-authorized for T9 (2k: researcher's word)?
 7. If T9 forces a change to a file that is both in the release and in the analysis hash (`nvidia_campaign.py`, `nvidia_raw_evidence.py`, `vllm_admission.py`), the cost is a release re-sync, a new image and T9 again, then Task 16 (batch plan `:356`).
+
+**Round 27 C (2026-12-17).** Two values of the T9 that ran on 2026-12-16 were set by the agent and confirmed by the
+reviewer afterwards: the 8 h checkpoint (a sheet row only: continue if the logs advance; no script reads it) and the
+delete check counting 4 verify-copies (`t9-mac.sh delete-check`, the four R2 exports). The main rental does not reuse the
+4: `mr_checks.py delete-check` derives the expected set from the campaign ledgers (`8a3dbfd`, `8a97bb9`).
