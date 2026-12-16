@@ -1289,3 +1289,22 @@ at the G1 worktree `src`, (ii) runs `prepare-assets` for the new descriptor, (ii
   host screen + delete-check wiring + checks 62 passed. Note: `mr_host_screen.py` reads blocks 0–5; after the 12-block change
   it must read all blocks (part of A.2).
 - Not done before the signature (A.2, A.3): code change, re-sync, G1, build, container S5, T9; P1 qualify caps and counts.
+
+### G1 checklist — preconditions before the next G1 (round 32 D, 2026-12-17)
+
+Check and record each before starting G1 on a new release cut; a G1 started without them is void:
+1. `T3_HARNESS_VENV` points at a venv whose editable `.pth` ends at the **G1 worktree** `src` (not the shared
+   `~/paper1-builds/t3-harness-venv`, which still points at `paper1-v4-run-limits`). Without it
+   `tests/test_t3_final_qualify_v4.py` fails `PREFLIGHT_RELEASE_DIGEST_MISMATCH` (round 31 D).
+2. `prepare-assets` has run for the **new** descriptor into `~/paper1-builds/assets-<sha8>`, with its receipt digest equal to
+   the new release.json (otherwise the chain tests skip, and fail under `--gate`).
+3. Port 8000 is free (the Claude Science app holds it when open).
+Also: every grep in briefs uses the model line of the project CLAUDE.md (round 32 C).
+
+### Round-32 status (2026-12-17)
+- A: researcher chose **12 blocks** (reviewer advised 18). Addendum draft updated for A.2–A.5 (records `eefbff5`): re-qualify is
+  the full 12-block procedure, not pooled, decided on the re-run alone; 1 − 0.95² ≈ 0.10 stated as the re-qualify's price;
+  re-qualify cap rows DEV 7.7 / DEV-3B 7.7 / FINAL 9.7 h; whole-rental cap 253.5 h / 555.2 USD without, 278.6 h / 610.1 USD with
+  them; §5 replaced by the answers; reviewer row blank. Stopped for the reviewer and the signature; no code change.
+- B accepted. C: stop lifted; ruling appended to `release-assets-exposure.md`; model grep line in CLAUDE.md; P1 line.
+- D: G1 checklist above. E: accepted; after the block change `mr_host_screen.py` reads every block and prints n (part of A.2 code).

@@ -23,3 +23,10 @@ Metadata only; no value is repeated here. Source: the analysing agent's own tran
 - Signed rules: CLAUDE.md guardrail 7 (never read FINAL-split data) and the project rule to exclude `release-assets-v2` in greps.
   No signed decision record was found that restricts tool reads of these asset files beyond that; not searched exhaustively.
 - Nothing printed was used in any computation or written to any file other than the agent transcript.
+
+## Reviewer ruling (round 32 C, 2026-12-17)
+
+Stop lifted. The event is recorded; it is **not** a breach of FINAL result isolation: unit ids, not prompt text or
+measurements, and used in no computation. The split of those ids is **not** to be checked (that would need the split
+table). Follow-ups: the project CLAUDE.md now carries a model grep line that excludes `release-assets-*` and the workload
+folders of exports, to be pasted into every agent brief; P1 carries one line in its reproducibility notes.
