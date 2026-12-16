@@ -1133,3 +1133,100 @@ T9 pods used 12 h (`stopAt` 12 h after creation; attempt-1 README `:8`); 18 h wa
    | (i) | 87.44 h (+31.44) | 32.83 h (+13.53) | 253.2 h (+45.0 h, +98.5 USD at 2.19) |
    | (ii) | 67.69 h (+11.69) | 20.90 h (+1.60) | 221.5 h (+13.3 h, +29.1 USD) |
    Expected cost unchanged; caps and the balance needed rise. P1 not changed.
+
+### Round-30 ruling (2026-12-17; replaces round 29) — summary
+A: T9 ACCEPTED as PASSED; S9 move and 12 h cap confirmed; record two gaps (replacement reachability; S9 only under
+emulation). B: B/A gate — diagnose the three makespan levels, draft a host screen (sd log B/A > 0.025 -> HOST_NOISY,
+stop before estimate), a one-re-qualify rule, their record category, and option (B) costs; no threshold change.
+C: L6 cap rule max(table, 1.02 × (ETA + warm-up + drain)/0.70) with ceilings DEV 87.5 / DEV-3B 32.9 h; order check;
+FINAL/top-up/replacement table; reading (iii); new whole-rental cap; test in mr_checks; P1 draft. D: four round-24
+answers (DEV-3B prior in the driver). E: order -> reviewer -> researcher picks (A) or (B) -> Task 16 -> P1 -> signature.
+
+### Round-30 status (2026-12-17). Evidence: `docs/evidence/qualify-host-noise-and-eta-2026-12-17/` (b1-b5.md, c-eta.md, scripts)
+
+**A. Done.** T9 attempt-2 README "Acceptance and recorded gaps" (`059964e`); P1 §8 item 16 gets the reachability sentence
+(as coded the replacement path is very likely unreachable in production: the 300 s watchdog always fires first) and new
+item 18 (three S9 tests only under emulation) (records `00c745e`).
+
+**B.1 Diagnosis (read only).**
+- (a) Server per condition: mostly yes. `run_live_qualification_probes` (`nvidia_qualification.py:4063-4096`) ->
+  `_overhead_probe` (`nvidia_commands.py:2540-2550`) -> `switch_condition` (`nvidia_runtime.py:3689-3702`): no-op when the
+  same condition and model already run, else `drain_and_stop` + `start_server` (`:3983`, Popen `:4060`). Pilot 2: 33 server
+  starts per model for 36 measurements (reuse at B block 1->2 per regime and A at the burst4->burst32 boundary). On a reused
+  server the pilot-2 ext3b/burst4 B pair differs by 2.5 % (15.984 vs 15.586 s): the spread also occurs inside one server
+  process (one pair, weak evidence).
+- (b) The three levels (makespan 15.32–15.59 / 15.75–16.03 / 16.21–16.60 s, 6 values each; gaps 0.16–0.18 s) are seen only in
+  that qualify cell. Spread: pilot 2 range 8.4 %, CV 0.026; rental 1 range 3.0 %, CV 0.009. No drift (lag-1 autocorrelation
+  −0.36 in run order). Other pilot-2 3B data neither confirm nor refute: capacity-cl reps 2.394 vs 2.452 rps (2.4 % apart;
+  7B 0.9 %); no 3B cell repeated by seed; deadline-cal not comparable.
+- (c) Host fields identical between pilot 2 and rental 1 where recorded: vCPU 27 effective of 32, cgroup v1 quota 27.2,
+  RAM 232.83 GB, A100-SXM4-80GB, driver 595.112.07, CUDA 13.0, US-WA-1. Pilot 2 CPU AMD EPYC 7763 (2 sockets, 256 logical,
+  kernel 6.8.0-138); rental 1 CPU model not recorded (`host_cpu` added later, `afa550c`). **The recorded fields do not
+  explain the noise; cause not found.** Not available: vLLM log contents, rental-1 boot-id, CPU throttling in the window.
+
+**B.2 Host screen (`492f076`, outside the release).** `mr_host_screen.py` + `mr-mac.sh host-screen <qualification-report.json>`:
+per cell sd (ddof 1, n = 6) of log(B/A) for latency and makespan; any > 0.025 -> HOST_NOISY (exit 3); incomplete/invalid ->
+INCOMPLETE (exit 3); else HOST_OK (exit 0); output has every sd, the threshold and the report SHA-256. Real data: **pilot 2
+HOST_NOISY** (ext3b/burst4 lat 0.0451, mk 0.0457; others ≤ 0.0150); **rental 1 HOST_OK** (max 0.0125). 15 tests passed
+(with the delete-check wiring file).
+
+**B.3 Re-qualify rule (draft for P1 / the record of B.4):** per campaign at most one re-qualify after
+`BA_FIDELITY_OUT_OF_BOUNDS_*`; a second refusal -> stop and ask the researcher; every attempt (passed and refused) kept and
+listed in the campaign report with its failure record. A qualify refused in DEV before any data is collected -> treated as
+HOST_NOISY (stop before estimate, no collection, report; a new host needs a new "go").
+
+**B.4 Record category — proposal: Category B addendum next to R4.12, for both rules.** Why: the host screen adds a new
+threshold (0.025) that decides whether data are collected on a host, and the re-qualify limit changes how a signed gate
+(90 % B/A interval in [0.95, 1.05]) may be applied; CLAUDE.md guardrail 5 puts new thresholds under Category B. They change
+no estimator, split or analysis, so the addendum is short. A P1 line alone would make an un-signed threshold operative.
+The operator steps (run `host-screen` after DEV's first qualify; count re-qualifies) go into the P1 sheet once signed.
+
+**B.5 Option (B) for comparison.** Pilot-2 qualify 9 527 s (2.65 h, ≈ 5.80 USD), of which A/B/C ≈ 9 100 s (96 %). 6 -> 18
+blocks: + ≈ 18 700 s (+5.2 h, +11.4 USD at 2.19) per qualify of both models (≈ 7.8 h); the 1.5 × rule makes the qualify cap
+≈ 11.7 h (P1 rows 2, 6, 10, 12, 14). Release change: only `src/paper1/nvidia_qualification.py` — `OVERHEAD_BLOCK_ORDERS`,
+`ATTEMPTS_PER_MODEL` (3024), `TOTAL_OVERHEAD_ATTEMPTS` (6048), `_T_CRIT_DF5_90_TWO_SIDED` (-> t₀.₉₅,₁₇ = 1.7396),
+`_paired_log_ratio_bounds` (exactly 6, /6, /5), `range(6)` at `:2886`, `:3033`, `:3157`, `:3510`, `:4067`, `block_index < 6`
+(`:2964`), `!= 72` (`:3008`), `!= 18` (`:3022`), overlap/queue minimums (`:3059-3061`), `len(a_lat) == 6` (`:3066`); tests
+pinning counts (`tests/test_nvidia_qualification.py:298-299`, `tests/test_qualify_failure_records_bounds.py`). Then
+re-sync, G1, image build, T9.
+
+**C. L6 caps (`cf87ac0`, outside the release).**
+1. `mr_checks.py l6-cap <estimate.json> <table_h> <ceiling_h>` (`l6_collect_cap_hours`): cap = max(table, 1.02 × (ETA +
+   warm-up + drain) / 0.70), rounded up to 0.1 h; OK or ABOVE_CEILING_ASK (exit 3; at the ceiling = OK). Warm-up + drain from
+   arguments or computed with `--timing-prior --campaign-config` by the release functions freeze uses (no feasibility report
+   exists before candidate-main). Reproduces DEV warm-up + drain 10.515 h. Tests: red 16 failed, then 58 passed (checks +
+   spool loop); wiring + caps 7 passed.
+2. **Order: not blocked.** The cost approval is read only by candidate-main (`prepare-operator-inputs.py:2253`, `:607-629`);
+   init-campaign and stage authorizations do not bind it; estimate uses its own stage authorization
+   (`nvidia_commands.py:5136-5145`); freeze reads the signed approvals (`:8779-8790`). R5 -> R6 and the R2 driver
+   (`rehearsal_three_campaigns.py:750-770`) already sign it after estimate.
+3./4. Table (hours; (i) collect − warm-up − drain, (ii) pilot-2 probe/collect ratio 0.521, (iii) `estimate_campaign_eta_from_probes`
+   with pilot-2 λ̂ per model — the v4 code uses one λ̂_cap per model, not per cell (`nvidia_commands.py:4955`); reproduces
+   pilot 2's recorded 15 274.6 s / 24 111.9 s):
+   | Campaign | L6 sees | Cap now | ETA (i) / (ii) / (iii) | Limit now | Ratio (i)/(ii)/(iii) | Ceiling (1.25 × (i)) |
+   |---|---|---|---|---|---|---|
+   | DEV | estimate.json | 56.0 | 40.56 / 29.50 / 31.43 | 28.68 | 1.41 / 1.03 / 1.10 | **87.5** (C.1 cap would be 74.5 / 58.4 / 61.2) |
+   | DEV-3B | estimate.json | 19.3 | 17.03 / 10.35 / 9.37 | 11.82 | 1.44 / 0.88 / 0.79 | **32.9** (27.3 / 19.3 / 19.3) |
+   | FINAL | ETA = 0 (estimate refused, NO_ESTIMATE `:8593-8595`); warm-up+drain 3.77 h | 101.6 | (hypothetical) 96.2 / 53.2 / 100.0 | share 0.037 | — | formula 177.3; **recommend keep 101.6** |
+   | top-up | only with a prior; ETA = 0; warm-up+drain 3.15 h | ≤ 6.0 | — | share 0.52 at 6.0 | — | **recommend max(1.5 × named runs, 4.6) ≤ 6.0** |
+   | replacement | with a prior; ETA = 0; warm-up+drain 0.54 h | 10.0 | — | share 0.054 | — | **recommend keep 10.0** |
+   Pushback on C.3: FINAL, top-up and replacement have no estimate, so L6 only sees warm-up + drain there and can never refuse
+   today's caps; a reading-(i) ceiling for FINAL would add +75.7 h / +165.7 USD of signed worst case that no check needs.
+   **Finding F1 (read from code, not run):** for top-up and replacement, freeze sums warm-up + drain over the whole config table
+   (`nvidia_commands.py:8573`), not the selected runs; with a prior a top-up cost approval below 4.6 h is refused
+   (`FEASIBILITY_TOTAL_SECONDS`) however small the selection. The sheet's top-up (`:137`) has no prior today, so not hit now;
+   it matters if D(2) adds the prior to top-up.
+5. Whole-rental cap = sum of stage caps with DEV 87.5 and DEV-3B 32.9: **260.0 h / 569.4 USD** (was 208.2 h / 456.0 USD;
+   253.3 h by the round-28 "208.2 + deltas" method). Expected time unchanged 132.9–138.8 h (share 0.53). P1 must state the
+   new rule ("sum of stage caps") instead of "1.5 × expected". P1 §5: no number changes (balance levels are signed constants;
+   top-up formula and checkpoint use expected hours); what rises is the worst-case spend. Correction to round 25 ("balance
+   figures rise").
+
+**D.** (1) P1 R5 prints the ETA limit by the C.1 formula (with the P1 draft). (2) Prior for FINAL and replacement; top-up only
+if its approval covers warm-up — see F1. (3) noted. (4) Done: the rehearsal driver gives DEV-3B the pilot-2 prior (`bcd82c3`;
+`tests/test_main_rental_timing_prior.py` 8 passed). Not re-run: an R2 with the DEV-3B prior. Seen on the Mac, not caused by
+this change (fails without it too): `tests/test_t3_final_qualify_v4.py` `PREFLIGHT_RELEASE_DIGEST_MISMATCH` (Mac asset tree;
+it passed on the pod at S4).
+
+**Disclosure.** The B.1 agent ran one wide grep over `environment/` that printed a few lines of `release-assets-v2` files
+(token ids, a partition id list, numeric skeleton fields); no prompt or output text.
