@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="13" time="12794.499" timestamp="2026-12-16T15:41:07.478922+00:00" hostname="22175647af65"><testcase classname="tests.test_t3_rental_day_chain" name="test_production_qualify_on_the_fake_engine" time="916.875" /><testcase classname="tests.test_t3_rental_day_chain" name="test_full_rental_day_chain_on_linux" time="9456.996"><failure message="AssertionError: orphaned fake vLLM server&#10;assert not [PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/record/server-40142.pid')]&#10; +  where [PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/record/server-40142.pid')] = list(&lt;generator object Path.glob at 0x7ffffc039140&gt;)&#10; +    where &lt;generator object Path.glob at 0x7ffffc039140&gt; = glob('server-*.pid')&#10; +      where glob = PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/record').glob">tmp_path = PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0')
+
+    @pytest.mark.slow
+    def test_full_rental_day_chain_on_linux(tmp_path: Path) -&gt; None:
+        if platform.system() == "Darwin":
+            pytest.skip("post-qualify stages run on Linux only (decision 2026-11-21: macOS sleep overshoot p99 ~10 ms)")
+        _require_prerequisites()
+        timings: dict[str, float] = {}
+        t0 = time.monotonic()
+        state = _qualified_chain(tmp_path)
+        timings["to_qualified_s"] = time.monotonic() - t0
+        root, env, logs, camp, record = state["root"], state["env"], state["logs"], state["camp"], state["record"]
+    
+        # Stage 3: estimate -&gt; candidate-main -&gt; freeze.
+        t = time.monotonic()
+        est_auth = chain.stage_install_sign(root, env, logs, "estimate")
+        # T4 mid-estimate (review of 2026-11-23): /metrics answers 500 during an estimate. Whatever the
+        # exit, a reason is printed, no server survives, and the port is free; then the real estimate runs.
+        fault = chain.paper1ctl(["estimate", "--campaign", chain.CAMPAIGN_ID, "--root", str(root), "--authorization",
+                                 str(est_auth), "--release", str(chain.RELEASE)], env, logs / "estimate-fault.log", 1800,
+                                {**chain.SERVICE_TIME_ESTIMATE_ENV, "FAKE_VLLM_METRICS_ERROR": "1"})
+        assert fault.returncode != 0, "an estimate with a failing /metrics must not succeed"
+        assert "estimate refused:" in fault.stderr or "estimate failed:" in fault.stderr, fault.stderr[-3000:]
+        assert not list(record.glob("server-*.pid")), "a fake vLLM server survived the mid-estimate fault"
+        assert chain.lifecycle_port_free(), "the lifecycle port is still bound after the mid-estimate fault"
+        timings["estimate_fault_s"] = time.monotonic() - t
+        est = chain.run_estimate(root, est_auth, env, logs)
+        timings["estimate_s"] = time.monotonic() - t
+        failure = camp / "qualification" / "estimate-failure.json"
+        assert est.returncode == 0, (est.stderr[-4000:], failure.read_text()[:4000] if failure.is_file() else None)
+        # R4 (2026-11-25): the v4 estimate path. Closed-loop mu_hat(16) qualification with the pilot's two
+        # replicates (B2), the check probe at 0.80 x lambda_cap_hat (X1), DEADLINE-CAL, estimate.json.
+        caps = {}
+        for model in ("main7b", "external3b"):
+            cap = json.loads((camp / "qualification" / f"capacity-{model}.json").read_text())
+            assert cap["schema_version"] == "paper1-nvidia-capacity-v3" and cap["method"] == "CLOSED_LOOP_MU16", cap
+            assert cap["status"] == "RESOLVED", cap
+            assert cap["qualification_completions"] == 1600 and len(cap["replicates"]) == 2, cap
+            assert [r["seed"] for r in cap["replicates"]] == [1101, 1102]
+            assert all(r["status"] == "RESOLVED" and r["d16"] &gt;= 1600 for r in cap["replicates"]), cap["replicates"]
+            assert cap["probe_count"] == 1, cap
+            probe = cap["probes"][0]
+            assert probe["rate_rps"] == pytest.approx(0.80 * cap["lambda_cap_hat_rps"])
+            # a slope- or drift-only fail is recorded and does not stop the stage; a hard one would have
+            assert not set(probe["reasons"]) &amp; {"COMPLETION_RATIO_BELOW_099", "MODEL_OR_SERVER_ERROR",
+                                                 "SAFETY_CAP_REACHED"}, probe
+            assert (camp / "qualification" / f"deadline-cal-{model}.json").is_file()
+            for rep in (1, 2):
+                assert (camp / "qualification" / "capacity-cl" / model / f"rep{rep}" / "bundle.json").is_file()
+            caps[model] = cap
+        estimate_doc = json.loads((camp / "estimate.json").read_text(encoding="utf-8"))
+        for model, cap in caps.items():
+            assert estimate_doc["capacities"][model]["evidence_sha256"] == cap["evidence_sha256"]
+            assert estimate_doc["capacities"][model]["schema_version"] == "paper1-nvidia-capacity-v3"
+        t = time.monotonic()
+        frz = chain.candidate_main_and_freeze(root, env, logs)
+        timings["freeze_s"] = time.monotonic() - t
+        assert frz.returncode == 0, frz.stderr[-4000:]
+        # freeze read the v3 files: the frozen capacities are their lambda_cap_hat
+        frozen = json.loads((camp / "qualification" / "scenario-freeze.json").read_text(encoding="utf-8"))
+        assert {m: frozen["capacities_rps"][m] for m in caps} == pytest.approx(
+            {m: cap["lambda_cap_hat_rps"] for m, cap in caps.items()})
+    
+        # Stage 4: the rehearsal on the frozen pilot (guide C8R1–C8R7).
+        t = time.monotonic()
+        reh = chain.rehearsal(root, env, logs, state["scratch"] / "results")
+        timings["rehearsal_s"] = time.monotonic() - t
+        assert reh["init_rc"] == 0 and reh["collect_rc"] == 0, reh
+        assert (reh["stop_rc"], reh["verify_rc"], reh["export_rc"]) == (0, 0, 0), reh
+        assert reh["pilot_unchanged"] is True, "the rehearsal changed the pilot tree (guide C8R5)"
+        assert reh["verify_copy_rc"] == 0 and "REHEARSAL" in reh["verify_copy_stdout"], reh
+        # Report and diagnostics (with and without --rehearsal) run on the Mac from this archive, as in the
+        # guide (C8R6-C8R7); they are a T9 evidence step (CPU-pod sheet section 9), not part of this test.
+        assert Path(reh["export_archive"]).is_file(), reh
+    
+        # Stage 5: the reduced pilot. C5: SIGTERM after the first run completed, then resume.
+        t = time.monotonic()
+        argv = chain.reduced_pilot_collect_argv(root)
+        penv = chain.reduced_pilot_env(env)
+        ids = chain.pilot_run_ids()
+        proc = subprocess.Popen(argv, cwd=chain.PROJECT, env=penv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        deadline = time.monotonic() + 3600
+        while time.monotonic() &lt; deadline and proc.poll() is None:
+            try:
+                runs = chain.ledger(root)["runs"]
+            except (OSError, ValueError, KeyError):
+                runs = {}
+            if runs.get(ids[0], {}).get("status") == "COMPLETE" and runs.get(ids[1], {}).get("status") == "STARTED":
+                break
+            time.sleep(2)
+        assert proc.poll() is None, f"collect ended before the interrupt: rc={proc.returncode} {proc.stderr.read()[-3000:]}"
+        proc.send_signal(signal.SIGTERM)
+        out, err = proc.communicate(timeout=900)
+        (logs / "pilot-collect-1.log").write_text(f"rc={proc.returncode}\n{out}\n{err}", encoding="utf-8")
+        # D-1 (T9 on image 2g, decision 2026-11-23): the SIGTERM is a controlled stop. Exit 128 + 15, the
+        # server is stopped on the way out, and the resume needs no stop-owned.
+        assert proc.returncode == 128 + signal.SIGTERM and "SIGNAL_TERMINATED (SIGTERM)" in err, err[-3000:]
+        assert not list(record.glob("server-*.pid")), "a fake vLLM server survived the SIGTERM (T9 D-1)"
+        assert chain.lifecycle_port_free(), "the lifecycle port is still bound after the SIGTERM (T9 D-1)"
+        first_bundle = _bundle_texts(camp)[ids[0]]
+        resume = subprocess.run(argv, cwd=chain.PROJECT, env=penv, capture_output=True, text=True, timeout=7200, check=False)
+        (logs / "pilot-collect-2.log").write_text(f"rc={resume.returncode}\n{resume.stdout}\n{resume.stderr}", encoding="utf-8")
+        timings["pilot_s"] = time.monotonic() - t
+        runs = chain.ledger(root)["runs"]
+        assert runs[ids[0]]["status"] == "COMPLETE" and _bundle_texts(camp)[ids[0]] == first_bundle  # kept as it was
+        # Changed by decision D-1 (2026-11-23, in chat): the run in progress at the SIGTERM is recorded at
+        # once as PARTIAL / SIGNAL_TERMINATED. It was "previously_started_unclean_exit" (set by the resume)
+        # when a SIGTERM killed collect without running its finally.
+        assert (runs[ids[1]]["status"], runs[ids[1]]["reason"]) == ("PARTIAL", "SIGNAL_TERMINATED")
+        assert runs[ids[2]]["status"] == "COMPLETE", runs[ids[2]]
+        assert all(r.get("boot_id_start") == r.get("boot_id_end") for r in runs.values() if r["status"] == "COMPLETE")
+        # C2: the request whose first token waited 35 s completed; nothing timed out.
+        delays = [json.loads(p.read_text()) for p in record.glob("ttft-delay-*.json")]
+        assert delays and delays[0]["delay_s"] == 35.0, delays
+        assert "-warmup-" not in delays[0]["request_id"], delays  # a measured request, not a warm-up one
+        assert not any('"TIMED_OUT"' in text for text in _bundle_texts(camp).values())
+    
+        # D-1: a SIGKILL cannot be caught. Its server survives; stop-owned removes it (registry); the
+        # resume then proceeds: the killed run stays PARTIAL (never re-run), the next run completes.
+        kill_ids = chain.sigkill_run_ids()
+        kill_argv = chain.with_run_ids(argv, kill_ids)
+        proc = subprocess.Popen(kill_argv, cwd=chain.PROJECT, env=penv, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        deadline, killed = time.monotonic() + 3600, None
+        while time.monotonic() &lt; deadline and proc.poll() is None and killed is None:
+            try:
+                runs = chain.ledger(root)["runs"]
+            except (OSError, ValueError, KeyError):
+                runs = {}
+            killed = next((r for r in kill_ids if runs.get(r, {}).get("status") == "STARTED"), None)
+            if killed is None:
+                time.sleep(1)
+        assert killed is not None and proc.poll() is None, f"no run started before the SIGKILL: rc={proc.returncode}"
+        proc.kill()
+        out, err = proc.communicate(timeout=60)
+        (logs / "pilot-sigkill.log").write_text(f"rc={proc.returncode}\n{out}\n{err}", encoding="utf-8")
+        assert list(record.glob("server-*.pid")) and not chain.lifecycle_port_free(), "SIGKILL: an orphan is expected"
+        stop = chain.paper1ctl(["stop-owned", "--campaign", chain.CAMPAIGN_ID, "--root", str(root)], env,
+                               logs / "pilot-sigkill-stop-owned.log", 600)
+        assert stop.returncode == 0 and '"found_by": "registry"' in stop.stdout, (stop.stdout, stop.stderr)
+        assert chain.lifecycle_port_free(), "stop-owned left the port bound"
+        resume_kill = subprocess.run(kill_argv, cwd=chain.PROJECT, env=penv, capture_output=True, text=True,
+                                     timeout=7200, check=False)
+        (logs / "pilot-sigkill-resume.log").write_text(
+            f"rc={resume_kill.returncode}\n{resume_kill.stdout}\n{resume_kill.stderr}", encoding="utf-8")
+        runs = chain.ledger(root)["runs"]
+        assert (runs[killed]["status"], runs[killed]["reason"]) == ("PARTIAL", "previously_started_unclean_exit")
+        other = next(r for r in kill_ids if r != killed)
+        assert runs[other]["status"] == "COMPLETE", (runs[other], resume_kill.stderr[-3000:])
+        timings["sigkill_s"] = time.monotonic() - t
+    
+        # R3 (2026-11-25): two E1 runs (P02, and P05 amended to (4 096, 1 024)), so the wire check below
+        # sees fixed-length requests. The faster SERVICE_TIME_ENV keeps P05's sequential warm-up short.
+        t = time.monotonic()
+        e1_ids = chain.e1_run_ids()
+        e1_argv = chain.with_run_ids(argv, e1_ids)
+        e1 = subprocess.run(e1_argv, cwd=chain.PROJECT, env={**penv, **chain.SERVICE_TIME_ENV}, capture_output=True,
+                            text=True, timeout=7200, check=False)
+        (logs / "pilot-e1.log").write_text(f"rc={e1.returncode}\n{e1.stdout}\n{e1.stderr}", encoding="utf-8")
+        runs = chain.ledger(root)["runs"]
+        assert all(runs[r]["status"] == "COMPLETE" for r in e1_ids), ([runs.get(r) for r in e1_ids], e1.stderr[-3000:])
+        timings["e1_s"] = time.monotonic() - t
+    
+        # R3: the cap on the wire, from the D1 evidence of every run collected so far (pilot, rehearsal) and
+        # of the four qualification replicates: MIX1 NATURAL_EOS max_tokens 1024 / ignore_eos false / no
+        # min_tokens on every request; E1 max_tokens = min_tokens = the cell cap / ignore_eos true.
+        from tests.t3_fake_vllm import wire_cap
+    
+        reh_camp = chain.REHEARSAL_ROOT / chain.CAMPAIGN_ID
+        wire_dirs = {**wire_cap.run_dirs_of(camp), **wire_cap.run_dirs_of(reh_camp)}
+        complete = [rid for c in (camp, reh_camp)
+                    for rid, r in json.loads((c / "manifest" / "campaign-ledger.json").read_text())["runs"].items()
+                    if r["status"] == "COMPLETE"]
+        checked, wire_problems = wire_cap.check_cap_on_the_wire(wire_dirs, required=complete)
+        (logs / "cap-on-the-wire.json").write_text(json.dumps({"checked": checked, "problems": wire_problems},
+                                                              indent=2) + "\n", encoding="utf-8")
+        assert wire_problems == [], wire_problems
+        assert set(e1_ids) &lt;= {r for r, k in checked.items() if k == "E1"}
+        assert sum(1 for r in checked if "-CAP-QUAL-rep" in r) == 4  # 2 models x 2 replicates
+        assert set(complete) &lt;= set(checked)
+    
+        # T4: a /metrics fault on another run; whatever the exit, a reason is printed and no server survives.
+        fault_ids = [f"{chain.CAMPAIGN_ID}-main7b-CL-MIX1-K01-NATURAL_EOS-seed11"]
+        fault_argv = chain.with_run_ids(argv, fault_ids)
+        fault = subprocess.run(fault_argv, cwd=chain.PROJECT, env={**penv, "FAKE_VLLM_METRICS_ERROR": "1"},
+                               capture_output=True, text=True, timeout=7200, check=False)
+        (logs / "pilot-fault.log").write_text(f"rc={fault.returncode}\n{fault.stdout}\n{fault.stderr}", encoding="utf-8")
+        if fault.returncode != 0:
+            assert "collect refused:" in fault.stderr or "collect failed:" in fault.stderr, fault.stderr[-3000:]
+    
+&gt;       _check_launches(state)
+
+tests/test_t3_rental_day_chain.py:312: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+state = {'scratch': PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3'), 'root': PosixPath('/workspace/t3-tmp/te...,0', 'PWD': '/workspace/t3', ...}, 'logs': PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/logs'), ...}
+expected_count = None, extra_allowed = frozenset()
+
+    def _check_launches(state: dict, *, expected_count: int | None = None,
+                        extra_allowed: frozenset[str] = frozenset()) -&gt; list[dict]:
+        """Every server started: the signed launch contract, preflight's serving hash, the clock label, and
+        only the intended fake-engine knobs (``extra_allowed``: the fault knobs of the v4 estimate
+        scenarios). T4: no server left behind."""
+        record = state["record"]
+        launches = [json.loads(p.read_text()) for p in sorted(record.glob("launch-*.json"))]
+        if expected_count is not None:
+            assert len(launches) == expected_count, len(launches)
+        allowed_fake = {"FAKE_VLLM_INSTALLED_TREE", "FAKE_VLLM_REAL_PYTHON", "FAKE_VLLM_RECORD_DIR", "FAKE_VLLM_SERVER_PKG",
+                        "FAKE_VLLM_WRAPPER_LOG", *chain.SERVICE_TIME_ENV, *chain.TTFT_DELAY_ENV, "FAKE_VLLM_METRICS_ERROR",
+                        *extra_allowed}
+        for launch in launches:
+            observed = hashlib.sha256(canonicalize_serving_config_from_command(launch["argv"]).encode()).hexdigest()
+            assert observed == state["expected_serving"]
+            assert launch["env"].get("PAPER1_CLOCK_DOMAIN_ID") == "paper1-host-monotonic"
+            assert {k for k in launch["env"] if k.startswith("FAKE_VLLM_")} &lt;= allowed_fake, launch["env"]
+&gt;       assert not list(record.glob("server-*.pid")), "orphaned fake vLLM server"
+E       AssertionError: orphaned fake vLLM server
+E       assert not [PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/record/server-40142.pid')]
+E        +  where [PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/record/server-40142.pid')] = list(&lt;generator object Path.glob at 0x7ffffc039140&gt;)
+E        +    where &lt;generator object Path.glob at 0x7ffffc039140&gt; = glob('server-*.pid')
+E        +      where glob = PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/record').glob
+
+tests/test_t3_rental_day_chain.py:109: AssertionError</failure></testcase><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_estimate_unresolved_on_a_forced_error_rate" time="1258.925" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_estimate_replicates_disagree_when_replicate_2_is_slower" time="340.108" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_estimate_stops_on_a_check_probe_timeout" time="809.152" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_without_a_knob_nothing_is_injected" time="1.302" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_error_every_n_fails_only_every_nth_matching_request" time="1.146" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_slowdown_multiplies_the_service_time_of_matching_requests" time="2.816" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_stall_count_stalls_only_the_first_matching_requests" time="1.667" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_probe_timeout_env_outlasts_the_signed_request_timeout" time="0.005" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_cap_on_the_wire_check_reads_what_the_backend_sent" time="1.290" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_cap_on_the_wire_values_are_the_signed_ones" time="0.001" /><testcase classname="tests.t3_fake_vllm.test_estimate_v4_chain_scenarios" name="test_forced_error_rate_is_unresolved_through_the_real_runtime" time="3.604" /></testsuite></testsuites>

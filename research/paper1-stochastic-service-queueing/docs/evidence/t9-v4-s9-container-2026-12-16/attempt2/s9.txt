@@ -1,0 +1,11 @@
+rc-main rc=1
+2026-12-16T19:14:24Z post-checks (pilot) rc=1
+2026-12-16T19:14:24Z T6 tally rc=0
+2026-12-16T19:14:25Z D4 extract rc=0
+baca15a5dce1d413009643e50f574d9247090bb7154643e8cd1eb59d1a254865  /workspace/s9-evidence.tgz
+
+tests/test_t3_rental_day_chain.py:109: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_t3_rental_day_chain.py::test_full_rental_day_chain_on_linux
+1 failed, 12 passed in 12794.50s (3:33:14)
+S9 EVIDENCE SHA MATCH

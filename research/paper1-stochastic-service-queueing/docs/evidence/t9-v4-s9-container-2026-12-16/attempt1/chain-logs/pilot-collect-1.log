@@ -1,0 +1,6 @@
+rc=143
+
+interrupted run: its worker did not stop within the grace period
+SPOOL ALARM: SpoolSkipped (counted in spool-errors.jsonl; collection continues)
+collect refused: CAMPAIGN_NOT_COMPLETE: final campaign state PARTIAL
+collect stopped: SIGNAL_TERMINATED (SIGTERM); its servers were stopped on the way out. If a server still holds the port, run: paper1ctl stop-owned

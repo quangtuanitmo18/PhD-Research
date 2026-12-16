@@ -1,0 +1,22 @@
+== C3 nofile soft 1048576 hard 1048576
+== nproc 10
+max 100000
+max
+MemTotal:        8126672 kB
+/run/host_mark/Users  461G  435G   27G  95% /workspace
+overlay               453G   32G  398G   8% /
+TARGET     SOURCE                                                                          FSTYPE
+/workspace /run/host_mark/Users[/quangtuan/paper1-builds/t9-v4-s9-container-2026-12-16/ws] fakeowner
+TARGET SOURCE  FSTYPE
+/      overlay overlay
+Linux 6702126312a0 6.12.76-linuxkit #1 SMP Mon Mar 30 09:10:35 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+b248208d21737a5ddfd69bf967bc3b3f9181551feec4647cb7596cbe546ab276  /opt/paper1/environment/nvidia/release.json
+== nvidia-smi: none
+== RUNPOD markers in PID1: 0
+-rw-r--r-- 1 root root 54 Dec 16 08:09 /paper1-local-runner
+T9_LOCAL_DRYRUN
+campaigns
+exports
+hf-cache
+logs
+ 12:29:38 up 0 min,  0 users,  load average: 0.32, 0.07, 0.02

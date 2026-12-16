@@ -1,0 +1,23 @@
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11 SEALED logs/admission/admission-external3b-c-16.jsonl
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-main7b-CL-MIX1-K01-NATURAL_EOS-seed11 NO_BUNDLE
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11 NO_BUNDLE
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed11 SEALED logs/admission/admission-main7b-c-20.jsonl
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed11 SEALED logs/admission/admission-main7b-c-20.jsonl
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c-17.jsonl
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47 SEALED logs/admission/admission-main7b-c-19.jsonl
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11 NO_BUNDLE
+SESSION_STATUS_COUNTS nvidia-campaign-v4-pilot {"NO_BUNDLE": 3, "SEALED": 5}
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11 SEALED logs/admission/admission-external3b-c.jsonl
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47 SEALED logs/admission/admission-main7b-c.jsonl
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c.jsonl
+SESSION_STATUS nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11 SEALED logs/admission/admission-main7b-c.jsonl
+SESSION_STATUS_COUNTS nvidia-campaign-v4-pilot {"SEALED": 4}
+FAIL no orphan, port free, stop-owned rc 0
+PASS W-1 window counts recorded for every run
+PASS warmup_rule names W-1
+PASS R3 cap on the wire (MIX1 NATURAL_EOS 1024 without min_tokens; E1 fixed pairs)
+PASS rehearsal export holds the workload manifest and inventories, chained to the freeze pin
+PASS G3: every Condition C session is sealed
+PASS G5: every KV row has t_mono_ns
+PASS G4: vLLM log cap >= 200 MiB and no truncation marker
+FAIL M1: spool units verify and the L4 scan stayed clean

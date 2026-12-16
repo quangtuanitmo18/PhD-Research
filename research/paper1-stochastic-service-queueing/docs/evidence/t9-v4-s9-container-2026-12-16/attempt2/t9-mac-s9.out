@@ -1,0 +1,17 @@
+c2a7bf2d3bf8d47fe682ad108c702e6f338c3ed0a6ea6e2f6af7c275f49a4aa1  /workspace/t3/docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/s9-container.sh
+3a6250211bea166564b16957f4e64236cabfee2ebf8dd10aadf27c8df48b7d6e  /workspace/t3/tests/test_t3_rental_day_chain.py
+df42903b92be2552854d7cf1a0f21f212b4aa0699eeaea1d9f8c20c67eed6cf9  /workspace/t3/tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py
+s9: 1 windows (created Wed Dec 16 15:40:36 2026)
+2026-12-16T15:40:37Z
+rc-main rc=1
+2026-12-16T19:14:24Z post-checks (pilot) rc=1
+2026-12-16T19:14:24Z T6 tally rc=0
+2026-12-16T19:14:25Z D4 extract rc=0
+baca15a5dce1d413009643e50f574d9247090bb7154643e8cd1eb59d1a254865  /workspace/s9-evidence.tgz
+
+tests/test_t3_rental_day_chain.py:109: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_t3_rental_day_chain.py::test_full_rental_day_chain_on_linux
+1 failed, 12 passed in 12794.50s (3:33:14)
+S9 EVIDENCE SHA MATCH
+t9-mac s9 exit=0
