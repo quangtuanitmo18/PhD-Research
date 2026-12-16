@@ -54,7 +54,7 @@ FAIL M1: spool units verify and the L4 scan stayed clean
 
 - **M1 record:** `verify_status SPOOL_VERIFIED`, units 11, `runs_without_unit []`, `close_units 4`, `post_failure_checks_failed []`.
   - The FAIL comes only from `t9_post_checks.py:235` requiring `close_units == 1`.
-  - Since `24204df` every collect writes a `_close` unit. This run had 4 collect commands writing to the spool: SIGTERM'd collect, resume, SIGKILL resume, E1. Fault-collect accounting is not checked here.
+  - Since `24204df` every collect writes a `_close` unit, and the chain runs several collects against the spool. Which collects wrote the 4 units was not checked.
   - The expectation is unchanged and awaits the reviewer's ruling.
 - **No orphan:** `server_pid_files []`, `vllm_processes []`, `port_8000_free true`, `stop_owned_rc 0`.
 
