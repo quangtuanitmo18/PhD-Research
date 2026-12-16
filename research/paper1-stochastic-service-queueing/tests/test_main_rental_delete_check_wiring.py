@@ -33,7 +33,7 @@ def test_driver_has_the_step_calling_mr_checks():
 
 def _run(tmp_path, *args):
     env = {**os.environ, "MR_DIR": str(tmp_path / "mr"), "MR_CAMPAIGN_ID": BASE3[0], "HOME": str(tmp_path / "home"),
-           "MR_COPIES_ROOT": str(tmp_path / "copies"), "MR_PY": os.environ.get("MR_PY", "python3")}
+           "MR_COPIES": str(tmp_path / "copies"), "MR_PY": os.environ.get("MR_PY", "python3")}
     return subprocess.run(["bash", str(SCRIPTS / "mr-mac.sh"), *args], env=env, capture_output=True, text=True, check=False)
 
 

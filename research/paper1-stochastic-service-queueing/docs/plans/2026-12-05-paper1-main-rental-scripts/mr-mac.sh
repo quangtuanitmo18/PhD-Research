@@ -20,7 +20,7 @@
 #   mr-mac.sh verify-copy-log <campaign> <rc>   append `verify-copy <campaign> rc=<rc>` to $MR_DIR/verify-copy.log (one line per
 #                                      verify-copy run; call it with the rc of that run)
 #   mr-mac.sh delete-check [root] [log]  P1 R21 pod delete check: mr_checks.py delete-check on the Mac copies root (default
-#                                      $MR_COPIES_ROOT = $HOME/paper1-results; ledgers at <root>/<id>/manifest/campaign-ledger.json)
+#                                      $MR_COPIES (operator sheet, no default); ledgers at <root>/<id>/manifest/campaign-ledger.json)
 #                                      and the verify-copy log (default $MR_DIR/verify-copy.log); exit 0 pass, 3 fail. R22 only on 0
 # A FINAL spool's member names and sizes are never printed: counts and pass/fail only. A leftover SEAL_FAILED session
 # blocks qualify for the life of that campaign. MR_DRYRUN=1 prints the remote commands instead of running them.
@@ -129,7 +129,7 @@ verify-copy-log)
   printf 'verify-copy %s rc=%s\n' "${1:?campaign}" "${2:?rc}" >> "$MR_DIR/verify-copy.log" && echo "verify-copy-log: $1 rc=$2" ;;
 delete-check)
   [ -f "${2:-$MR_DIR/verify-copy.log}" ] || { echo "STOP: no verify-copy log ${2:-$MR_DIR/verify-copy.log}"; exit 3; }
-  $CHK delete-check "${1:-${MR_COPIES_ROOT:-$HOME/paper1-results}}" "${2:-$MR_DIR/verify-copy.log}"; exit $? ;;
+  $CHK delete-check "${1:-${MR_COPIES:?MR_COPIES (operator sheet): the folder of verified campaign copies}}" "${2:-$MR_DIR/verify-copy.log}"; exit $? ;;
 handover) $CHK handover "$MR_DIR" "$@" ;;
 *) echo "unknown subcommand $cmd (see the header)"; exit 2 ;;
 esac
