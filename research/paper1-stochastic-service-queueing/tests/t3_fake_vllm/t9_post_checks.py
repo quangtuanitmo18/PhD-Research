@@ -215,24 +215,87 @@ def g4_cap(camp: Path) -> tuple[bool, dict]:
     return VLLM_LOG_CAP_BYTES >= _LOG_CAP_MIN_BYTES and truncated == 0, rec
 
 
-def m1_spool(spool_dir: Path, ledger: dict) -> tuple[bool, dict]:
-    """M1: the spool verifies, every terminal run has a unit, there is one _close unit, and no run was
-    failed by the L4 post-failure scan (POST_FAILURE_CHECKS_FAILED)."""
+# The collect steps of the S9 chain on the pilot campaign; each writes logs/<name>.log whose first line is rc=<n>.
+CHAIN_COLLECT_STEPS = ("pilot-collect-1", "pilot-collect-2", "pilot-sigkill", "pilot-sigkill-resume",
+                       "pilot-e1", "pilot-fault")
+
+
+def classify_collect_log(text: str) -> str:
+    """'sigkill' (rc -9), 'failed' ("collect failed:" in the log), else 'normal' (incl. rc 143 / rc 2 refusals)."""
+    first = text.splitlines()[0].strip() if text else ""
+    if first == "rc=-9":
+        return "sigkill"
+    if "collect failed:" in text:
+        return "failed"
+    return "normal"
+
+
+def attribute_units(units: list[tuple[int, object, float]], steps: list[tuple[str, str, float]]) -> dict:
+    """Attribute spool units (seq, run_id, mtime) to steps (name, kind, log mtime = step end).
+
+    A unit belongs to the first step, in end-time order, whose log was written at or after the unit. A unit
+    newer than every log is unattributed. Returns {step: {"kind", "run_units", "close_units"}, "unattributed": [seq]}.
+    """
+    ordered = sorted(steps, key=lambda s: s[2])
+    out: dict = {name: {"kind": kind, "run_units": [], "close_units": []} for name, kind, _ in ordered}
+    unattributed: list[int] = []
+    for seq, run_id, mtime in sorted(units):
+        owner = next((name for name, _, end in ordered if end >= mtime), None)
+        if owner is None:
+            unattributed.append(seq)
+        else:
+            out[owner]["close_units" if run_id is None else "run_units"].append(seq)
+    out["unattributed"] = unattributed
+    return out
+
+
+def m1_spool(spool_dir: Path, ledger: dict, logs_dir: Path | None = None,
+             step_names: tuple[str, ...] = CHAIN_COLLECT_STEPS) -> tuple[bool, dict]:
+    """M1: the spool verifies, every terminal run has a unit, no run was failed by the L4 scan, and the close
+    units match the collect steps (round 28 B): expected = collect steps that ended normally (read from each
+    step's own log; SIGKILL and "collect failed" steps do not count and wrote 0 close units); every run unit is
+    followed by a later close unit."""
     from paper1.nvidia_spool import verify_spool
 
     spool_dir = Path(spool_dir)
     status = str(verify_spool(spool_dir).get("status"))
-    unit_runs: list[object] = []
+    units: list[tuple[int, object, float]] = []
     for inv in sorted(spool_dir.glob("*.inventory.json")):
-        unit_runs.append(json.loads(inv.read_text(encoding="utf-8")).get("run_id"))
+        doc = json.loads(inv.read_text(encoding="utf-8"))
+        units.append((int(doc.get("seq")), doc.get("run_id"), inv.stat().st_mtime))
+    unit_runs = [u[1] for u in units]
     terminal = [rid for rid, r in ledger["runs"].items() if r.get("status") in _TERMINAL]
     without_unit = [rid for rid in terminal if rid not in unit_runs]
     close_units = sum(1 for r in unit_runs if r is None)
     l4 = [rid for rid, r in ledger["runs"].items()
           if str(r.get("reason") or "").startswith("POST_FAILURE_CHECKS_FAILED")]
+
+    missing_logs: list[str] = []
+    steps: list[tuple[str, str, float]] = []
+    for name in step_names:
+        path = Path(logs_dir) / f"{name}.log" if logs_dir is not None else None
+        if path is None or not path.is_file():
+            missing_logs.append(name)
+            continue
+        steps.append((name, classify_collect_log(path.read_text(encoding="utf-8", errors="replace")),
+                      path.stat().st_mtime))
+    expected = sum(1 for _, kind, _ in steps if kind == "normal")
+    attribution = attribute_units(units, steps)
+    unattributed = attribution.pop("unattributed")
+    bad_steps = {n: v["close_units"] for n, v in attribution.items() if v["kind"] != "normal" and v["close_units"]}
+    # every run unit must be followed by a later close unit (seq order)
+    close_seqs = [s for s, r, _ in units if r is None]
+    uncovered = [s for s, r, _ in units if r is not None and not any(c > s for c in close_seqs)]
     rec = {"verify_status": status, "units": len(unit_runs), "runs_without_unit": without_unit,
-           "close_units": close_units, "post_failure_checks_failed": l4}
-    return status == "SPOOL_VERIFIED" and not without_unit and close_units == 1 and not l4, rec
+           "close_units": close_units, "expected_close_units": expected, "missing_logs": missing_logs,
+           "step_kinds": {n: v["kind"] for n, v in attribution.items()},
+           "units_per_step": {n: {"run_units": v["run_units"], "close_units": v["close_units"]}
+                              for n, v in attribution.items()},
+           "unattributed_units": unattributed, "close_units_in_failed_steps": bad_steps,
+           "run_units_after_last_close": uncovered, "post_failure_checks_failed": l4}
+    ok = (status == "SPOOL_VERIFIED" and not without_unit and not l4 and not missing_logs
+          and close_units == expected and not unattributed and not bad_steps and not uncovered)
+    return ok, rec
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -299,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
         ("G3: every Condition C session is sealed", g3_sealed(camp)),
         ("G5: every KV row has t_mono_ns", g5_mono(camp)),
         ("G4: vLLM log cap >= 200 MiB and no truncation marker", g4_cap(camp)),
-        ("M1: spool units verify and the L4 scan stayed clean", m1_spool(spool_dir, ledger)),
+        ("M1: spool units verify and the L4 scan stayed clean", m1_spool(spool_dir, ledger, camp.parents[1] / "logs")),
     ):
         checks[label] = passed
         out.setdefault("evidence_integrity", {})[label] = rec_

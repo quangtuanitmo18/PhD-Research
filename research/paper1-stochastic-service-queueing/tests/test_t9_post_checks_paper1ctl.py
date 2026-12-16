@@ -109,7 +109,11 @@ def test_m1_passes_for_a_complete_verified_spool(tmp_path: Path) -> None:
     t.add_run("r1")
     t.add_run("r2", status="FAILED")
     t.writer().spool_pending(closing=True)
-    ok, rec = pc.m1_spool(t.spool, json.loads((t.root / "manifest" / "campaign-ledger.json").read_text()))
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "pilot-collect-1.log").write_text("rc=0\n", encoding="utf-8")  # written after the units
+    ok, rec = pc.m1_spool(t.spool, json.loads((t.root / "manifest" / "campaign-ledger.json").read_text()),
+                          logs, step_names=("pilot-collect-1",))
     assert ok is True, rec
     assert rec["close_units"] == 1 and rec["runs_without_unit"] == []
 
