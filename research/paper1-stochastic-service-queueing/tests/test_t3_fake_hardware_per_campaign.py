@@ -152,3 +152,28 @@ def test_the_rehearsal_seam_uses_the_campaign(monkeypatch, tmp_path):
     assert seen["smi"] == mp.per_capture_answers(FINAL, 1)["nvidia-smi"]
     assert seen["logs"] == mp.per_capture_answers(FINAL, 1)["logs"]
     assert seam.next_capture(Path(tmp_path), FINAL) == 2
+
+
+def test_the_rehearsal_seam_on_linux_leaves_the_image_identity_to_the_real_probe(monkeypatch, tmp_path):
+    """Container dry-run 2026-12-16: in the image under test (and on the T9 pod) the receipt at
+    ``/workspace/release-build-receipt.json`` names that image, so a faked identity (``mac_probes.IMAGE_IDENTITY``,
+    the 2d digest) refused ``CONTAINER_RUNTIME_IDENTITY_MISMATCH``. On Linux the seam answers no identity probe."""
+    import paper1.nvidia_commands as cmds
+    import paper1.nvidia_qualification as q
+    from tests.t3_fake_vllm import rehearsal_three_campaigns as rh
+
+    seen = {}
+    monkeypatch.setenv("FAKE_VLLM_RECORD_DIR", str(tmp_path))
+    monkeypatch.delenv(seam.LOCAL_FAKE_HARDWARE_ENV, raising=False)
+    monkeypatch.setattr(rh.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(q, "make_system_probe_runner", lambda **kw: (lambda cmd: f"REAL:{cmd}"))
+
+    def fake_campaign_main(argv):
+        run = q.make_system_probe_runner()
+        seen.update({k: run(k) for k in (*mp.IMAGE_IDENTITY, "nvidia-smi")})
+        return 0
+
+    monkeypatch.setattr(cmds, "campaign_main", fake_campaign_main)
+    assert rh.preflight_seam_main([str(tmp_path / "root"), str(tmp_path / "release.json"), FINAL]) == 0
+    assert {k: seen[k] for k in mp.IMAGE_IDENTITY} == {k: f"REAL:{k}" for k in mp.IMAGE_IDENTITY}
+    assert seen["nvidia-smi"] == mp.per_capture_answers(FINAL, 1)["nvidia-smi"]  # the GPU stays faked

@@ -55,10 +55,12 @@ replacement selection).
 Every step is the production command in its own process (``chain._run``), like ``tests/t3_fake_vllm/chain.py``.
 The seams are the ones the T3 chain already uses, parameterized by campaign:
 
-- preflight's probe runner (``preflight_seam``). In the local container the image (2k) is older than
-  the code under test, so the container-image identity probe is answered as on the Mac
-  (``mac_probes.IMAGE_IDENTITY``); the GPU probes and, with ``T3_LOCAL_FAKE_HARDWARE=1`` and the
-  local-runner marker, vCPU/RAM/disk are faked as in the T9 dry-runs;
+- preflight's probe runner (``preflight_seam``). On the Mac the container-image identity probe is answered
+  from ``mac_probes.IMAGE_IDENTITY``; on Linux (the image container, the T9 pod) it is the real probe (build
+  receipt at ``/workspace/release-build-receipt.json`` against the image's baked release), as in
+  ``preflight_seam.main`` (container dry-run 2026-12-16: the faked 2d digest refused
+  ``CONTAINER_RUNTIME_IDENTITY_MISMATCH`` against the receipt of the image under test); the GPU probes and,
+  with ``T3_LOCAL_FAKE_HARDWARE=1`` and the local-runner marker, vCPU/RAM/disk are faked as in the T9 dry-runs;
 - collect's target-override test hook (``reduced_collect``): ``run_ids`` plus the attempt budget and
   completion target overrides, in-process, never written to a file.
 
@@ -154,9 +156,8 @@ def preflight_seam_main(argv: list[str]) -> int:
     capture = next_capture(record_dir, campaign)
     if platform.system() == "Darwin":
         answers = faked_answers(IMAGE_IDENTITY, campaign_id=campaign, capture=capture)
-    else:
-        answers = {**linux_answers(campaign_id=campaign, capture=capture),
-                   **{k: str(v) for k, v in IMAGE_IDENTITY.items()}}
+    else:  # the real image-identity probe (module docstring; container dry-run 2026-12-16)
+        answers = linux_answers(campaign_id=campaign, capture=capture)
 
     def make(**kw: Any) -> Callable[[str], str]:
         return mac_probe_runner(real_make(**kw), answers, VLLM_HELP)
