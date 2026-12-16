@@ -1263,3 +1263,29 @@ venv whose `.pth` ends at the G1 worktree); also `tests/in_image_suite.txt:42`, 
 `baseline-failures.txt`. **The next G1 goes red unless** the G1 procedure (i) sets `T3_HARNESS_VENV` to a venv whose `.pth` ends
 at the G1 worktree `src`, (ii) runs `prepare-assets` for the new descriptor, (iii) has port 8000 free. No code change. The shared
 `t3-harness-venv` is left as is.
+
+### Round-31 A.1 status (2026-12-17). The researcher chose **(B) with 12 blocks** (chat, 2026-12-17).
+
+- **Draft Category B addendum** (records `25c97aa`): `docs/decisions/2026-12-17-paper1-qualify-overhead-gate-12-blocks-addendum.md`
+  on `feature/paper1-v4-run-limits`. (i) 12 blocks per cell = the six permutations twice; t(0.95; 11) = 1.7958848187;
+  thresholds, 90 % level, 64 measured / 20 setup unchanged. (ii) At most one re-qualify per campaign after
+  `BA_FIDELITY_OUT_OF_BOUNDS_*`; second refusal -> stop and ask; every attempt kept and listed; DEV-before-data the same.
+  (iii) Reasons with numbers, the post-hoc nature stated (source design `:127` "no extra block ... after results are
+  inspected"; twelve blocks "deferred" `:47`). (iv) No host-screen threshold. Not signed; no code changed.
+- **Simulation at 12 blocks** (`fb3dd21`, `docs/evidence/qualify-ba-gate-risk-2026-12-17/ba_boot12.py/.out`; the release
+  formula, n = 6 bounds checked equal to the release function; both ratios and C/B together; B = 20 000):
+  pilot-2 P(qualify refused) bootstrap 0.466 / 0.102 / 0.019 and normal-on-log 0.793 / 0.289 / 0.078 at 6 / 12 / 18 blocks;
+  rental 1 0.000 everywhere. Power reproduces the reviewer (true 1.05 -> 0.95 at every n; sd 0.0457 true 1.00 -> 0.485 / 0.058
+  / 0.006). **Finding: the reviewer's 0.058 at 12 blocks assumes one ratio and a true B/A of 1.00; with the measured point
+  1.011 and both ratios, a pilot-2-like host gives about 6–29 % per qualify at 12 blocks (18 blocks: 0.5–8 %).** Limits: the
+  bootstrap draws 12 from 6 measured blocks (optimistic); the normal model takes 1.011 as the truth (pessimistic if the
+  truth is 1.00). Asked in the addendum §5 whether 12 stays; recommendation not changed by me.
+- **Time** (pilot-2 B.5): +9 100 s ≈ +2.53 h per two-model qualify (7B +1.47 h, 3B +1.06 h). Expected qualify DEV and DEV-3B
+  5.1 h, FINAL 6.45 h, replacement 4.93 h; caps 7.7 / 7.7 / 9.7 / 7.4 h. Expected whole rental +7.6 h (≈ 140.5–146.4 h);
+  whole cap 242.1 + 11.4 = 253.5 h / 555.2 USD; re-qualifies not inside (addendum §5 question 2).
+- **Host screen is description only** (`64488f7`): `mr-mac.sh host-screen` writes the screen JSON to `$MR_DIR/host-screen/`,
+  prints the verdict and exits 0 for HOST_OK, HOST_NOISY and INCOMPLETE; only a usage error stops. The sheet never had a
+  HOST_NOISY stop line (P1 has no host-screen row yet; to add with the P1 qualify rows after signature). Test red, then green;
+  host screen + delete-check wiring + checks 62 passed. Note: `mr_host_screen.py` reads blocks 0–5; after the 12-block change
+  it must read all blocks (part of A.2).
+- Not done before the signature (A.2, A.3): code change, re-sync, G1, build, container S5, T9; P1 qualify caps and counts.
