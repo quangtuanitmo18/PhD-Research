@@ -920,3 +920,22 @@ P1 expected ETA reading (i) 40.55 / 17.03 h refused, reading (ii) 29.49 h margin
 recommendation (a): raise P1 cost approvals to about 73 h / 26.7 h; blocks P1 signature); D (four questions verbatim);
 B.2 (no reference uses tag 0.1.0; template `uqi81i3e8t` created by digest `8cfe7a89…` and read back; P1 §1 / §3.4 item 8
 still "TO BE FILLED", to be filled with `8cfe7a89…` and `uqi81i3e8t` in the P1 final draft).
+
+**Round-26 status, addendum (S9 agent report, after 579cb14; verified: commits 4d784b4, 53c054a touch no file of
+release.json file_digests).** S9 in the image container: **FAIL after two attempts** (13 tests each, 0 skipped).
+- Attempt 1: cause found, test-side — `test_full_rental_day_chain_on_linux` built `argv[:-3] + [ids, …]`, written before
+  `24204df` (2026-12-05) added the spool argument, so run ids landed in the attempt-budget slot (`ValueError`). The
+  Linux chain test had not run since then (it skips on the Mac). Fixed in `4d784b4` (helper `chain.with_run_ids`).
+- Attempt 2 (12 794 s): 12 passed, 1 failed — the same test passed SIGKILL, E1 and cap-on-the-wire, then failed its last
+  check after the `/metrics` fault collect: a fake server got SIGTERM 1.7 s after launch, did not run its cleanup and
+  left `server-40142.pid`; no process left (`ps`); port state not verified (no `ss`/`netstat` in the image). **Cause
+  open:** emulation slowness against the production 5 s SIGTERM→SIGKILL wait (`nvidia_runtime.py`), or a change in the
+  release's stop path since the 2k T9 (which passed this stage natively).
+- Pilot post-checks: M1 fails in both attempts because `tests/t3_fake_vllm/t9_post_checks.py:235` expects exactly one
+  `_close` unit, while every collect now writes one (attempt 2: 4 units, spool verified); "no orphan" fails in attempt 2
+  on the same stale pid file. Not changed (expected value; needs a ruling).
+- Values the agent set without a ruling: checkpoint 8 h (was 12 h); delete-check counts 4 verify-copies (was 5; the pilot
+  rehearsal export is now made on the Mac).
+- Any later pod bundle that carries `tests/test_t3_rental_day_chain.py` must be cut at or after `4d784b4`.
+Evidence `docs/evidence/t9-v4-s9-container-2026-12-16/`; workspaces kept under
+`~/paper1-builds/t9-v4-s9-container-2026-12-16/` (2 × 1.5 GB).
