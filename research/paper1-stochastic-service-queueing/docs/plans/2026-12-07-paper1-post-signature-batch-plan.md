@@ -939,3 +939,12 @@ release.json file_digests).** S9 in the image container: **FAIL after two attemp
 - Any later pod bundle that carries `tests/test_t3_rental_day_chain.py` must be cut at or after `4d784b4`.
 Evidence `docs/evidence/t9-v4-s9-container-2026-12-16/`; workspaces kept under
 `~/paper1-builds/t9-v4-s9-container-2026-12-16/` (2 × 1.5 GB).
+
+**Round-26 status, S9 cause (2026-12-16, focused reproduction, researcher approved "Run the reproduction").** Cause found,
+test-side: the stale `server-40142.pid` is the server orphaned at the D-1 SIGKILL stage (not the `/metrics` stage).
+The release pipes the server's stdout/stderr to the collect process; after collect is SIGKILLed, the fake server's
+`finally` hits `BrokenPipeError` on its first `print` (added with the separate fake engine after 2k) and never unlinks
+the pid file. Reproduced 3/3 in the image container and natively on the Mac; with the parent alive, 9/9 clean stops in
+≤ 0.11 s under emulation. Not a release defect, not emulation. Evidence `docs/evidence/t9-v4-s9-stale-pid-repro-2026-12-16/`.
+Proposed test-side fix (not applied): the fake server's `finally` survives a closed stderr. M1's `_close` expectation
+still needs a ruling.

@@ -1,0 +1,1 @@
+{"mode": "kill_parent", "dead_within_5s": true, "t_s": 0.27, "events": ["signal_15"], "stale_pid": ["server-44697.pid"]}

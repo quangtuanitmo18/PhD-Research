@@ -1,0 +1,5 @@
+{"mode": "kill_parent", "dead_within_5s": true, "t_s": 0.27, "events": ["signal_15"], "stale_pid": ["server-9.pid"]}
+{"mode": "kill_parent", "dead_within_5s": true, "t_s": 0.26, "events": ["signal_15"], "stale_pid": ["server-9.pid"]}
+{"mode": "kill_parent", "dead_within_5s": true, "t_s": 0.26, "events": ["signal_15"], "stale_pid": ["server-9.pid"]}
+{"mode": "keep_parent", "dead_within_5s": false, "t_s": 5.03, "events": ["signal_15", "finally_end"], "stale_pid": []}
+{"mode": "keep_parent", "dead_within_5s": false, "t_s": 5.05, "events": ["signal_15", "finally_end"], "stale_pid": []}
