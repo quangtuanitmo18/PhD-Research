@@ -1,0 +1,25 @@
+[2026-12-16T08:09:58Z] service-profile: INFO rc=0 6s
+[2026-12-16T08:09:58Z] environment: INFO rc=0 0s
+[2026-12-16T08:10:05Z] nvidia-campaign-v4-dev.init: PASS rc=0 8s
+[2026-12-16T08:10:56Z] nvidia-campaign-v4-dev.preflight: PASS rc=0 51s
+[2026-12-16T08:10:59Z] nvidia-campaign-v4-dev.stage-qualify: PASS rc=0 2s
+[2026-12-16T08:10:59Z] nvidia-campaign-v4-dev.install-qualify: PASS rc=0 1s
+[2026-12-16T08:11:00Z] nvidia-campaign-v4-dev.sign-qualify: PASS rc=0 0s
+[2026-12-16T08:27:02Z] nvidia-campaign-v4-dev.qualify: PASS rc=0 962s
+[2026-12-16T08:27:04Z] nvidia-campaign-v4-dev.stage-estimate: PASS rc=0 2s
+[2026-12-16T08:27:05Z] nvidia-campaign-v4-dev.install-estimate: PASS rc=0 1s
+[2026-12-16T08:27:05Z] nvidia-campaign-v4-dev.sign-estimate: PASS rc=0 0s
+[2026-12-16T08:44:15Z] nvidia-campaign-v4-dev.estimate: PASS rc=0 1031s
+[2026-12-16T08:45:29Z] nvidia-campaign-v4-dev.candidate-main: PASS rc=0 74s
+[2026-12-16T08:45:30Z] nvidia-campaign-v4-dev.sign-approvals: PASS rc=0 0s
+[2026-12-16T08:45:30Z] nvidia-campaign-v4-dev.sign-main: PASS rc=0 0s
+[2026-12-16T08:47:25Z] nvidia-campaign-v4-dev.freeze: PASS rc=0 116s
+[2026-12-16T08:47:26Z] nvidia-campaign-v4-dev.rehearsal-hash-before: PASS rc=0 1s
+[2026-12-16T08:47:28Z] nvidia-campaign-v4-dev.rehearsal-init: PASS rc=0 2s
+[2026-12-16T09:05:36Z] nvidia-campaign-v4-dev.rehearsal-collect: PASS rc=0 1088s
+[2026-12-16T09:05:37Z] nvidia-campaign-v4-dev.rehearsal-stop-owned: PASS rc=0 1s
+[2026-12-16T09:05:37Z] nvidia-campaign-v4-dev.rehearsal-verify: PASS rc=0 1s
+[2026-12-16T09:05:39Z] nvidia-campaign-v4-dev.rehearsal-export: PASS rc=0 2s
+[2026-12-16T09:05:41Z] nvidia-campaign-v4-dev.rehearsal-verify-copy: PASS rc=0 2s
+[2026-12-16T09:05:42Z] nvidia-campaign-v4-dev.rehearsal-check: PASS rc=0 0s
+S5R_6RUN ok=True front_to_freeze_s=2247.5 s5r_s=1096.6

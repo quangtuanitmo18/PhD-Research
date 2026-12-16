@@ -1,0 +1,13 @@
+#!/bin/bash
+# Local dry-run shim (Mac only): t9-mac.sh's ssh_pod -> docker exec into the dry-run container, with an
+# SSH-like environment (no image ENV), since no port is published to the host.
+CID=$(cat "$HOME/paper1-builds/t9-v4-container-dryrun-2026-12-16-6run/mac/container-id.txt")
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o|-p|-i|-P) shift 2 ;;
+    -*) shift ;;
+    *) shift; break ;;   # destination
+  esac
+done
+exec docker exec -i "$CID" env -i HOME=/root USER=root LOGNAME=root SHELL=/bin/bash \
+  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin bash -c "$*"

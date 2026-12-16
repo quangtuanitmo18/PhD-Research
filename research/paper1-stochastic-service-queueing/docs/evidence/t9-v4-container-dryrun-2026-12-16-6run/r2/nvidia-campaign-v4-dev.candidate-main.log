@@ -1,0 +1,7 @@
+$ /opt/paper1-harness-venv/bin/python /opt/paper1/environment/nvidia/prepare-operator-inputs.py candidate-main --campaign nvidia-campaign-v4-dev --root /workspace/r2/campaigns --cost-approval /workspace/r2/campaigns/nvidia-campaign-v4-dev/manifest/operator-cost-approval.json --output-dir /workspace/r2/campaigns/nvidia-campaign-v4-dev/manifest/prepared-main --timing-prior /workspace/t3/tests/data/pilot2-timing-prior.json
+rc=0
+--- stdout
+{"approvals_request_path": "/workspace/r2/campaigns/nvidia-campaign-v4-dev/manifest/prepared-main/approvals.request.json", "campaign_id": "nvidia-campaign-v4-dev", "candidate_main_path": "/workspace/r2/campaigns/nvidia-campaign-v4-dev/manifest/prepared-main/candidate-main.json", "feasibility_report_path": "/workspace/r2/campaigns/nvidia-campaign-v4-dev/manifest/prepared-main/feasibility-report.json", "main_authorization_request_path": "/workspace/r2/campaigns/nvidia-campaign-v4-dev/manifest/prepared-main/main-authorization.request.json", "manifest_sha256": "ccdbcffb05965d89fb85b9b03640661932a01b637ccc4d6514ce4968cec7b776", "schema_version": "paper1-nvidia-prepared-candidate-main-v1"}
+
+--- stderr
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.

@@ -1,0 +1,32 @@
+{
+  "ceiling": {
+    "ceiling_requests_per_s": 142.18,
+    "client": {
+      "client_latency_ms_median": 6.962916,
+      "client_latency_ms_p99": 7.99875,
+      "completed": 712,
+      "errors": 0,
+      "k": 16,
+      "mode": "closed_loop",
+      "requests_per_s": 142.18,
+      "sse_chunks_per_s": 145589.9,
+      "tokens": 1024,
+      "wall_s": 5.01
+    },
+    "persist": {
+      "bound_requests_per_s": 767.4,
+      "calls": 50,
+      "campaign_dir": "/workspace/r2/ceiling-probe",
+      "persist_ms_max": 2.345,
+      "persist_ms_median": 0.652,
+      "persist_ms_p90": 0.981,
+      "persist_ms_p99": 1.462
+    }
+  },
+  "ceiling_requests_per_s": 142.18,
+  "env": {
+    "FAKE_VLLM_BASE_MS": "1000",
+    "FAKE_VLLM_PER_TOKEN_MS": "0.4"
+  },
+  "profile": "scenario"
+}

@@ -1,0 +1,21 @@
+88967477d8bbfbe1ab9b1141137143e2a185fee9f7bf74b339df92bfe1b84389  t3-tests.tgz
+a4af76c72994bf4bb3c8006ffbb8b762ea751b834a388411eccd7b0f3183332e  release-build-receipt.json
+analysis
+configs
+docs
+tests
+fake nvidia-smi executable
+Activate with: source t3-venv/bin/activate
+ + iniconfig==2.3.1
+ + packaging==26.4
+ + pluggy==1.7.0
+ + pygments==2.21.0
+ + pytest==9.1.1
+pytest 9.1.1 paper1 /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py
+total 56
+-rwxrwxr-x 1 root root  1170 Dec 16 08:09 admission_check.sh
+-rwxrwxr-x 1 root root  4284 Dec 16 08:09 after-t9.sh
+-rw-rw-r-- 1 root root  1377 Dec 16 08:09 lag_probe.py
+-rwxrwxr-x 1 root root  8792 Dec 16 08:09 run-t9.sh
+-rwxrwxr-x 1 root root 17000 Dec 16 08:09 t9-mac.sh
+-rw-rw-r-- 1 root root  6528 Dec 16 08:09 t9_d4_extract.py

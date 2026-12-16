@@ -123,12 +123,14 @@ def _go(price: str, balance: str) -> subprocess.CompletedProcess:
 def test_go_check_restates_cost_and_cap_when_the_price_differs() -> None:
     same = _go("1.28", "100")
     assert same.returncode == 0 and "PRICE DIFFERS" not in same.stdout
-    # reviewer round-23 C.4: the expected cost includes S5r (container dry-run 2026-12-16)
-    assert ("expected 10.65 h (S1-S11 10.50 h + S5r DEV rehearsal 0.15 h) x 1.31 = 13.95 USD; "
-            "hard cap 16 h x 1.31 = 20.96 USD") in same.stdout
+    # reviewer round-24 ruling D: S5 = container 16 531 s x 1.12 = 5.14 h, S5r = 6-run container 1 096.6 s x 1.12 =
+    # 0.34 h, the other steps 6.00 h; cap = 1.5 x 11.48 = 17.22 rounded up to the hour = 18 h
+    assert ("expected 11.48 h (S1-S11 without S5 6.00 h + S5 5.14 h + S5r DEV rehearsal 0.34 h) x 1.31 = 15.04 USD; "
+            "hard cap 18 h x 1.31 = 23.58 USD") in same.stdout
+    assert "balance needed: at least the hard cap, 23.58 USD at 1.31 USD/h; the go names the 18 h cap" in same.stdout
     other = _go("1.50", "100")
     assert other.returncode == 0 and "PRICE DIFFERS FROM THE SHEET (1.28 USD/h)" in other.stdout
-    assert "hard cap 16 h x 1.53 = 24.48 USD" in other.stdout
+    assert "hard cap 18 h x 1.53 = 27.54 USD" in other.stdout
     low = _go("1.28", "20")
     assert low.returncode == 3 and "STOP: balance below the hard cap" in low.stdout
 
@@ -362,9 +364,24 @@ def test_close_units_are_counted_per_collect_command(tmp_path: Path) -> None:
 # ---- round 20 (reviewer round-20 ruling B.3, B.4, C.0 (a) 4) ---------------------------------------------------------
 
 def _round23_go_check_line(line: str) -> bool:
-    """A line of the go-check block that the round-23 S5r addition (C.4) may change."""
-    return (line.startswith(("SHEET_RATE_USD_H=", "BASE_H=", "# expected = S1-S11", "# container dry-run of 2026-12-16"))
-            or "awk -v p=" in line or "-v base=" in line or 'printf "expected' in line)
+    """A line of the go-check block that the round-23 S5r addition (C.4) or the round-24 cap rule (D) may change."""
+    return (line.startswith(("SHEET_RATE_USD_H=", "BASE_H=", "# expected = S1-S11", "# container dry-run of 2026-12-16",
+                             "# reviewer round-24 ruling D", "# without S5r", "# 0.34 h)"))
+            or "awk -v p=" in line or "-v base=" in line or 'printf "expected' in line
+            or 'printf "balance needed' in line or "T9_HARD_CAP_UTC:?set T9_HARD_CAP_UTC (pod RUNNING + 18 h)" in line
+            or "T9_HARD_CAP_UTC:?set T9_HARD_CAP_UTC (pod RUNNING + 16 h)" in line)
+
+
+def test_the_go_check_cap_follows_the_round24_rule() -> None:
+    """Reviewer round-24 ruling D: cap = 1.5 x expected rounded up to the hour; at most 18 h without asking again."""
+    import math
+
+    text = (SCRIPTS / "t9-mac.sh").read_text(encoding="utf-8")
+    vals = {k: float(v) for k, v in re.findall(r"\b(BASE_H|S5_H|S5R_H|EXPECTED_H|CAP_H)=([0-9.]+)", text)}
+    assert round(1.12 * 16531 / 3600, 2) == vals["S5_H"]  # container S5 without S5r (dry-run 2026-12-16) x 1.12
+    assert round(1.12 * 1096.6 / 3600, 2) == vals["S5R_H"]  # 6-run S5r (container dry-run 2026-12-16-6run) x 1.12
+    assert round(vals["BASE_H"] + vals["S5_H"] + vals["S5R_H"], 2) == vals["EXPECTED_H"]
+    assert vals["CAP_H"] == math.ceil(1.5 * vals["EXPECTED_H"]) <= 18
 
 
 def test_the_round20_set_differs_from_round19_only_where_the_ruling_says() -> None:

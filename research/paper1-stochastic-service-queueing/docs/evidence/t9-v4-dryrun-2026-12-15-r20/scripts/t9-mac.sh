@@ -33,20 +33,22 @@ MR="$P1/docs/plans/2026-12-05-paper1-main-rental-scripts/mr-mac.sh"   # the real
 PY_MAC=/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python
 REV7B=a09a35458c702b33eeacc393d103063234e8bc28
 REV3B=aa8e72537993ba99e69dfaafa59ed015b17504d1
-SHEET_RATE_USD_H=1.28; STORAGE_USD_H=0.03; CAP_H=16
-# expected = S1-S11 of the sheet (10.5 h) + S5r, the DEV rehearsal inside S5 (reviewer round-23 C.4: 0.15 h, from the
-# container dry-run of 2026-12-16, docs/evidence/t9-v4-container-dryrun-2026-12-16/); 1.5 x 10.65 = 15.98 -> cap 16 h
-BASE_H=10.5; S5R_H=0.15; EXPECTED_H=10.65
+SHEET_RATE_USD_H=1.28; STORAGE_USD_H=0.03; CAP_H=18
+# reviewer round-24 ruling D: expected = the sheet's steps other than S5 (6.00 h) + S5 (container dry-run 2026-12-16
+# without S5r, 16 531 s x 1.12 = 5.14 h) + S5r (6-run set, container dry-run 2026-12-16-6run, 1 096.6 s x 1.12 =
+# 0.34 h) = 11.48 h; hard cap = 1.5 x 11.48 = 17.22, rounded up to the hour = 18 h
+BASE_H=6.00; S5_H=5.14; S5R_H=0.34; EXPECTED_H=11.48
 R2_CAMPAIGNS="nvidia-campaign-v4-dev nvidia-campaign-v4-dev-3b nvidia-campaign-v4-dev-topup nvidia-campaign-v4-final"
 KNOWN=${T9_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}
 
 if [ "$STEP" = go-check ]; then
   price=${2:?usd per hour of the day}; balance=${3:?balance usd}
   awk -v p="$price" -v b="$balance" -v s="$SHEET_RATE_USD_H" -v st="$STORAGE_USD_H" -v e="$EXPECTED_H" -v c="$CAP_H" \
-      -v base="$BASE_H" -v s5r="$S5R_H" 'BEGIN {
+      -v base="$BASE_H" -v s5="$S5_H" -v s5r="$S5R_H" 'BEGIN {
     eff = p + st; exp_usd = e * eff; cap_usd = c * eff
     if (p != s) printf "PRICE DIFFERS FROM THE SHEET (%.2f USD/h): restated at %.2f USD/h compute\n", s, p
-    printf "expected %.2f h (S1-S11 %.2f h + S5r DEV rehearsal %.2f h) x %.2f = %.2f USD; hard cap %d h x %.2f = %.2f USD\n", e, base, s5r, eff, exp_usd, c, eff, cap_usd
+    printf "expected %.2f h (S1-S11 without S5 %.2f h + S5 %.2f h + S5r DEV rehearsal %.2f h) x %.2f = %.2f USD; hard cap %d h x %.2f = %.2f USD\n", e, base, s5, s5r, eff, exp_usd, c, eff, cap_usd
+    printf "balance needed: at least the hard cap, %.2f USD at %.2f USD/h; the go names the %d h cap\n", cap_usd, eff, c
     printf "balance %.2f USD; after the hard cap %.2f USD\n", b, b - cap_usd
     if (b < cap_usd) { print "STOP: balance below the hard cap"; exit 3 } }'
   exit $?
@@ -110,7 +112,7 @@ p5)
   cat "$T9_DIR/pod/p5-lag-before.txt"
   ;;
 p6)
-  : "${T9_HARD_CAP_UTC:?set T9_HARD_CAP_UTC (pod RUNNING + 16 h)}"
+  : "${T9_HARD_CAP_UTC:?set T9_HARD_CAP_UTC (pod RUNNING + 18 h)}"
   ssh_pod "S=/workspace/t3/$SUB; chmod +x \$S/*.sh; sha256sum \$S/run-t9.sh \$S/after-t9.sh \$S/admission_check.sh \$S/t9_d4_extract.py \$S/lag_probe.py /workspace/t3/tests/t9/fake_nvidia_smi/nvidia-smi; tmux new-session -d -s t3 \$S/run-t9.sh; tmux new-session -d -s wrap \"\$S/after-t9.sh $T9_HARD_CAP_UTC\"; tmux ls; date -u +%FT%TZ" > "$T9_DIR/pod/p6-start.txt" 2>&1
   cat "$T9_DIR/pod/p6-start.txt"
   ;;
