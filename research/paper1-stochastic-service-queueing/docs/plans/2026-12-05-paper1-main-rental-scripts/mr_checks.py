@@ -228,8 +228,9 @@ def parse_verify_copy_log(lines: Iterable[str]) -> tuple[dict[str, int], list[st
 
 
 def campaigns_with_ledger(root: Path) -> list[str]:
-    """Names of the directories under ``root`` that hold a ``campaign-ledger.json`` (stat only; nothing is read)."""
-    return sorted(p.parent.name for p in Path(root).glob("*/campaign-ledger.json") if p.is_file())
+    """Names of the directories under ``root`` that hold ``manifest/campaign-ledger.json`` (the campaign ledger path,
+    ``src/paper1/nvidia_campaign.py:898``; stat only, nothing is read)."""
+    return sorted(p.parents[1].name for p in Path(root).glob("*/manifest/campaign-ledger.json") if p.is_file())
 
 
 def _now() -> datetime:

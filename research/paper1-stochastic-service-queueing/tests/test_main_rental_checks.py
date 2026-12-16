@@ -334,9 +334,11 @@ def test_delete_check_duplicate_verify_copy_fails():
 
 def _campaigns(tmp_path, ids):
     for c in ids:
-        (tmp_path / c).mkdir()
-        (tmp_path / c / "campaign-ledger.json").write_text("{}")
+        (tmp_path / c / "manifest").mkdir(parents=True)
+        (tmp_path / c / "manifest" / "campaign-ledger.json").write_text("{}")  # nvidia_campaign.py:898
     (tmp_path / "other-dir").mkdir()  # no ledger: not a campaign
+    (tmp_path / "root-level-only").mkdir()  # a ledger outside manifest/ is not a campaign ledger
+    (tmp_path / "root-level-only" / "campaign-ledger.json").write_text("{}")
 
 
 def test_delete_check_cli(tmp_path, capsys):
