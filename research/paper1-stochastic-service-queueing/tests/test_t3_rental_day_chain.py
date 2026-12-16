@@ -239,7 +239,7 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     # D-1: a SIGKILL cannot be caught. Its server survives; stop-owned removes it (registry); the
     # resume then proceeds: the killed run stays PARTIAL (never re-run), the next run completes.
     kill_ids = chain.sigkill_run_ids()
-    kill_argv = argv[:-3] + [",".join(kill_ids), argv[-2], argv[-1]]
+    kill_argv = chain.with_run_ids(argv, kill_ids)
     proc = subprocess.Popen(kill_argv, cwd=chain.PROJECT, env=penv, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True)
     deadline, killed = time.monotonic() + 3600, None
@@ -274,7 +274,7 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     # sees fixed-length requests. The faster SERVICE_TIME_ENV keeps P05's sequential warm-up short.
     t = time.monotonic()
     e1_ids = chain.e1_run_ids()
-    e1_argv = argv[:-3] + [",".join(e1_ids), argv[-2], argv[-1]]
+    e1_argv = chain.with_run_ids(argv, e1_ids)
     e1 = subprocess.run(e1_argv, cwd=chain.PROJECT, env={**penv, **chain.SERVICE_TIME_ENV}, capture_output=True,
                         text=True, timeout=7200, check=False)
     (logs / "pilot-e1.log").write_text(f"rc={e1.returncode}\n{e1.stdout}\n{e1.stderr}", encoding="utf-8")
@@ -302,7 +302,7 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
 
     # T4: a /metrics fault on another run; whatever the exit, a reason is printed and no server survives.
     fault_ids = [f"{chain.CAMPAIGN_ID}-main7b-CL-MIX1-K01-NATURAL_EOS-seed11"]
-    fault_argv = argv[:-3] + [",".join(fault_ids), argv[-2], argv[-1]]
+    fault_argv = chain.with_run_ids(argv, fault_ids)
     fault = subprocess.run(fault_argv, cwd=chain.PROJECT, env={**penv, "FAKE_VLLM_METRICS_ERROR": "1"},
                            capture_output=True, text=True, timeout=7200, check=False)
     (logs / "pilot-fault.log").write_text(f"rc={fault.returncode}\n{fault.stdout}\n{fault.stderr}", encoding="utf-8")

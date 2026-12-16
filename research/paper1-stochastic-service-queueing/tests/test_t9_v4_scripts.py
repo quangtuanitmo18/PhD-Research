@@ -559,3 +559,19 @@ def test_the_sheet_moves_s9_to_the_mac_and_names_the_round26_set() -> None:
     assert "`paper1-harness-v4`" in s1
     assert "tuanquang1811/paper1-nvidia-harness@sha256:8cfe7a89b2a7307590e4ddb4be8ed771ec9e6fbd11d78c08ee74faa6b7745c7f" in s1
     assert "cmwo2l1xq000r9p2rpezodu4d" in s1 and "w2dkxotzfs" in s1
+
+
+def test_the_chain_test_swaps_only_the_run_ids_of_the_reduced_collect_argv(tmp_path: Path) -> None:
+    """S9 in the image container (2026-12-16) failed at the SIGKILL stage: the chain test's ``argv[:-3]`` slice put the
+    run ids into the attempt-budget slot once the spool argument was appended (24204df). The helper keeps every other
+    argument; the three derived collects of the chain test use it."""
+    from tests.t3_fake_vllm import chain
+
+    argv = chain.reduced_pilot_collect_argv(tmp_path / "campaigns")
+    ids = chain.sigkill_run_ids()
+    new = chain.with_run_ids(argv, ids)
+    assert len(new) == len(argv) and new[6] == ",".join(ids)
+    assert [a for k, a in enumerate(new) if k != 6] == [a for k, a in enumerate(argv) if k != 6]
+    assert new[7] == str(chain.PILOT_ATTEMPT_BUDGET) and new[-1].endswith("/spool/" + chain.CAMPAIGN_ID)
+    text = (ROOT / "tests" / "test_t3_rental_day_chain.py").read_text(encoding="utf-8")
+    assert "argv[:-3]" not in text and text.count("chain.with_run_ids(argv, ") == 3

@@ -434,6 +434,16 @@ def reduced_pilot_collect_argv(root: Path) -> list[str]:
             str(PILOT_ATTEMPT_BUDGET), str(PILOT_COMPLETION_TARGET), str(root.parent / "spool" / CAMPAIGN_ID)]
 
 
+def with_run_ids(argv: list[str], run_ids: list[str]) -> list[str]:
+    """The reduced-collect argv of ``reduced_pilot_collect_argv`` with other run ids; budget, target and spool kept.
+
+    S9 in the image container (2026-12-16): the chain test sliced ``argv[:-3]``, written before the spool argument was
+    appended (24204df, 2026-12-05); with it the run ids went into the attempt-budget slot (ValueError, rc 1).
+    """
+    at = argv.index("tests.t3_fake_vllm.reduced_collect") + 4  # <root> <manifest> <release> <run_ids>
+    return [*argv[:at], ",".join(run_ids), *argv[at + 1:]]
+
+
 def reduced_pilot_env(env: dict[str, str]) -> dict[str, str]:
     # Keep the Linux site directory (fake-server loader) after the tests root.
     paths = [str(TESTS_ROOT), *[p for p in [env.get("PYTHONPATH", "")] if p]]
