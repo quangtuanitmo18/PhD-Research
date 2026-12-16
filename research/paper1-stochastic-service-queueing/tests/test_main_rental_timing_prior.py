@@ -90,8 +90,10 @@ def test_sheet_and_driver_give_dev_the_same_prior(tmp_path: Path) -> None:
                    for a in shlex.split(line) if a.startswith("--")}
     driver_flags = {a for a in (*cand, *frz) if a.startswith("--")}
     assert driver_flags == sheet_flags  # same flags on both sides, --timing-prior included
-    # by the round-24 ruling B.4: only DEV in the driver; the other campaigns keep their argv
-    assert "--timing-prior" not in r.freeze_argv(DEV_3B, tmp_path / "a.json")
+    # round-24 ruling B.4 for DEV; round-30 D(4): DEV-3B too; the other campaigns keep their argv
+    for cid in (DEV_3B,):
+        for argv in (r.freeze_argv(cid, tmp_path / "a.json"), r.candidate_main_argv(cid, tmp_path / "c.json", tmp_path / "o")):
+            assert argv[argv.index("--timing-prior") + 1] == str(PRIOR)
     assert "--timing-prior" not in r.candidate_main_argv(drv.FINAL, tmp_path / "c.json", tmp_path / "o")
 
 
@@ -100,7 +102,9 @@ def test_the_driver_refuses_another_prior(tmp_path: Path) -> None:
     other.write_bytes(PRIOR.read_bytes() + b" ")
     with pytest.raises(ValueError, match="TIMING_PRIOR_DIGEST_MISMATCH"):
         drv.timing_prior_args(DEV, other)
-    assert drv.timing_prior_args(DEV_3B, other) == []
+    with pytest.raises(ValueError, match="TIMING_PRIOR_DIGEST_MISMATCH"):
+        drv.timing_prior_args(DEV_3B, other)
+    assert drv.timing_prior_args(drv.FINAL, other) == []
 
 
 def test_the_prior_applies_to_the_seam_gpu() -> None:

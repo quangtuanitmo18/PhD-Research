@@ -139,7 +139,7 @@ DEV_REHEARSAL_COLLECT_TIMEOUT_S = 19_200.0  # the code cap (18 600 s, signed rec
 # adds the L7 runs (6-run set). Its gpu_name equals the seam's fake nvidia-smi answer (mac_probes.NVIDIA_SMI).
 DEV_TIMING_PRIOR = Path(__file__).resolve().parents[1] / "data" / "pilot2-timing-prior.json"
 DEV_TIMING_PRIOR_SHA256 = "e5a7d6b65e993cd1fbaa17cd4328def198ea6808a95f74b78d18c200cd616ad7"
-TIMING_PRIOR_CAMPAIGNS = (DEV,)
+TIMING_PRIOR_CAMPAIGNS = (DEV, DEV_3B)  # round-30 D(4): DEV-3B too, as on the main-rental sheet
 
 
 def timing_prior_args(cid: str, prior: Path = DEV_TIMING_PRIOR) -> list[str]:
