@@ -768,3 +768,11 @@ D. Not blocking the build: (1) mr-caps.env to P1 aa3b28d (3.9 h / 4.9 h per camp
 | assets-b248208d | 20 GB | 2026-12-15 22:34 | b248208d2173… (833f431 cut, G1 PASS) | current |
 
 - Next: image build on 833f431 after the researcher's "đồng ý"; then the container dry-run per C.
+
+### Image build on 833f431 (2026-12-16, after the researcher's "Đồng ý build")
+
+- Built on the Mac by the main session: `environment/nvidia/build-release.sh` in the G1 worktree (detached at 833f431, clean), Docker Desktop, buildx linux/amd64. No rental cost. Not pushed (push needs the researcher's own docker login and approval).
+- Receipt `dist/nvidia-release/release-build-receipt.json` (G1 worktree, untracked): schema paper1-nvidia-build-receipt-v2; release_descriptor_sha256 b248208d21737a5d…; build_code 2553b120…; **OCI manifest digest sha256:8cfe7a89b2a7307590e4ddb4be8ed771ec9e6fbd11d78c08ee74faa6b7745c7f** (= built_image_digest); image id sha256:ed906b2b…; OCI archive sha256 226dbdb8…; base vllm/vllm-openai@sha256:e1c1ff1a…, uv@sha256:031ddbc7… (both pulled by digest); in-image recount verdict PASS (exact_match_rate 1.0, 0 dropped), recount manifest 5ebff865…; qualification_status PENDING_GPU_QUALIFICATION.
+- Three attempts, same image: (1) built, exported, loaded and recounted PASS, then stopped by the main session's own disk watcher (free < 8 GB) while compressing the archive; the main session then deleted its own 37 pytest temp dirs older than 1 h and the partial archive; (2) refused at recount-slice: "refusing to overwrite recount manifest" (attempt 1's manifest left in dist/; guard working as designed, not a defect); (3) the old manifest moved to the scratchpad: rc 0 in 11.6 min. Attempts 1 and 3 give the same manifest digest 8cfe7a89… and a byte-identical recount manifest.
+- Disk after: 27 GB free. Docker: base image and the harness image loaded; nothing deleted.
+- Next per round 23 C: container dry-run on the Mac through S5r.
