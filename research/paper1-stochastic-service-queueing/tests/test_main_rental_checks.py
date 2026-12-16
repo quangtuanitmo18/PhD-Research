@@ -260,3 +260,95 @@ def test_mac_script_never_prints_final_inventories_or_pkill():
     t = _text("mr-mac.sh") + _text("mr-error.sh") + _text("mr-lib.sh")
     assert "pkill" not in t
     assert "sealed-final" not in t
+
+
+# ---- pod delete check (round-27 ruling C.1): the expected campaign set comes from the ledgers ----
+BASE3 = ["nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b", "nvidia-campaign-v4-final"]
+REPL = "nvidia-campaign-v4-dev-replacement"
+TOPUP = "nvidia-campaign-v4-dev-topup"
+
+
+def _ok(ids):
+    return {c: 0 for c in ids}
+
+
+def test_delete_check_base_three_pass():
+    ok, rec = mr.delete_check(BASE3, _ok(BASE3))
+    assert ok and rec["expected"] == sorted(BASE3) and rec["passed"] == sorted(BASE3)
+    assert rec["missing"] == [] and rec["failed"] == [] and rec["reasons"] == []
+
+
+def test_delete_check_with_topup_pass():
+    ids = [*BASE3, TOPUP]
+    ok, rec = mr.delete_check(ids, _ok(ids))
+    assert ok and len(rec["expected"]) == 4
+
+
+def test_delete_check_with_replacement_and_topup_pass():
+    ids = [*BASE3, REPL, TOPUP]
+    ok, rec = mr.delete_check(ids, _ok(ids))
+    assert ok and len(rec["expected"]) == 5
+
+
+def test_delete_check_ledger_without_verify_copy_fails():
+    ids = [*BASE3, TOPUP]
+    ok, rec = mr.delete_check(ids, _ok(BASE3))
+    assert not ok and rec["missing"] == [TOPUP] and rec["passed"] == sorted(BASE3)
+
+
+def test_delete_check_nonzero_rc_fails():
+    res = _ok(BASE3)
+    res[BASE3[1]] = 1
+    ok, rec = mr.delete_check(BASE3, res)
+    assert not ok and rec["failed"] == [BASE3[1]]
+
+
+def test_delete_check_verify_copy_for_campaign_without_ledger_fails():
+    res = _ok([*BASE3, REPL])
+    ok, rec = mr.delete_check(BASE3, res)
+    assert not ok and "UNEXPECTED_CAMPAIGN" in rec["reasons"][0] and REPL in rec["reasons"][0]
+
+
+def test_delete_check_missing_base_ledger_fails():
+    ids = [BASE3[0], BASE3[2], TOPUP]
+    ok, rec = mr.delete_check(ids, _ok(ids))
+    assert not ok and any(r.startswith("MISSING_BASE_CAMPAIGN") and BASE3[1] in r for r in rec["reasons"])
+
+
+def test_delete_check_expected_count_follows_the_ledgers():
+    counts = []
+    for extra in ([], [TOPUP], [REPL], [REPL, TOPUP]):
+        ids = [*BASE3, *extra]
+        ok, rec = mr.delete_check(ids, _ok(ids))
+        assert ok
+        counts.append(len(rec["expected"]))
+    assert counts == [3, 4, 4, 5]
+    # the same verify-copy results do not satisfy a larger ledger set: nothing is a constant
+    assert not mr.delete_check([*BASE3, REPL, TOPUP], _ok(BASE3))[0]
+
+
+def test_delete_check_duplicate_verify_copy_fails():
+    ok, rec = mr.delete_check(BASE3, _ok(BASE3), duplicates=[BASE3[0]])
+    assert not ok and any(r.startswith("DUPLICATE_VERIFY_COPY") for r in rec["reasons"])
+
+
+def _campaigns(tmp_path, ids):
+    for c in ids:
+        (tmp_path / c).mkdir()
+        (tmp_path / c / "campaign-ledger.json").write_text("{}")
+    (tmp_path / "other-dir").mkdir()  # no ledger: not a campaign
+
+
+def test_delete_check_cli(tmp_path, capsys):
+    root = tmp_path / "campaigns"
+    root.mkdir()
+    ids = [*BASE3, TOPUP]
+    _campaigns(root, ids)
+    log = tmp_path / "steps.txt"
+    log.write_text("noise\n" + "".join(f"verify-copy {c} rc=0\n" for c in ids))
+    assert mr.main(["delete-check", str(root), str(log)]) == 0
+    assert json.loads(capsys.readouterr().out)["passed"] == sorted(ids)
+    log.write_text("".join(f"verify-copy {c} rc=0\n" for c in BASE3) + f"verify-copy {TOPUP} rc=MISSING\n")
+    assert mr.main(["delete-check", str(root), str(log)]) == 3
+    log.write_text("".join(f"verify-copy {c} rc=0\n" for c in BASE3) + f"verify-copy {TOPUP} rc=0\nverify-copy {BASE3[0]} rc=0\n")
+    assert mr.main(["delete-check", str(root), str(log)]) == 3

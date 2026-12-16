@@ -191,6 +191,47 @@ def progress_line(campaign: str, receipts: Path, balance_log: Path, collect_star
     )
 
 
+BASE_CAMPAIGNS = ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b", "nvidia-campaign-v4-final")
+_VC_LINE = re.compile(r"^verify-copy (\S+)\b.*\brc=(\S+)\s*$")
+
+
+def delete_check(campaign_ids_with_ledger: list[str], verify_copy_results: dict[str, int],
+                 duplicates: Iterable[str] = ()) -> tuple[bool, dict]:
+    """P1 R21 pod delete check. The expected set is the campaigns that have a ledger (the three base campaigns are
+    required; replacement and top-up count only when their ledger exists). Passes only if each expected campaign
+    has exactly one verify-copy result with rc 0 and no result names a campaign without a ledger."""
+    expected = sorted(set(campaign_ids_with_ledger))
+    reasons = [f"MISSING_BASE_CAMPAIGN: {c} has no ledger" for c in BASE_CAMPAIGNS if c not in expected]
+    unexpected = sorted(c for c in verify_copy_results if c not in expected)
+    reasons += [f"UNEXPECTED_CAMPAIGN: verify-copy for {c}, which has no ledger" for c in unexpected]
+    reasons += [f"DUPLICATE_VERIFY_COPY: {c}" for c in sorted(set(duplicates))]
+    missing = [c for c in expected if c not in verify_copy_results]
+    failed = [c for c in expected if c in verify_copy_results and verify_copy_results[c] != 0]
+    passed = [c for c in expected if c in verify_copy_results and verify_copy_results[c] == 0]
+    ok = not (reasons or missing or failed)
+    return ok, {"expected": expected, "passed": passed, "missing": missing, "failed": failed, "reasons": reasons}
+
+
+def parse_verify_copy_log(lines: Iterable[str]) -> tuple[dict[str, int], list[str]]:
+    """``verify-copy <campaign> ... rc=<n>`` lines (t9-mac.sh format). A non-numeric rc (for example MISSING) is -1."""
+    results: dict[str, int] = {}
+    dups: list[str] = []
+    for ln in lines:
+        m = _VC_LINE.match(ln)
+        if not m:
+            continue
+        cid, rc = m.group(1), m.group(2)
+        if cid in results:
+            dups.append(cid)
+        results[cid] = int(rc) if rc.isdigit() else -1
+    return results, dups
+
+
+def campaigns_with_ledger(root: Path) -> list[str]:
+    """Names of the directories under ``root`` that hold a ``campaign-ledger.json`` (stat only; nothing is read)."""
+    return sorted(p.parent.name for p in Path(root).glob("*/campaign-ledger.json") if p.is_file())
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -307,13 +348,19 @@ def main(argv: list[str]) -> int:
             return 3
         print(f"HANDOVER updated: {Path(args[0]) / HANDOVER_MD}")
         return 0
+    if cmd == "delete-check":  # <campaigns_root> <verify_copy_log>: exit 0 pass, 3 fail
+        with open(args[1], encoding="utf-8", errors="replace") as f:
+            results, dups = parse_verify_copy_log(f)
+        ok, rec = delete_check(campaigns_with_ledger(Path(args[0])), results, dups)
+        print(json.dumps(rec, indent=2, sort_keys=True))
+        return 0 if ok else 3
     if cmd == "free-space":
         st = os.statvfs(args[0])
         free, need = st.f_bavail * st.f_frsize, int(args[1])
         ok = free_space_ok(free, need)
         print(f"FREE-SPACE {'OK' if ok else 'STOP'}: free {free} bytes, need {FREE_SPACE_FACTOR} x {need}")
         return 0 if ok else 3
-    print("usage: mr_checks.py error-tail|failure-keys|balance|creation|ingest|progress|pull-log|pull-age|handover|free-space ...",
+    print("usage: mr_checks.py error-tail|failure-keys|balance|creation|ingest|progress|pull-log|pull-age|handover|delete-check|free-space ...",
           file=sys.stderr)
     return 2
 
