@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -33,7 +34,9 @@ PROJECT = Path(__file__).resolve().parents[1]
 DEV = "nvidia-campaign-v4-dev"
 DEV_REL = f"configs/{DEV}.toml"
 RELEASE_REL = "environment/nvidia/release.json"
-PREPARE = PROJECT / "environment" / "nvidia" / "prepare-operator-inputs.py"
+# The operator script is a release file: in the image it is under T3_PROJECT_ROOT (/opt/paper1); the T9 bundle
+# carries tests and configs only (T9 v4 pod run of 2026-12-16 failed here with FileNotFoundError).
+PREPARE = Path(os.environ.get("T3_PROJECT_ROOT", str(PROJECT))) / "environment" / "nvidia" / "prepare-operator-inputs.py"
 TIMEOUT = ("PARTIAL", rep.REPLACEMENT_LOSS_REASON)
 
 

@@ -1,0 +1,9 @@
+4fa4c188f17f034c6c5fccdf30a586ec5beeb31399c80e186db0166d21c7de33  /workspace/t3/docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/run-t9.sh
+e1d00a22db6d5709f9f02e4fa967ed7596ab7be84f4193d1df465576d0d5319b  /workspace/t3/docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/after-t9.sh
+589a6214cb5c6aa8b1e0b39b98915cece0c1bedaab09e82f9550fcc43c1e44bf  /workspace/t3/docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/admission_check.sh
+91a89d288ba41dbb18d99b2afe8a6879ba9ab9533fe685f466a8c18182f24ed4  /workspace/t3/docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/t9_d4_extract.py
+224c229dbf353d478863a37da501bf77b8b747bfb90238479e58e2d2ecd91fa3  /workspace/t3/docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/lag_probe.py
+712ff87d10def80e57e22f44e433b322eff6a3ae68939aaf2f6e3491f7383efd  /workspace/t3/tests/t9/fake_nvidia_smi/nvidia-smi
+t3: 1 windows (created Wed Dec 16 12:41:19 2026)
+wrap: 1 windows (created Wed Dec 16 12:41:19 2026)
+2026-12-16T12:41:19Z

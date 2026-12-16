@@ -1,0 +1,41 @@
+rsync: [sender] change_dir "/workspace/r2/exports" failed: No such file or directory (2)
+rsync(16945): warning: receiver has empty file list: exiting
+R2 EXPORT COPY FAILED
+== nvidia-campaign-v4-dev
+collect start 2026-12-16T12:52:31Z
+rsync: [sender] change_dir "/workspace/spool/nvidia-campaign-v4-dev" failed: No such file or directory (2)
+rsync(16975): warning: receiver has empty file list: exiting
+pull rc=23 start=2026-12-16T12:52:31Z end=2026-12-16T12:52:31Z new_units=0
+STOP: pull rc=23
+spool-pull rc=3
+STOP: no export archive of nvidia-campaign-v4-dev under /Users/quangtuan/paper1-builds/t9-v4-2026-12-16/s13/copies
+== nvidia-campaign-v4-dev-3b
+collect start 2026-12-16T12:52:32Z
+rsync: [sender] change_dir "/workspace/spool/nvidia-campaign-v4-dev-3b" failed: No such file or directory (2)
+rsync(17013): warning: receiver has empty file list: exiting
+pull rc=23 start=2026-12-16T12:52:32Z end=2026-12-16T12:52:32Z new_units=0
+STOP: pull rc=23
+spool-pull rc=3
+STOP: no export archive of nvidia-campaign-v4-dev-3b under /Users/quangtuan/paper1-builds/t9-v4-2026-12-16/s13/copies
+== nvidia-campaign-v4-dev-topup
+collect start 2026-12-16T12:52:32Z
+rsync: [sender] change_dir "/workspace/spool/nvidia-campaign-v4-dev-topup" failed: No such file or directory (2)
+rsync(17053): warning: receiver has empty file list: exiting
+pull rc=23 start=2026-12-16T12:52:32Z end=2026-12-16T12:52:33Z new_units=0
+STOP: pull rc=23
+spool-pull rc=3
+STOP: no export archive of nvidia-campaign-v4-dev-topup under /Users/quangtuan/paper1-builds/t9-v4-2026-12-16/s13/copies
+== nvidia-campaign-v4-final
+collect start 2026-12-16T12:52:33Z
+rsync: [sender] change_dir "/workspace/spool/nvidia-campaign-v4-final" failed: No such file or directory (2)
+rsync(17093): warning: receiver has empty file list: exiting
+pull rc=23 start=2026-12-16T12:52:33Z end=2026-12-16T12:52:34Z new_units=0
+STOP: pull rc=23
+spool-pull rc=3
+STOP: no export archive of nvidia-campaign-v4-final under /Users/quangtuan/paper1-builds/t9-v4-2026-12-16/s13/copies
+== stop-after-run token on a finished campaign's spool (nvidia-campaign-v4-dev; no run is affected)
+bash: line 1: /workspace/spool/nvidia-campaign-v4-dev/STOP_AFTER_RUN.tmp.12285: No such file or directory
+read-back:
+cat: /workspace/spool/nvidia-campaign-v4-dev/STOP_AFTER_RUN: No such file or directory
+S7_DONE touched
+s7 rc=0

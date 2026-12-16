@@ -1,0 +1,5 @@
+a0c74a3f092d9e89bf1c6bc24a9ed7937019fd28c8545ba189b358e6414e8c4b  /workspace/t9-evidence.tgz
+85cea451eec057fa7e734548ca3ba6d779ed5836a3f9de14b8394575ef0d7d8e  /workspace/t9-traces.tgz
+2026-12-16T12:41:19Z started; hard cap 2026-12-17T00:30:00Z
+2026-12-16T12:52:49Z run finished: rc-s3-probe rc=0 rc-s3-vllm rc=0 rc-s3-unit rc=0 rc-d4 rc=1 rc-s4-new rc=1 rc-s5 rc=0 rc-s6 rc=1 rc-s8-sessions rc=1 rc-s8-admission rc=1 rc-s8-spool rc=1 
+2026-12-16T12:52:49Z packed evidence files=10 trace files=0

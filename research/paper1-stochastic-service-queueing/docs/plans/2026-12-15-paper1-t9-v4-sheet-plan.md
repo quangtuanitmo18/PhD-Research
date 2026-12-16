@@ -14,8 +14,8 @@
 |---|---|---|
 | Pod class | Runpod `cpu3g`, 32 vCPU / 128 GB, Secure | as T9 on 2k (README table "Pod") |
 | Hourly rate assumed | **1.28 USD/h** compute; **1.31 USD/h effective** incl. storage (6.71 USD over 5.14 h, 18:52:30 → about 00:01) | T9-2k README "Pod" and "Cost" rows; **not re-queried** (rule of this task). Read again at the "go" |
-| Fallback class | smaller class only if P2b shows ≥ 16 effective vCPU and ≥ 64 GB; else delete at once and report | CPU-pod sheet §16 "Pod class" |
-| Disk | **no network volume**; a 200 GB pod volume disk at `/workspace` (local), as the main rental and pilot 2 use | P1 draft §10 R1; pilot-2 run table `docs/decisions/2026-12-02-paper1-pilot2-run-table-draft.md:256` |
+| Fallback class | smaller class only if P2b shows ≥ 16 effective vCPU and ≥ 64 GB; else delete at once and report. **Corrected 2026-12-16 (attempt 1): the RAM rule is the preflight's `min_ram_gb = 64` (`configs/nvidia-campaign-v4-*.toml`) against the cgroup RAM in GiB; a "64 GB" class gives 59.6 GiB and is refused (`INSUFFICIENT_HOST_CPU_OR_RAM`). Use `cpu3g` 32 (128 GB) only** | CPU-pod sheet §16 "Pod class"; attempt-1 evidence |
+| Disk | ~~no network volume; a 200 GB pod volume disk at `/workspace`~~ **Corrected 2026-12-16 (attempt 1):** a CPU pod cannot have a pod volume disk (Runpod v2: persistent mounts are disallowed on CPU pods; the template's mount is ignored), and the preflight requires `/workspace` to be a persistent mount (`nvidia_qualification.py:490-546`, `WORKSPACE_DISK_PROBE_FAILED` on the container overlay). So, as on 2k: a **200 GB STANDARD network volume at `/workspace`** in the pod's data center, deleted with the pod. D4/D3 basetemps stay on the container disk (`/root/...`) | Runpod create-pod schema; attempt-1 evidence |
 | Why no network volume (change from 2k) | the main rental has none, so T9 mirrors its storage; it also removes the fuse write time that caused the five 2k D4 failures (2k README M5; K1–K5 `647d1c0`) | inferred |
 | Consequence | the pod is terminated with its data at deletion: nothing is deleted before the Mac copy is SHA-matched (as 2k M7) | 2k README M7 |
 
