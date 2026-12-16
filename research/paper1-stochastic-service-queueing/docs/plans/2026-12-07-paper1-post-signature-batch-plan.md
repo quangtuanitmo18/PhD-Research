@@ -948,3 +948,18 @@ the pid file. Reproduced 3/3 in the image container and natively on the Mac; wit
 ≤ 0.11 s under emulation. Not a release defect, not emulation. Evidence `docs/evidence/t9-v4-s9-stale-pid-repro-2026-12-16/`.
 Proposed test-side fix (not applied): the fake server's `finally` survives a closed stderr. M1's `_close` expectation
 still needs a ruling.
+
+#### Round 26 - S9 attempts 3 and 4 (2026-12-16/17)
+
+- Fix `95a45e1` (test code only): the fake server's stop-path stderr prints go through `_log`, which ignores OSError, so a
+  dead log pipe (collect SIGKILLed at D-1) no longer ends `finally` before the pid unlink. New test
+  `test_fake_server_cleans_up_when_its_log_pipe_has_no_reader` red before, green after.
+- Attempt 3 (`ef43d1b`, bundle 95a45e1, chain test only): FAIL after 920 s at `qualify`,
+  `BA_FIDELITY_OUT_OF_BOUNDS_external3b_burst32` (makespan B/A lower 0.9414 vs 0.95). Same qualify passed in attempts 1,
+  2 and 4 with the same code; read as timing jitter under amd64 emulation (not proven). Tally 70/70 finally_end.
+- Attempt 4 (`543c55e`, `0f6f8ad`, bundle ef43d1b, chain test only): PASS, 1 passed in 9 465 s. SIGKILL stage: collect
+  rc -9, stop-owned rc 0, resume ok; `/metrics` fault stage no orphan. Tally 81/81 finally_end, no stale pid. Post-checks
+  all PASS except M1 (`close_units` 4 vs expected 1; awaits ruling).
+- With attempts 1, 2 and 4 every S9 test has passed in the image container. Open for the reviewer: M1 expectation;
+  the two agent-set values (checkpoint 8 h; delete-check counts 4 verify-copies); how a timing-gate refusal under
+  emulation is treated (attempt 3); round-25 C (L6 ETA vs P1 approvals, blocks P1 signature).
