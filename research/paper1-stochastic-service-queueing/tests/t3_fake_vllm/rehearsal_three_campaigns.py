@@ -506,6 +506,23 @@ def release_root_env(paper1_file: str, project: Path, env: dict[str, str]) -> di
     return {RELEASE_ROOT_ENV: str(project)}
 
 
+def adopt_release_root(env: dict[str, str], environ: Any = None) -> str | None:
+    """The driver's own process reads the release root too (``first_replaceable_dev_run``, the replacement and top-up
+    selections call ``nvidia_release.release_root`` in-process), so it takes ``PAPER1_RELEASE_ROOT`` from the steps'
+    env (``session.env`` on Linux, ``release_root_env`` in the installed layout) when its own environment lacks it.
+    Container dry-run 2026-12-16: ``run-t9.sh`` runs from an SSH-started shell that has not sourced ``session.env``,
+    and the driver stopped at DEV collect with ``RELEASE_ROOT_NOT_FOUND``. A value already set is never overridden.
+    Returns the value adopted, or None."""
+    from paper1.nvidia_release import RELEASE_ROOT_ENV
+
+    environ = os.environ if environ is None else environ
+    value = env.get(RELEASE_ROOT_ENV)
+    if not value or environ.get(RELEASE_ROOT_ENV):
+        return None
+    environ[RELEASE_ROOT_ENV] = value
+    return value
+
+
 # ---- the driver ------------------------------------------------------------------------------
 
 class Rehearsal:
@@ -520,6 +537,7 @@ class Rehearsal:
         self.logs = scratch / "logs"
         self.env = chain.chain_env(scratch)
         self.env.update(release_root_env(chain.venv_paper1_file(self.env), chain.PROJECT, self.env))
+        adopt_release_root(self.env)
         self.py = str(chain.HARNESS_VENV / "bin" / "python")
         self.ctl = str(chain.HARNESS_VENV / "bin" / "paper1ctl")
         self.outcomes = out / "outcomes.jsonl"

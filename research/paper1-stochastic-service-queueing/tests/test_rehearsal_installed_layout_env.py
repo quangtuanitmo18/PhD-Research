@@ -72,3 +72,16 @@ def test_the_environment_row_records_the_release_root(tmp_path: Path) -> None:
     rows = [json.loads(x) for x in r.outcomes.read_text(encoding="utf-8").splitlines()]
     (env_row,) = [row for row in rows if row["step"] == "environment"]
     assert env_row["paper1_release_root"] == "/code/root"
+
+
+def test_the_driver_process_adopts_the_steps_release_root_when_its_shell_lacks_it() -> None:
+    """Container dry-run 2026-12-16: an SSH-started shell has no ``PAPER1_RELEASE_ROOT``; the driver's in-process
+    calls (``first_replaceable_dev_run``) then refused ``RELEASE_ROOT_NOT_FOUND``."""
+    environ: dict[str, str] = {}
+    assert drv.adopt_release_root({nrel.RELEASE_ROOT_ENV: "/opt/paper1"}, environ) == "/opt/paper1"
+    assert environ == {nrel.RELEASE_ROOT_ENV: "/opt/paper1"}
+    kept = {nrel.RELEASE_ROOT_ENV: "/elsewhere"}
+    assert drv.adopt_release_root({nrel.RELEASE_ROOT_ENV: "/opt/paper1"}, kept) is None
+    assert kept == {nrel.RELEASE_ROOT_ENV: "/elsewhere"}
+    empty: dict[str, str] = {}
+    assert drv.adopt_release_root({}, empty) is None and empty == {}
