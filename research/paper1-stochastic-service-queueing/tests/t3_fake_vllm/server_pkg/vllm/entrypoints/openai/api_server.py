@@ -202,17 +202,25 @@ def _spawn_engine() -> subprocess.Popen:
     return proc
 
 
+def _log(msg: str) -> None:
+    """A stderr line that cannot end the stop path: the lifecycle pipes stderr to the collect process, and after
+    the chain's D-1 SIGKILL of collect the pipe has no reader (BrokenPipeError; S9 container attempt 2,
+    docs/evidence/t9-v4-s9-stale-pid-repro-2026-12-16/)."""
+    with suppress(OSError, ValueError):
+        print(msg, file=sys.stderr, flush=True)
+
+
 def _stop_engine(proc: subprocess.Popen) -> None:
     """The 0.25.0 stop path (g3-receipt/README.md:128-132): SIGTERM, wait the timeout, then SIGKILL."""
     timeout_s = float(os.environ.get("FAKE_VLLM_ENGINE_SHUTDOWN_TIMEOUT_S", "0"))
-    print(f"stopping engine client mode=abort timeout={timeout_s:g}s", file=sys.stderr, flush=True)
+    _log(f"stopping engine client mode=abort timeout={timeout_s:g}s")
     if proc.poll() is None:
         with suppress(OSError):
             proc.send_signal(signal.SIGTERM)
         try:
             proc.wait(timeout=timeout_s)
         except subprocess.TimeoutExpired:
-            print("force killing remaining processes count=1", file=sys.stderr, flush=True)
+            _log("force killing remaining processes count=1")
             with suppress(OSError):
                 proc.kill()
             proc.wait()

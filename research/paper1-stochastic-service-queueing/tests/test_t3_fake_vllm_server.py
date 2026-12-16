@@ -288,3 +288,36 @@ def test_the_engine_runs_in_its_own_process(tmp_path: Path) -> None:
     assert len(engines) == 1
     assert engines[0]["pid"] != server_pid
     assert engines[0]["server_pid"] == server_pid
+
+
+def test_fake_server_cleans_up_when_its_log_pipe_has_no_reader(tmp_path: Path) -> None:
+    """S9 container attempt 2 (2026-12-16; docs/evidence/t9-v4-s9-stale-pid-repro-2026-12-16/): the lifecycle
+    pipes the server's stdout/stderr to the collect process; after the chain's D-1 SIGKILL of collect the pipe
+    has no reader, and stop-owned's SIGTERM must still let the fake server remove its pid file."""
+    port = free_port()
+    record = tmp_path / "record"
+    env = fake_env(record, extra={"PAPER1_ADMISSION_ENABLED": "0"})
+    cmd = [env["PAPER1_UPSTREAM_PYTHON"], "-m", "vllm.entrypoints.openai.api_server", "--model", str(tmp_path),
+           "--served-model-name", "main7b", "--host", "127.0.0.1", "--port", str(port), *SIGNED_FLAGS]
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as resp:
+                    if resp.status == 200:
+                        break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            raise AssertionError("fake server never became healthy")
+        proc.stdout.close()  # the reader is gone, as after the SIGKILL of collect
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=20)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    events = [json.loads(line)["event"] for line in (record / "server-events.jsonl").read_text().splitlines()]
+    assert "finally_end" in events, events
+    assert not list(record.glob("server-*.pid"))
