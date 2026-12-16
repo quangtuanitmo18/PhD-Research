@@ -1,6 +1,8 @@
 # Paper 1 — qualify overhead gate: 12 blocks per cell and one re-qualify (Category B addendum)
 
-- **Date:** 2026-12-17. **Status:** DRAFT for the reviewer (round 31 A.1); not signed. No code is changed before the signature.
+- **Date:** 2026-12-17. **Status:** SIGNED by the researcher (delegated in chat, see §6). **The reviewer has not yet read the
+  revised draft (round 32 asked to read it before the signature); the researcher chose to proceed. If the reviewer objects,
+  the code change on `feature/paper1-main-campaign-code` is reverted before any image is pushed.**
 - **Option chosen by the researcher:** (B) with **12 blocks** (chat, 2026-12-17, after reviewer round 31 A; confirmed after
   round 32 A, where the reviewer advised 18: the researcher chose 12).
 - **Amends:** the NVIDIA qualify overhead gate (`src/paper1/nvidia_qualification.py:2773-2858`, `:3066-3088`, release
@@ -95,4 +97,4 @@ the descriptive host screen (item 3) are operator rules on the sheet and in `mr-
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | | | |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-17 | Approval given in chat and delegated to Claude Code to record: "b giúp tôi duyệt nhá, giừo tôi đi ngủ b làm hết nhé" ("please approve it for me; I am going to sleep, do everything"). Recorded by Claude Code on the draft at `eefbff5` + this line. |
