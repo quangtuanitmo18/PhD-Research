@@ -1,0 +1,35 @@
+== nvidia-campaign-v4-dev
+collect start 2026-12-16T18:34:42Z
+pull rc=0 start=2026-12-16T18:34:42Z end=2026-12-16T18:35:12Z new_units=46
+spool-pull rc=0
+verify-spool status: SPOOL_VERIFIED
+verify-spool rc=0 receipt=/Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/spool/nvidia-campaign-v4-dev/receipts/spool-verify-20261216T183513Z.json
+verify-spool rc=0
+== nvidia-campaign-v4-dev-3b
+collect start 2026-12-16T18:35:14Z
+pull rc=0 start=2026-12-16T18:35:14Z end=2026-12-16T18:35:36Z new_units=21
+spool-pull rc=0
+verify-spool status: SPOOL_VERIFIED
+verify-spool rc=0 receipt=/Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/spool/nvidia-campaign-v4-dev-3b/receipts/spool-verify-20261216T183536Z.json
+verify-spool rc=0
+== nvidia-campaign-v4-dev-topup
+collect start 2026-12-16T18:35:37Z
+pull rc=0 start=2026-12-16T18:35:37Z end=2026-12-16T18:35:45Z new_units=2
+spool-pull rc=0
+verify-spool status: SPOOL_VERIFIED
+verify-spool rc=0 receipt=/Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/spool/nvidia-campaign-v4-dev-topup/receipts/spool-verify-20261216T183546Z.json
+verify-spool rc=0
+== nvidia-campaign-v4-final
+collect start 2026-12-16T18:35:46Z
+pull rc=0 start=2026-12-16T18:35:46Z end=2026-12-16T18:36:24Z new_units=60
+spool-pull rc=0
+verify-spool status: SPOOL_VERIFIED
+verify-spool rc=0 receipt=/Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/spool/nvidia-campaign-v4-final/receipts/spool-verify-20261216T183624Z.json
+verify-spool rc=0
+== stop-after-run token on a finished campaign's spool (nvidia-campaign-v4-dev; no run is affected)
+stop-after-run written
+read-back:
+P1-STOP-AFTER-RUN-V1
+T9 S7 token write test
+S7_DONE touched
+s7 rc=0

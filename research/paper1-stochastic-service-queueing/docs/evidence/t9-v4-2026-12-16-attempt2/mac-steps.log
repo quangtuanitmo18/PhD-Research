@@ -1,0 +1,7 @@
+RELEASE-OK
+  "descriptor_verified": true,
+  "verified_file_count": 104,
+verify-copy nvidia-campaign-v4-dev rc=0
+verify-copy nvidia-campaign-v4-dev-3b rc=0
+verify-copy nvidia-campaign-v4-dev-topup rc=0
+verify-copy nvidia-campaign-v4-final rc=0

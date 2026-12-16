@@ -1,0 +1,16 @@
+max 100000
+== cpu.stat (before)
+usage_usec 78664667
+user_usec 40864963
+system_usec 37799704
+core_sched.force_idle_usec 0
+nr_periods 0
+nr_throttled 0
+throttled_usec 0
+nr_bursts 0
+burst_usec 0
+platform x86_64 Linux 3.12.13 /opt/paper1-harness-venv/bin/python
+sleep mean 16 ms: overshoot median 0.082 ms p99 0.102 ms
+sleep mean 160 ms: overshoot median 0.081 ms p99 0.107 ms
+dispatch 6 rps x 1.3 s service, 362 requests, peak in flight 19: lag median 0.194 ms p99 0.565 ms; limit 8.33 ms
+dispatch 12 rps x 1.3 s service, 707 requests, peak in flight 29: lag median 0.177 ms p99 0.483 ms; limit 5.00 ms

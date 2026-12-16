@@ -1,0 +1,11 @@
+== copied files
+-rw-r--r--@ 1 quangtuan  staff  2268003 Dec 16 21:37 /Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/t9-evidence.tgz
+-rw-r--r--@ 1 quangtuan  staff       45 Dec 16 21:37 /Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/t9-traces.tgz
+-rw-r--r--@ 1 quangtuan  staff         96 Dec 16 19:46 /Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/s13/copies/nvidia-campaign-v4-dev-3b/nvidia-campaign-v4-dev-3b.SHA256SUMS
+-rw-r--r--@ 1 quangtuan  staff  152883200 Dec 16 19:46 /Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/s13/copies/nvidia-campaign-v4-dev-3b/nvidia-campaign-v4-dev-3b.tar
+-rw-r--r--@ 1 quangtuan  staff         99 Dec 16 20:09 /Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/s13/copies/nvidia-campaign-v4-dev-topup/nvidia-campaign-v4-dev-topup.SHA256SUMS
+-rw-r--r--@ 1 quangtuan  staff  101888000 Dec 16 20:09 /Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/s13/copies/nvidia-campaign-v4-dev-topup/nvidia-campaign-v4-dev-topup.tar
+-rw-r--r--@ 1 quangtuan  staff         93 Dec 16 19:45 /Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/s13/copies/nvidia-campaign-v4-dev/nvidia-campaign-v4-dev.SHA256SUMS
+-rw-r--r--@ 1 quangtuan  staff  222597120 Dec 16 19:45 /Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/s13/copies/nvidia-campaign-v4-dev/nvidia-campaign-v4-dev.tar
+-rw-r--r--@ 1 quangtuan  staff         95 Dec 16 21:32 /Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/s13/copies/nvidia-campaign-v4-final/nvidia-campaign-v4-final.SHA256SUMS
+-rw-r--r--@ 1 quangtuan  staff  658155520 Dec 16 21:32 /Users/quangtuan/paper1-builds/t9-v4-2026-12-16-a2/s13/copies/nvidia-campaign-v4-final/nvidia-campaign-v4-final.tar
