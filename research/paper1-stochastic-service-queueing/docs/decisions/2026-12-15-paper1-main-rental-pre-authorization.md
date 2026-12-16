@@ -171,6 +171,23 @@ approval) refuses DEV under readings (i) and (iii) of the cost model (ratio ETA 
    `estimate_campaign_eta_from_probes`). Bounds: (i) 40.56 / 17.03, (ii) 29.50 / 10.35. The real value is the pod's
    `estimate.json`.
 
+### 3.3b Qualify rows after the 12-block gate (signed addendum `2026-12-17-paper1-qualify-overhead-gate-12-blocks-addendum.md` §3; replaces the qualify caps of §3.3 rows 2, 6, 10, 12, 14 and the whole-rental line)
+
+| Row | Stage | Expected h | Cap h (1.5 ×, up 0.1) | `--max-seconds` | USD at 2.19 |
+|---|---|---|---|---|---|
+| 2 | DEV qualify (both models) | 5.13 | **7.7** | 27 720 | 16.9 |
+| 6 | DEV-3B qualify (both models) | 5.13 | **7.7** | 27 720 | 16.9 |
+| 10 | replacement qualify (7B, contingent) | 4.93 | **7.4** | 26 640 | 16.3 |
+| 12 | top-up qualify (both models, contingent; 7B only 4.93 -> 7.4 h, 3B only 4.24 -> 6.4 h) | 6.45 | **9.7** | 34 920 | 21.3 |
+| 14 | FINAL qualify | 6.45 | **9.7** | 34 920 | 21.3 |
+| R2, R6, R14 | **re-qualify** (at most one per campaign, addendum §1 item 2; same cap as the campaign's qualify) | — | 7.7 / 7.7 / 9.7 | as the row | as the row |
+
+Expected whole rental **140.5–146.4 h** (≈ 308–321 USD). Whole-rental cap = sum of the stage caps: **253.5 h / 555.2 USD**
+without the re-qualify rows, **278.6 h / 610.2 USD** with them; `MR_RENTAL_CAP_H = 278.6` (code `7d75e1d`, `mr-caps.env`
+and `tests/test_main_rental_caps.py`). The operator signs a re-qualify under §6 only after a `BA_FIDELITY_OUT_OF_BOUNDS_*`
+refusal and only once per campaign; a second refusal: stop and ask the researcher. `mr-mac.sh host-screen` runs after every
+qualify, description only.
+
 ### 3.4 TO BE MEASURED (no source figure exists)
 
 1. **S11 at the full reference design** (Plan D Task 16). Not timed; the planning run took about 20 min per part, 4 parts (plan `:356`); to be timed once on the Mac for P1 (plan `:374`). Comes from Task 16, after the image build and T9 (order G1 → image → T9 → Task 16 → rental, plan `:374`). Mac time, not GPU cost, but it sets the earliest rental date.

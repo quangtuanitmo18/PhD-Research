@@ -73,7 +73,7 @@
   the planned stage caps): 242.1 + 3 × 3.8 = **253.5 h / 555.2 USD**. **Re-qualify rows (round 32 A.4):** each campaign gets a
   "re-qualify" cap equal to its qualify cap (DEV 7.7 h, DEV-3B 7.7 h, FINAL 9.7 h), added to the whole-rental cap (sum of
   stage caps) and not to the expected cost. Whole-rental cap **without** re-qualify rows **253.5 h / 555.2 USD**; **with** them
-  **278.6 h / 610.1 USD**. Contingent campaigns (top-up, replacement) carry their own qualify cap as their re-qualify cap
+  **278.6 h / 610.2 USD**. Contingent campaigns (top-up, replacement) carry their own qualify cap as their re-qualify cap
   if they run.
 - Option 18 blocks for comparison: +5.2 h per qualify, expected whole rental +15.6 h, whole cap about +22.8 h.
 
