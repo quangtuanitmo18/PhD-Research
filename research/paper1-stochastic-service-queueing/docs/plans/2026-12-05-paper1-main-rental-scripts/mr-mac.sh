@@ -17,6 +17,11 @@
 #                                      checked on the Mac before and on the pod after (operator sheet G.1; round-24 B.1)
 #   mr-mac.sh handover key=value ...   rewrite $MR_DIR/HANDOVER.md (atomic; fields of P1 §10b, mr_checks.py
 #                                      HANDOVER_FIELDS) after every step, so that a new session can continue
+#   mr-mac.sh verify-copy-log <campaign> <rc>   append `verify-copy <campaign> rc=<rc>` to $MR_DIR/verify-copy.log (one line per
+#                                      verify-copy run; call it with the rc of that run)
+#   mr-mac.sh delete-check [root] [log]  P1 R21 pod delete check: mr_checks.py delete-check on the Mac copies root (default
+#                                      $MR_COPIES_ROOT = $HOME/paper1-results; ledgers at <root>/<id>/manifest/campaign-ledger.json)
+#                                      and the verify-copy log (default $MR_DIR/verify-copy.log); exit 0 pass, 3 fail. R22 only on 0
 # A FINAL spool's member names and sizes are never printed: counts and pass/fail only. A leftover SEAL_FAILED session
 # blocks qualify for the life of that campaign. MR_DRYRUN=1 prints the remote commands instead of running them.
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -120,6 +125,11 @@ push-prior)
   pod=$(ssh_pod "mv $MR_TIMING_PRIOR_POD.part $MR_TIMING_PRIOR_POD && chmod 444 $MR_TIMING_PRIOR_POD && sha256sum $MR_TIMING_PRIOR_POD" | cut -d' ' -f1)
   [ "$pod" = "$MR_TIMING_PRIOR_SHA256" ] || { echo "STOP: timing prior on the pod has SHA-256 '$pod'"; exit 3; }
   echo "TIMING PRIOR ON POD: SHA MATCH ($MR_TIMING_PRIOR_POD)" ;;
+verify-copy-log)
+  printf 'verify-copy %s rc=%s\n' "${1:?campaign}" "${2:?rc}" >> "$MR_DIR/verify-copy.log" && echo "verify-copy-log: $1 rc=$2" ;;
+delete-check)
+  [ -f "${2:-$MR_DIR/verify-copy.log}" ] || { echo "STOP: no verify-copy log ${2:-$MR_DIR/verify-copy.log}"; exit 3; }
+  $CHK delete-check "${1:-${MR_COPIES_ROOT:-$HOME/paper1-results}}" "${2:-$MR_DIR/verify-copy.log}"; exit $? ;;
 handover) $CHK handover "$MR_DIR" "$@" ;;
 *) echo "unknown subcommand $cmd (see the header)"; exit 2 ;;
 esac
