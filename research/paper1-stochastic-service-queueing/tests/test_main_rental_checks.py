@@ -470,3 +470,13 @@ def test_l6_cap_cli_computes_warmup_drain_like_freeze(tmp_path, capsys):
     assert mr.main(["l6-cap", str(camp / "estimate.json"), "56.0", "87.5",
                     "--timing-prior", str(prior), "--campaign-config", str(cfg)]) == 2
     assert "L6_CAP_GPU_MISMATCH" in capsys.readouterr().out
+
+
+def test_l6_ceilings_are_p1_round_31():
+    """Round 31 B.2: ceilings DEV 75.0 h / DEV-3B 27.5 h (they cover reading (i), 74.5 / 27.3 h); other campaigns none."""
+    assert mr.L6_CEILING_H == {"nvidia-campaign-v4-dev": 75.0, "nvidia-campaign-v4-dev-3b": 27.5}
+    # reading (i): DEV ETA 40.56 h + warm-up+drain 10.52 h -> 74.5 h OK; DEV-3B 17.03 + 1.69 -> 27.3 h OK
+    assert mr.l6_collect_cap_hours(56.0, 40.56 * HS, 10.52 * HS, 0.0, mr.L6_CEILING_H["nvidia-campaign-v4-dev"]) == (74.5, "OK")
+    assert mr.l6_collect_cap_hours(19.3, 17.03 * HS, 1.69 * HS, 0.0, mr.L6_CEILING_H["nvidia-campaign-v4-dev-3b"]) == (27.3, "OK")
+    # a little more ETA asks the researcher
+    assert mr.l6_collect_cap_hours(56.0, 41.2 * HS, 10.52 * HS, 0.0, 75.0)[1] == "ABOVE_CEILING_ASK"

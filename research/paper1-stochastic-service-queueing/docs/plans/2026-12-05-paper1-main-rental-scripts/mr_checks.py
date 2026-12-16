@@ -317,6 +317,11 @@ def _ceil_tenth(x: float) -> float:
     return float((Decimal(repr(round(x * 10, 6)))).to_integral_value(rounding="ROUND_CEILING")) / 10
 
 
+# P1 §3.3a, reviewer round 31 B.2: pre-authorized ceilings of the L6 collect cap (cover cost-model reading (i),
+# 74.5 / 27.3 h). Other campaigns have no estimate and keep their §3.3 caps.
+L6_CEILING_H = {"nvidia-campaign-v4-dev": 75.0, "nvidia-campaign-v4-dev-3b": 27.5}
+
+
 def l6_collect_cap_hours(table_cap_h: float, eta_upper_s: float, warmup_s: float, drain_s: float,
                          ceiling_h: float) -> tuple[float, str]:
     """(cap in hours, verdict): cap = max(table, 1.02 x (eta_upper + warm-up + drain) / 0.70 in hours), rounded up to
