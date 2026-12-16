@@ -354,3 +354,119 @@ def test_delete_check_cli(tmp_path, capsys):
     assert mr.main(["delete-check", str(root), str(log)]) == 3
     log.write_text("".join(f"verify-copy {c} rc=0\n" for c in BASE3) + f"verify-copy {TOPUP} rc=0\nverify-copy {BASE3[0]} rc=0\n")
     assert mr.main(["delete-check", str(root), str(log)]) == 3
+
+
+# --- L6 collect cost-approval cap (reviewer round 30 C.1): max(table, 1.02 x (ETA upper + warm-up + drain) / 0.70) ---
+HS = 3600.0
+
+
+def test_l6_cap_table_value_wins():
+    # 1.02 x (10 h + 1 h) / 0.70 = 16.03 h < 56.0 h
+    assert mr.l6_collect_cap_hours(56.0, 10 * HS, 1 * HS, 0.0, 87.5) == (56.0, "OK")
+
+
+def test_l6_cap_eta_wins_and_exact_value_is_not_bumped():
+    # 1.02 x 42 h / 0.70 = 61.2 h exactly (float noise must not round it up to 61.3)
+    assert mr.l6_collect_cap_hours(56.0, 35 * HS, 6 * HS, 1 * HS, 87.5) == (61.2, "OK")
+
+
+def test_l6_cap_rounds_up_to_tenth_hour():
+    # 1.02 x 42.01 h / 0.70 = 61.2146 h -> 61.3 h
+    assert mr.l6_collect_cap_hours(56.0, 35.01 * HS, 6 * HS, 1 * HS, 87.5) == (61.3, "OK")
+
+
+def test_l6_cap_factors_102_and_070():
+    # 70 h total: 1.02 x 70 / 0.70 = 102.0 (without 1.02: 100.0; without / 0.70: 71.4)
+    cap, verdict = mr.l6_collect_cap_hours(1.0, 60 * HS, 7 * HS, 3 * HS, 200.0)
+    assert (cap, verdict) == (102.0, "OK")
+    assert mr.L6_MARGIN == 1.02 and mr.L6_MAX_SHARE == 0.70
+
+
+def test_l6_cap_exactly_at_ceiling_is_ok():
+    assert mr.l6_collect_cap_hours(87.5, 0.0, 0.0, 0.0, 87.5) == (87.5, "OK")
+    # formula exactly 87.5 h: total = 87.5 x 0.70 / 1.02 h
+    total_s = 87.5 * 0.70 / 1.02 * HS
+    assert mr.l6_collect_cap_hours(56.0, total_s - 2 * HS, HS, HS, 87.5) == (87.5, "OK")
+
+
+def test_l6_cap_above_ceiling_asks():
+    # formula 87.51 h -> 87.6 h > 87.5 h
+    total_s = 87.51 * 0.70 / 1.02 * HS
+    assert mr.l6_collect_cap_hours(56.0, total_s, 0.0, 0.0, 87.5) == (87.6, "ABOVE_CEILING_ASK")
+    assert mr.l6_collect_cap_hours(88.0, 0.0, 0.0, 0.0, 87.5) == (88.0, "ABOVE_CEILING_ASK")
+
+
+def test_l6_cap_reading_i_dev_and_dev3b():
+    # Round-28 D reading (i) (P1 cost model; warm-up + drain with the pilot-2 prior): DEV ETA 40.556 h, W+D 10.515 h;
+    # DEV-3B ETA 17.025 h, W+D 1.692 h. Both below the reviewer's ceilings 87.5 / 32.9 h.
+    assert mr.l6_collect_cap_hours(56.0, 40.556 * HS, 10.515 * HS, 0.0, 87.5) == (74.5, "OK")
+    assert mr.l6_collect_cap_hours(19.3, 17.025 * HS, 1.692 * HS, 0.0, 32.9) == (27.3, "OK")
+
+
+@pytest.mark.parametrize("bad", [-1.0, float("nan"), float("inf"), True, "1"])
+def test_l6_cap_refuses_bad_input(bad):
+    with pytest.raises(ValueError, match="L6_CAP_INPUT_INVALID"):
+        mr.l6_collect_cap_hours(56.0, bad, 0.0, 0.0, 87.5)
+    with pytest.raises(ValueError, match="L6_CAP_INPUT_INVALID"):
+        mr.l6_collect_cap_hours(bad, 0.0, 0.0, 0.0, 87.5)
+
+
+def _estimate(tmp_path, eta_s):
+    camp = tmp_path / "nvidia-campaign-v4-dev"
+    camp.mkdir()
+    (camp / "estimate.json").write_text(json.dumps({"eta_estimate": {"upper_planning_seconds": eta_s}}))
+    return camp
+
+
+def test_l6_cap_cli_with_arguments(tmp_path, capsys):
+    camp = _estimate(tmp_path, 35 * HS)
+    assert mr.main(["l6-cap", str(camp / "estimate.json"), "56.0", "87.5",
+                    "--warmup-s", str(6 * HS), "--drain-s", str(HS)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["cap_h"] == 61.2 and out["verdict"] == "OK" and out["max_seconds"] == 220320
+    assert out["max_usd"] == 134.1  # 61.2 x 2.19 = 134.028 -> rounded up to 0.1 USD
+    assert out["warmup_drain_source"] == "ARGUMENTS"
+    assert mr.main(["l6-cap", str(camp / "estimate.json"), "56.0", "60.0",
+                    "--warmup-s", str(6 * HS), "--drain-s", str(HS)]) == 3
+    assert json.loads(capsys.readouterr().out)["verdict"] == "ABOVE_CEILING_ASK"
+
+
+def test_l6_cap_cli_with_feasibility_report(tmp_path, capsys):
+    camp = _estimate(tmp_path, 35 * HS)
+    rep = tmp_path / "feasibility-report.json"
+    rep.write_text(json.dumps({"sum_expected_warmup_s": 6 * HS, "sum_expected_drain_s": HS}))
+    assert mr.main(["l6-cap", str(camp / "estimate.json"), "56.0", "87.5", "--feasibility-report", str(rep)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["cap_h"] == 61.2 and out["warmup_drain_source"] == "FEASIBILITY_REPORT"
+
+
+def test_l6_cap_cli_refuses_missing_inputs(tmp_path, capsys):
+    camp = _estimate(tmp_path, 35 * HS)
+    assert mr.main(["l6-cap", str(camp / "estimate.json"), "56.0", "87.5"]) == 2
+    assert "L6_CAP_INPUT_INVALID" in capsys.readouterr().out
+    (camp / "estimate.json").write_text(json.dumps({"eta_estimate": {}}))
+    assert mr.main(["l6-cap", str(camp / "estimate.json"), "56.0", "87.5", "--warmup-s", "0", "--drain-s", "0"]) == 2
+    assert "L6_CAP_INPUT_INVALID" in capsys.readouterr().out
+
+
+def test_l6_cap_cli_computes_warmup_drain_like_freeze(tmp_path, capsys):
+    """With the pilot-2 prior and pilot-2 lambda_cap the DEV warm-up + drain is 10.515 h (round-24 B.3), computed with
+    the release's compute_warmup_timeouts from the campaign's capacity files, as freeze does."""
+    prior = P1 / "tests" / "data" / "pilot2-timing-prior.json"
+    cfg = P1 / "configs" / "nvidia-campaign-v4-dev.toml"
+    camp = _estimate(tmp_path, 31.4288 * HS)
+    q = camp / "qualification"
+    q.mkdir()
+    (q / "capacity-main7b.json").write_text(json.dumps(
+        {"model_id": "main7b", "status": "RESOLVED", "lambda_cap_hat_rps": 1.5254128320078224}))
+    (q / "preflight-report.json").write_text(json.dumps({"evidence": {"gpu_name": "NVIDIA A100-SXM4-80GB"}}))
+    assert mr.main(["l6-cap", str(camp / "estimate.json"), "56.0", "87.5",
+                    "--timing-prior", str(prior), "--campaign-config", str(cfg)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["warmup_drain_source"] == "COMPUTED_TIMING_PRIOR"
+    assert round((out["warmup_s"] + out["drain_s"]) / HS, 3) == 10.515
+    assert out["cap_h"] == 61.2  # 1.02 x (31.4288 + 10.515) / 0.70 = 61.118 -> 61.2
+    (q / "preflight-report.json").write_text(json.dumps({"evidence": {"gpu_name": "NVIDIA H100"}}))
+    assert mr.main(["l6-cap", str(camp / "estimate.json"), "56.0", "87.5",
+                    "--timing-prior", str(prior), "--campaign-config", str(cfg)]) == 2
+    assert "L6_CAP_GPU_MISMATCH" in capsys.readouterr().out

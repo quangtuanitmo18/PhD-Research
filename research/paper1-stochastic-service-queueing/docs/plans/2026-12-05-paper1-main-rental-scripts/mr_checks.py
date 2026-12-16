@@ -1,8 +1,8 @@
 """Main-rental checks (plan A2 Task 16; sample-size record 6D.2 b, 6D.9, 6D.12 items 1, 2, 5).
 
-Pure functions plus a small CLI used by mr-error.sh (pod) and mr-mac.sh (Mac). Nothing here reads a prompt,
-an output text, a unit's contents or anything under the sealed-final directory of a campaign. Spool units are
-only hashed; their member names and sizes are never read or printed.
+Pure functions plus a small CLI used by mr-error.sh (pod), mr-mac.sh (Mac) and the operator (l6-cap, round 30 C.1).
+Nothing here reads a prompt, an output text, a unit's contents or anything under the sealed-final directory of a
+campaign. Spool units are only hashed; their member names and sizes are never read or printed.
 """
 from __future__ import annotations
 
@@ -294,8 +294,131 @@ def update_handover(mr_dir: Path, pairs: Iterable[str], now: datetime) -> dict[s
     return fields
 
 
+# L6 collect cost-approval cap (reviewer round 30 C.1; P1 draft, not signed). freeze / candidate-main refuse when
+# ETA upper + Σ expected warm-up + Σ expected drain exceeds 0.70 x the cost approval's max_seconds
+# (src/paper1/nvidia_feasibility.py FEASIBILITY_MAX_SHARE, feasibility_refusal). The operator computes, right after
+# estimate and before candidate-main: cap = max(P1 table cap, 1.02 x (ETA upper + warm-up + drain) / 0.70), rounded
+# up to 0.1 h; signs it under pre-authorization up to the P1 ceiling; above the ceiling: stop and ask.
+L6_MARGIN = 1.02
+L6_MAX_SHARE = 0.70
+
+
+def _l6_num(value: object, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"L6_CAP_INPUT_INVALID: {label} must be a number")  # noqa: TRY004 (one refusal type)
+    out = float(value)
+    if not (out >= 0.0 and out != float("inf")):
+        raise ValueError(f"L6_CAP_INPUT_INVALID: {label} must be non-negative and finite")
+    return out
+
+
+def _ceil_tenth(x: float) -> float:
+    # round to 6 decimals first so that float noise (61.2000000001) does not bump an exact value up by 0.1
+    return float((Decimal(repr(round(x * 10, 6)))).to_integral_value(rounding="ROUND_CEILING")) / 10
+
+
+def l6_collect_cap_hours(table_cap_h: float, eta_upper_s: float, warmup_s: float, drain_s: float,
+                         ceiling_h: float) -> tuple[float, str]:
+    """(cap in hours, verdict): cap = max(table, 1.02 x (eta_upper + warm-up + drain) / 0.70 in hours), rounded up to
+    0.1 h. Verdict ``OK`` when cap <= ceiling, else ``ABOVE_CEILING_ASK`` (stop and ask the researcher)."""
+    table = _l6_num(table_cap_h, "table_cap_h")
+    ceiling = _l6_num(ceiling_h, "ceiling_h")
+    total_s = _l6_num(eta_upper_s, "eta_upper_s") + _l6_num(warmup_s, "warmup_s") + _l6_num(drain_s, "drain_s")
+    formula_h = _ceil_tenth(L6_MARGIN * total_s / L6_MAX_SHARE / 3600.0)
+    cap = max(table, formula_h)
+    return cap, ("OK" if cap <= ceiling else "ABOVE_CEILING_ASK")
+
+
+def _l6_estimate_eta(path: Path) -> float:
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        eta = payload["eta_estimate"]["upper_planning_seconds"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f"L6_CAP_INPUT_INVALID: {path}: no eta_estimate.upper_planning_seconds ({exc})") from exc
+    return _l6_num(eta, "eta_estimate.upper_planning_seconds")
+
+
+def _l6_computed_warmup_drain(campaign_dir: Path, prior_path: Path, config_path: Path) -> tuple[float, float]:
+    """Σ expected warm-up and drain as freeze computes them (release functions; nvidia_commands.py freeze path):
+    the campaign config's runs, the timing prior, lambda_cap of qualification/capacity-<model>.json, the preflight
+    gpu_name. Needs ``paper1`` importable (the pod's /opt/paper1, or PYTHONPATH=src on the Mac)."""
+    from paper1.nvidia_contract import expand_runs, load_campaign
+    from paper1.nvidia_feasibility import (
+        build_feasibility_report,
+        compute_warmup_timeouts,
+        load_timing_prior_file,
+    )
+    from paper1.nvidia_timing_prior import preflight_gpu_name
+
+    runs = list(expand_runs(load_campaign(Path(config_path))))
+    prior, _sha = load_timing_prior_file(Path(prior_path))
+    qual = Path(campaign_dir) / "qualification"
+    gpu = preflight_gpu_name(json.loads((qual / "preflight-report.json").read_text(encoding="utf-8")))
+    if gpu != prior.get("gpu_name"):
+        raise ValueError(f"L6_CAP_GPU_MISMATCH: preflight gpu_name {gpu!r} != prior {prior.get('gpu_name')!r} "
+                         "(freeze would refuse FEASIBILITY_NO_TIMING_SOURCE)")
+    caps: dict[str, float] = {}
+    for model in sorted({r.model_id for r in runs}):
+        cap = json.loads((qual / f"capacity-{model}.json").read_text(encoding="utf-8"))
+        if cap.get("status") != "RESOLVED":
+            raise ValueError(f"L6_CAP_INPUT_INVALID: capacity-{model}.json is not RESOLVED")
+        caps[model] = _l6_num(cap.get("lambda_cap_hat_rps"), f"capacity-{model}.json lambda_cap_hat_rps")
+    timeouts = compute_warmup_timeouts(runs, timing_prior=prior, lambda_cap_by_model=caps, gpu_name=gpu)
+    rep = build_feasibility_report(runs, timeouts, eta_upper_seconds=None, max_seconds=1.0, max_usd=1.0,
+                                   hourly_rate_usd=float(RATE_USD_PER_H))
+    return float(rep["sum_expected_warmup_s"]), float(rep["sum_expected_drain_s"])
+
+
+def l6_cap_cli(args: list[str]) -> int:
+    """``l6-cap <estimate.json> <table_cap_h> <ceiling_h>`` plus one source of Σ warm-up / Σ drain:
+    ``--warmup-s S --drain-s S`` | ``--feasibility-report F`` | ``--timing-prior P --campaign-config T`` (computed as
+    freeze does, from the campaign directory of estimate.json). Exit 0 OK, 3 ABOVE_CEILING_ASK, 2 invalid input."""
+    import argparse
+
+    p = argparse.ArgumentParser(prog="mr_checks.py l6-cap", exit_on_error=False)
+    p.add_argument("estimate", type=Path)
+    p.add_argument("table_cap_h", type=float)
+    p.add_argument("ceiling_h", type=float)
+    p.add_argument("--warmup-s", type=float)
+    p.add_argument("--drain-s", type=float)
+    p.add_argument("--feasibility-report", type=Path)
+    p.add_argument("--timing-prior", type=Path)
+    p.add_argument("--campaign-config", type=Path)
+    p.add_argument("--rate", type=Decimal, default=RATE_USD_PER_H)
+    try:
+        ns = p.parse_args(args)
+        eta = _l6_estimate_eta(ns.estimate)
+        if ns.warmup_s is not None and ns.drain_s is not None:
+            warmup, drain, source = ns.warmup_s, ns.drain_s, "ARGUMENTS"
+        elif ns.feasibility_report is not None:
+            rep = json.loads(ns.feasibility_report.read_text(encoding="utf-8"))
+            warmup, drain, source = rep["sum_expected_warmup_s"], rep["sum_expected_drain_s"], "FEASIBILITY_REPORT"
+        elif ns.timing_prior is not None and ns.campaign_config is not None:
+            warmup, drain = _l6_computed_warmup_drain(ns.estimate.parent, ns.timing_prior, ns.campaign_config)
+            source = "COMPUTED_TIMING_PRIOR"
+        else:
+            raise ValueError("L6_CAP_INPUT_INVALID: give --warmup-s and --drain-s, --feasibility-report, or "
+                             "--timing-prior and --campaign-config")
+        cap, verdict = l6_collect_cap_hours(ns.table_cap_h, eta, warmup, drain, ns.ceiling_h)
+    except (argparse.ArgumentError, ValueError, OSError, KeyError, TypeError) as exc:
+        msg = str(exc) if "L6_CAP_" in str(exc) else f"L6_CAP_INPUT_INVALID: {type(exc).__name__}: {exc}"
+        print(f"STOP: {msg}")
+        return 2
+    usd = (Decimal(repr(cap)) * ns.rate * 10).to_integral_value(rounding="ROUND_CEILING") / 10
+    print(json.dumps({
+        "estimate": str(ns.estimate), "eta_upper_s": eta, "warmup_s": float(warmup), "drain_s": float(drain),
+        "warmup_drain_source": source, "table_cap_h": ns.table_cap_h, "ceiling_h": ns.ceiling_h,
+        "formula": "max(table_cap_h, ceil_0.1h(1.02 * (eta_upper_s + warmup_s + drain_s) / 0.70 / 3600))",
+        "cap_h": cap, "max_seconds": round(cap * 3600), "max_usd": float(usd), "rate_usd_per_h": float(ns.rate),
+        "verdict": verdict,
+    }, indent=2, sort_keys=True))
+    return 0 if verdict == "OK" else 3
+
+
 def main(argv: list[str]) -> int:
     cmd, args = (argv[0] if argv else ""), argv[1:]
+    if cmd == "l6-cap":
+        return l6_cap_cli(args)
     if cmd == "error-tail":
         with open(args[0], encoding="utf-8", errors="replace") as f:
             for ln in error_tail(f):
@@ -361,7 +484,7 @@ def main(argv: list[str]) -> int:
         ok = free_space_ok(free, need)
         print(f"FREE-SPACE {'OK' if ok else 'STOP'}: free {free} bytes, need {FREE_SPACE_FACTOR} x {need}")
         return 0 if ok else 3
-    print("usage: mr_checks.py error-tail|failure-keys|balance|creation|ingest|progress|pull-log|pull-age|handover|delete-check|free-space ...",
+    print("usage: mr_checks.py l6-cap|error-tail|failure-keys|balance|creation|ingest|progress|pull-log|pull-age|handover|delete-check|free-space ...",
           file=sys.stderr)
     return 2
 
