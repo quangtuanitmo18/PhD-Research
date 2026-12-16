@@ -1,0 +1,23 @@
+{
+  "capacity": {},
+  "live_stop": {},
+  "missing_roots": [
+    "/workspace/rehearsal"
+  ],
+  "per_replicate": [],
+  "roots": [
+    "/workspace/t3-tmp",
+    "/workspace/rehearsal"
+  ],
+  "run_timings": {},
+  "summary": {
+    "capacity_files": 0,
+    "live_stop_bundles": 0,
+    "poller_join_timed_out": [],
+    "read_errors_total": 0,
+    "record_age_max_ms_max": null,
+    "record_age_over_30s": [],
+    "run_timings_files": 0,
+    "run_timings_without_record_age": []
+  }
+}

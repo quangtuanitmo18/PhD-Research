@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="920.521" timestamp="2026-12-16T19:32:02.236671+00:00" hostname="2dc8dca45a00"><testcase classname="tests.test_t3_rental_day_chain" name="test_full_rental_day_chain_on_linux" time="919.848"><failure message="AssertionError: qualify rc=2 reasons=['BA_FIDELITY_OUT_OF_BOUNDS_external3b_burst32']&#10;  qualify failed: BA_FIDELITY_OUT_OF_BOUNDS_external3b_burst32&#10;  qualify overhead bounds (gate: C/B upper &lt; 1.05; B/A in [0.95, 1.05]):&#10;    external3b/burst32: C/B upper latency 1.0093 makespan 1.0101; B/A latency [0.9588, 1.0112] makespan [0.9414, 1.0213]&#10;    external3b/burst4: C/B upper latency 1.0208 makespan 1.0215; B/A latency [0.9953, 1.0065] makespan [0.9937, 1.0055]&#10;    main7b/burst32: C/B upper latency 1.0036 makespan 1.0046; B/A latency [0.9950, 1.0028] makespan [0.9922, 1.0003]&#10;    main7b/burst4: C/B upper latency 1.0065 makespan 1.0060; B/A latency [1.0004, 1.0049] makespan [0.9999, 1.0049]&#10;  &#10;assert 2 == 0&#10; +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/paper1ctl', 'qualify', '--campaign', 'nvidia-campaign-v4-pilot', ...\n  main7b/burst4: C/B upper latency 1.0065 makespan 1.0060; B/A latency [1.0004, 1.0049] makespan [0.9999, 1.0049]\n').returncode">tmp_path = PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0')
+
+    @pytest.mark.slow
+    def test_full_rental_day_chain_on_linux(tmp_path: Path) -&gt; None:
+        if platform.system() == "Darwin":
+            pytest.skip("post-qualify stages run on Linux only (decision 2026-11-21: macOS sleep overshoot p99 ~10 ms)")
+        _require_prerequisites()
+        timings: dict[str, float] = {}
+        t0 = time.monotonic()
+&gt;       state = _qualified_chain(tmp_path)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_t3_rental_day_chain.py:131: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+tmp_path = PosixPath('/workspace/t3-tmp/test_full_rental_day_chain_on_0')
+
+    def _qualified_chain(tmp_path: Path) -&gt; dict:
+        """init -&gt; preflight -&gt; stage -&gt; sign -&gt; qualify, with the stage-2 checks; returns the chain state."""
+        scratch = tmp_path / "t3"
+        root = chain.prepare_scratch(scratch)
+        env = chain.chain_env(scratch)
+        logs = scratch / "logs"
+        camp = root / chain.CAMPAIGN_ID
+        record = scratch / "record"
+    
+        # The venv runs the code under test (the worktree's src on the Mac, the image's on the pod).
+        paper1_file = Path(chain.venv_paper1_file(env)).resolve()
+        allowed = [(chain.PROJECT / "src").resolve(), chain.HARNESS_VENV.resolve()]
+        assert any(paper1_file.is_relative_to(a) for a in allowed), paper1_file
+    
+        init = chain.run_init(root, env, logs)
+        assert init.returncode == 0, init.stderr[-3000:]
+        rcfg = json.loads((camp / "manifest" / "runtime-config.json").read_text(encoding="utf-8"))
+        assert rcfg.get("clock_domain_id") == "paper1-host-monotonic"
+        # D5: the installed-vLLM source hashes go through the wrapper: the fake installed tree on the Mac,
+        # the real patched vLLM on Linux.
+        branch = "real_python" if chain.ON_LINUX else "fake_installed"
+        calls = [json.loads(line) for line in (record / "wrapper-calls.jsonl").read_text().splitlines() if line.strip()]
+        assert any(c["branch"] == branch and "hashlib" in c.get("arg2", "") for c in calls), calls
+    
+        pre = chain.run_preflight(root, env, logs)
+        assert pre.returncode == 0, pre.stderr[-3000:]
+        report = json.loads((camp / "qualification" / "preflight-report.json").read_text(encoding="utf-8"))
+        assert report.get("preflight_ok") is True
+    
+        auth = chain.stage_install_sign(root, env, logs)
+        assert json.loads(auth.read_text(encoding="utf-8"))["hourly_rate_usd"] == chain.HOURLY_RATE_USD
+        qual = chain.run_qualify(root, auth, env, logs)
+        reasons = []
+        failure = camp / "qualification" / "qualification-failure.json"
+        if failure.is_file():
+            reasons = json.loads(failure.read_text(encoding="utf-8"))["reasons"]
+&gt;       assert qual.returncode == 0, f"qualify rc={qual.returncode} reasons={reasons}\n{qual.stderr[-3000:]}"
+E       AssertionError: qualify rc=2 reasons=['BA_FIDELITY_OUT_OF_BOUNDS_external3b_burst32']
+E         qualify failed: BA_FIDELITY_OUT_OF_BOUNDS_external3b_burst32
+E         qualify overhead bounds (gate: C/B upper &lt; 1.05; B/A in [0.95, 1.05]):
+E           external3b/burst32: C/B upper latency 1.0093 makespan 1.0101; B/A latency [0.9588, 1.0112] makespan [0.9414, 1.0213]
+E           external3b/burst4: C/B upper latency 1.0208 makespan 1.0215; B/A latency [0.9953, 1.0065] makespan [0.9937, 1.0055]
+E           main7b/burst32: C/B upper latency 1.0036 makespan 1.0046; B/A latency [0.9950, 1.0028] makespan [0.9922, 1.0003]
+E           main7b/burst4: C/B upper latency 1.0065 makespan 1.0060; B/A latency [1.0004, 1.0049] makespan [0.9999, 1.0049]
+E         
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['/opt/paper1-harness-venv/bin/paper1ctl', 'qualify', '--campaign', 'nvidia-campaign-v4-pilot', ...\n  main7b/burst4: C/B upper latency 1.0065 makespan 1.0060; B/A latency [1.0004, 1.0049] makespan [0.9999, 1.0049]\n').returncode
+
+tests/test_t3_rental_day_chain.py:84: AssertionError</failure></testcase></testsuite></testsuites>

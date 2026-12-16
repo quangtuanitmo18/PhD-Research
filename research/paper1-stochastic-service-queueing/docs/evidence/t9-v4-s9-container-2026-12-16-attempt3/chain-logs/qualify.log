@@ -1,0 +1,11 @@
+$ /opt/paper1-harness-venv/bin/paper1ctl qualify --campaign nvidia-campaign-v4-pilot --root /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns --authorization /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/qualify-authorization.json
+rc=2
+--- stdout
+
+--- stderr
+qualify failed: BA_FIDELITY_OUT_OF_BOUNDS_external3b_burst32
+qualify overhead bounds (gate: C/B upper < 1.05; B/A in [0.95, 1.05]):
+  external3b/burst32: C/B upper latency 1.0093 makespan 1.0101; B/A latency [0.9588, 1.0112] makespan [0.9414, 1.0213]
+  external3b/burst4: C/B upper latency 1.0208 makespan 1.0215; B/A latency [0.9953, 1.0065] makespan [0.9937, 1.0055]
+  main7b/burst32: C/B upper latency 1.0036 makespan 1.0046; B/A latency [0.9950, 1.0028] makespan [0.9922, 1.0003]
+  main7b/burst4: C/B upper latency 1.0065 makespan 1.0060; B/A latency [1.0004, 1.0049] makespan [0.9999, 1.0049]
