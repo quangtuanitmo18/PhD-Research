@@ -40,3 +40,16 @@ corrected pod class.
   (`delete-check.log`).
 - Balance 35.14 USD before → 27.70 USD after (≈7.4 USD for attempt 2, pod + volume; billing may lag).
 - Large campaign copies stay outside git under `~/paper1-builds/t9-v4-2026-12-16-a2/s13/copies/`.
+
+## Correction (round 26, 2026-12-16; added after commit 6b1ed31)
+- The line above "it ran in R2 run 4 on the Mac" is **wrong**. R2 run 4 did not run the replacement path either
+  (`../three-campaign-rehearsal-2026-12-15/README.md:41`, `:120`). Both runs used the same driver switch
+  `--lose-open-dev-selection-run`: the forced stall of seed 47 RHO040 ends as `PARTIAL BUDGET_CEILING_EXCEEDED`
+  with unconfirmed stop `CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_REQUEST`, because the 300 s request watchdog fires
+  before the 300 s client read timeout (D6). The only replaceable reason, `CLIENT_TIMEOUT_CONFIRMED_STOP`, is not
+  reachable (P1 §7 item 1). On the v4 image the replacement code ran only as the installed-layout probe
+  `tests/test_q44_replacement_installed_layout.py` (S4 on this pod, passed); the end-to-end replacement campaign has
+  not run anywhere.
+- The SESSION_NOT_RECORDED run is explained (read from the DEV copy's ledger and
+  `manifest/unconfirmed-stop-resolutions/1.json`): it is the forced-stop run, status PARTIAL, reason
+  BUDGET_CEILING_EXCEEDED. Every COMPLETE run of DEV, DEV-3B and top-up is SEALED.
