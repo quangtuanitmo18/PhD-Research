@@ -1,8 +1,10 @@
 """The v4 T9 script set and its sheet (reviewer round-19 ruling B; sheet ``docs/plans/2026-12-15-paper1-t9-v4-sheet-plan.md``).
 
 Pinned here (the list coverage and the S5 command are in ``tests/test_in_image_suite.py``):
-- the scripts parse (``bash -n``); ``run-t9.sh`` runs S3, S4, S5, S6, S8, the S7 wait and S9 in that order (ruling B.4),
-  with the sheet's basetemps;
+- the scripts parse (``bash -n``); ``run-t9.sh`` runs S3, S4, S5, S6, S8 and the S7 wait in that order (ruling B.4),
+  with the sheet's basetemps; round 26 (researcher's approval of 2026-12-16): S9 runs in the image container on the
+  Mac (``s9-container.sh``, started by ``t9-mac.sh s9``) with the round-20 S9 command unchanged, and the checks of
+  S9's output moved there from ``after-t9.sh``;
 - G-e: the fake ``nvidia-smi`` under ``tests/t9/`` answers the production GPU probe (and nothing else); the driver's
   ``--nvidia-smi-stub`` runs the negative probe first, without the stub, and puts the stub on PATH for the S5a
   resolve calls only; a negative probe that does not refuse as designed stops DEV;
@@ -31,8 +33,11 @@ from tests.t3_fake_vllm import t9_v4_post_checks as pc
 from tests.test_rehearsal_d6_unconfirmed_stop import _Pod
 
 ROOT = Path(__file__).resolve().parents[1]
-# Round-20 ruling B.3/B.4/C.0 (a) 4: the round-20 copy (the round-19 set stays as the evidence of its Mac dry-run)
-SCRIPTS = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15-r20" / "scripts"
+# Round 26 (researcher's approval of 2026-12-16): S9 in the image container on the Mac; the set T9 runs. The round-20
+# set (round-20 ruling B.3/B.4/C.0 (a) 4) is the set of the 2026-12-16 container dry-runs and stays as it is; the
+# round-19 set stays as the evidence of its Mac dry-run.
+SCRIPTS = ROOT / "docs" / "plans" / "2026-12-16-paper1-t9-v4-r26-scripts"
+R20 = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15-r20" / "scripts"
 ROUND19 = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15" / "scripts"
 SHEET = ROOT / "docs" / "plans" / "2026-12-15-paper1-t9-v4-sheet-plan.md"
 STUB = ROOT / "tests" / "t9" / "fake_nvidia_smi" / "nvidia-smi"
@@ -50,7 +55,7 @@ def _code_lines(text: str) -> list[str]:
 
 # ---- the scripts ----------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", ["run-t9.sh", "after-t9.sh", "t9-mac.sh", "admission_check.sh"])
+@pytest.mark.parametrize("name", ["run-t9.sh", "after-t9.sh", "t9-mac.sh", "admission_check.sh", "s9-container.sh"])
 def test_the_scripts_parse_and_are_executable(name: str) -> None:
     assert os.access(SCRIPTS / name, os.X_OK), name
     done = subprocess.run(["bash", "-n", str(SCRIPTS / name)], capture_output=True, text=True, check=False)
@@ -69,7 +74,7 @@ def test_run_t9_runs_the_steps_in_the_ruled_order_with_the_sheets_basetemps() ->
              "tests/test_d4_r3_sweep.py", "tests/test_t3_final_qualify_v4.py",
              "-m tests.t3_fake_vllm.rehearsal_three_campaigns run", "t9_v4_post_checks runtime-sha",
              "t9_v4_post_checks session-states", "admission_check.sh", "t9_v4_post_checks spool",
-             "touch /workspace/R2_DONE", "/workspace/S7_DONE", "tests/test_t3_rental_day_chain.py"]
+             "touch /workspace/R2_DONE", "/workspace/S7_DONE", "rc-s8-spool; do"]
     at = [code.index(m) for m in marks]
     assert at == sorted(at), dict(zip(marks, at, strict=True))
     lines = _code_lines(_text("run-t9.sh"))
@@ -84,7 +89,9 @@ def test_run_t9_runs_the_steps_in_the_ruled_order_with_the_sheets_basetemps() ->
     assert "--basetemp=/root/t3-tmp-d4 " in line_with("tests/test_d4_r3_sweep.py")
     new = line_with("tests/test_t3_final_qualify_v4.py")
     assert "--gate" in new and "--basetemp=/workspace/t3-tmp-s4 " in new
-    chain = line_with("tests/test_t3_rental_day_chain.py")
+    assert "tests/test_t3_rental_day_chain.py" not in code  # round 26: S9 is not run on the pod
+    (chain,) = [ln for ln in _code_lines(_text("s9-container.sh")) if "/bin/pytest" in ln]
+    assert "tests/test_t3_rental_day_chain.py" in chain
     assert "--gate" in chain and "--basetemp=/workspace/t3-tmp " in chain
     assert "S7_WAIT_S=${S7_WAIT_S:-1800}" in code  # the sheet's "at most 30 min"
     assert "ln -sfn /workspace/r2/spool /workspace/spool" in code  # the rental's remote spool path for mr-mac.sh
@@ -92,7 +99,7 @@ def test_run_t9_runs_the_steps_in_the_ruled_order_with_the_sheets_basetemps() ->
 
 def test_no_script_puts_the_stub_on_path() -> None:
     """G-e: only the driver puts tests/t9/fake_nvidia_smi on PATH, for the S5a resolve calls (tests below)."""
-    for name in ("run-t9.sh", "after-t9.sh", "t9-mac.sh"):
+    for name in ("run-t9.sh", "after-t9.sh", "t9-mac.sh", "s9-container.sh"):
         for ln in _code_lines(_text(name)):
             assert not ("fake_nvidia_smi" in ln and "PATH=" in ln), (name, ln)
 
@@ -101,7 +108,7 @@ def test_t9_mac_steps_match_its_header_and_s7_uses_the_real_mr_mac_with_another_
     text = _text("t9-mac.sh")
     header = set(re.findall(r"^#   ([a-z0-9-]+) ", text, flags=re.MULTILINE))
     cases = set(re.findall(r"^([a-z0-9-]+)\)$", text, flags=re.MULTILINE)) | {"go-check"}
-    assert header == cases == {"go-check", "bundle", "p2b", "p3", "p4", "p5", "p6", "status", "s7", "copy",
+    assert header == cases == {"go-check", "bundle", "p2b", "p3", "p4", "p5", "p6", "status", "s9", "s7", "copy",
                                "mac-steps", "delete-check", "s13"}
     assert 'MR="$P1/docs/plans/2026-12-05-paper1-main-rental-scripts/mr-mac.sh"' in text and MR_MAC.is_file()
     s7 = text[text.index("\ns7)"):text.index("\ncopy)")]
@@ -124,14 +131,15 @@ def test_go_check_restates_cost_and_cap_when_the_price_differs() -> None:
     same = _go("1.28", "100")
     assert same.returncode == 0 and "PRICE DIFFERS" not in same.stdout
     # reviewer round-24 ruling D: S5 = container 16 531 s x 1.12 = 5.14 h, S5r = 6-run container 1 096.6 s x 1.12 =
-    # 0.34 h, the other steps 6.00 h; cap = 1.5 x 11.48 = 17.22 rounded up to the hour = 18 h
-    assert ("expected 11.48 h (S1-S11 without S5 6.00 h + S5 5.14 h + S5r DEV rehearsal 0.34 h) x 1.31 = 15.04 USD; "
-            "hard cap 18 h x 1.31 = 23.58 USD") in same.stdout
-    assert "balance needed: at least the hard cap, 23.58 USD at 1.31 USD/h; the go names the 18 h cap" in same.stdout
+    # 0.34 h; round 26 (researcher's approval of 2026-12-16): S9 (4.0 h) on the Mac, the other pod steps 2.00 h (was
+    # 6.00 h); expected 7.48 h (was 11.48 h); cap = 1.5 x 7.48 = 11.22 rounded up to the hour = 12 h (was 18 h)
+    assert ("expected 7.48 h (S1-S8, S10-S11 without S5 2.00 h + S5 5.14 h + S5r DEV rehearsal 0.34 h; S9 on the Mac, "
+            "not billed) x 1.31 = 9.80 USD; hard cap 12 h x 1.31 = 15.72 USD") in same.stdout
+    assert "balance needed: at least the hard cap, 15.72 USD at 1.31 USD/h; the go names the 12 h cap" in same.stdout
     other = _go("1.50", "100")
     assert other.returncode == 0 and "PRICE DIFFERS FROM THE SHEET (1.28 USD/h)" in other.stdout
-    assert "hard cap 18 h x 1.53 = 27.54 USD" in other.stdout
-    low = _go("1.28", "20")
+    assert "hard cap 12 h x 1.53 = 18.36 USD" in other.stdout
+    low = _go("1.28", "15")  # below the 15.72 USD cap (was 20 against 23.58)
     assert low.returncode == 3 and "STOP: balance below the hard cap" in low.stdout
 
 
@@ -147,8 +155,9 @@ def test_the_sheet_carries_the_round_19_additions() -> None:
     assert "t9-mac.sh go-check" in sheet and "THE GPU ANSWER IS FAKE" in sheet
     s7 = next(ln for ln in sheet.splitlines() if ln.startswith("| S7 |"))
     assert "separate `HOME`" in s7 and "at most 30 min" in s7
-    # delete-check counts the five verify-copy lines the sheet names (four R2 exports and the pilot rehearsal)
-    assert '[ "${n:-0}" = 5 ]' in _text("t9-mac.sh")
+    # delete-check counts the four verify-copy lines the sheet names (the four R2 exports; round 26: the pilot
+    # rehearsal export is made by S9 in the Mac container, so it is no longer on the pod; was five)
+    assert '[ "${n:-0}" = 4 ]' in _text("t9-mac.sh")
 
 
 # ---- G-e: the fake nvidia-smi ---------------------------------------------------------------------
@@ -380,6 +389,7 @@ def test_the_go_check_cap_follows_the_round24_rule() -> None:
     vals = {k: float(v) for k, v in re.findall(r"\b(BASE_H|S5_H|S5R_H|EXPECTED_H|CAP_H)=([0-9.]+)", text)}
     assert round(1.12 * 16531 / 3600, 2) == vals["S5_H"]  # container S5 without S5r (dry-run 2026-12-16) x 1.12
     assert round(1.12 * 1096.6 / 3600, 2) == vals["S5R_H"]  # 6-run S5r (container dry-run 2026-12-16-6run) x 1.12
+    assert round(6.00 - 4.0, 2) == vals["BASE_H"]  # round 26: S9's 4.0 h left the pod
     assert round(vals["BASE_H"] + vals["S5_H"] + vals["S5R_H"], 2) == vals["EXPECTED_H"]
     assert vals["CAP_H"] == math.ceil(1.5 * vals["EXPECTED_H"]) <= 18
 
@@ -391,10 +401,10 @@ def test_the_round20_set_differs_from_round19_only_where_the_ruling_says() -> No
     7038d171 (T9 sheet: "it changes with the re-sync")."""
     old_sub, new_sub = "t9-v4-dryrun-2026-12-15/scripts", "t9-v4-dryrun-2026-12-15-r20/scripts"
     old_release, new_release = "7038d171", "b248208d"  # by the re-sync after the signed rehearsal-cap record
-    assert sorted(p.name for p in SCRIPTS.iterdir()) == sorted(p.name for p in ROUND19.iterdir())
+    assert sorted(p.name for p in R20.iterdir()) == sorted(p.name for p in ROUND19.iterdir())
     for path in sorted(ROUND19.iterdir()):
-        new = (SCRIPTS / path.name).read_text(encoding="utf-8")
-        assert os.access(SCRIPTS / path.name, os.X_OK) == os.access(path, os.X_OK), path.name
+        new = (R20 / path.name).read_text(encoding="utf-8")
+        assert os.access(R20 / path.name, os.X_OK) == os.access(path, os.X_OK), path.name
         if path.name == "t9-mac.sh":
             old = path.read_text(encoding="utf-8")
             assert old.count(old_release) == 2
@@ -405,7 +415,7 @@ def test_the_round20_set_differs_from_round19_only_where_the_ruling_says() -> No
         elif path.name != "run-t9.sh":
             assert new == path.read_text(encoding="utf-8").replace(old_sub, new_sub), path.name
     old_lines = set(_code_lines((ROUND19 / "run-t9.sh").read_text(encoding="utf-8").replace(old_sub, new_sub)))
-    added = [ln for ln in _code_lines(_text("run-t9.sh")) if ln not in old_lines]
+    added = [ln for ln in _code_lines((R20 / "run-t9.sh").read_text(encoding="utf-8")) if ln not in old_lines]
     assert len(added) == 4, added  # the basetemp block (2 lines), the S4 pytest (>>) and the S5 line
     assert any("--rehearse-dev" in ln for ln in added)
 
@@ -481,3 +491,71 @@ def test_the_spool_check_compares_with_the_expected_count(tmp_path: Path, monkey
     scratch2, outcomes2 = _spool_tree(tmp_path / "b", other, other, monkeypatch)
     rep = pc.spool_report(scratch2, outcomes2)
     assert not rep["passed"] and not rep["campaigns"][pc.DEV]["passed"] and rep["campaigns"][pc.FINAL]["passed"]
+
+
+# ---- round 26 (researcher's approval of 2026-12-16): S9 in the image container on the Mac -------------------------
+
+_R26_SUB, _R20_SUB = "docs/plans/2026-12-16-paper1-t9-v4-r26-scripts", "docs/evidence/t9-v4-dryrun-2026-12-15-r20/scripts"
+_S9_CHECKS = ("-m tests.t3_fake_vllm.t9_post_checks", "-m tests.t3_fake_vllm.server_stop_tally",
+              "find /workspace/t3-tmp -path '*/qualification/capacity-*.json'", '"$S/t9_d4_extract.py"')
+
+
+def _r20(name: str) -> str:
+    return (R20 / name).read_text(encoding="utf-8").replace(_R20_SUB, _R26_SUB)
+
+
+def test_the_round26_set_differs_from_round20_only_where_the_approval_says() -> None:
+    """S9 leaves run-t9.sh for s9-container.sh with its command unchanged; the checks of S9's output leave after-t9.sh
+    for s9-container.sh unchanged; the helpers are equal; the round-20 set is not edited (its own tests above)."""
+    assert sorted(p.name for p in SCRIPTS.iterdir()) == sorted([*(p.name for p in R20.iterdir()), "s9-container.sh"])
+    for name in ("admission_check.sh", "lag_probe.py", "t9_d4_extract.py"):
+        assert _text(name) == _r20(name), name
+        assert os.access(SCRIPTS / name, os.X_OK) == os.access(R20 / name, os.X_OK), name
+    old_run, new_run = _code_lines(_r20("run-t9.sh")), _code_lines(_text("run-t9.sh"))
+    (s9_line,) = [ln for ln in old_run if "tests/test_t3_rental_day_chain.py" in ln]
+    removed = [ln for ln in old_run if ln not in new_run]
+    added = [ln for ln in new_run if ln not in old_run]
+    assert removed == [
+        "S7_WAIT_S=${S7_WAIT_S:-1800}  # S7 (Mac) gets at most 30 min of pod time before S9 starts anyway",
+        '  || echo "S7 NOT DONE within $S7_WAIT_S s; S9 started anyway" > "$EV/s7-wait.txt"', s9_line,
+        'echo "rc=$?" > "$EV/rc-main"',
+        ("{ for f in rc-s3-probe rc-s3-vllm rc-s3-unit rc-d4 rc-s4-new rc-s5 rc-s6 rc-s8-sessions "
+         "rc-s8-admission rc-s8-spool rc-main; do")], removed
+    assert len(added) == 3 and all("rc-main" not in ln and "S9" not in ln for ln in added), added
+    s9 = _code_lines(_text("s9-container.sh"))
+    assert s9.count(s9_line) == 1  # the S9 command, verbatim
+    assert [ln for ln in s9 if "/bin/pytest" in ln] == [s9_line]
+    for pre in ('export T3_PROJECT_ROOT=/opt/paper1 PYTHONPATH=/workspace/t3 PYTHONDONTWRITEBYTECODE=1',
+                'if [ -e /paper1-local-runner ] && [ -e /workspace/T9_LOCAL_DRYRUN ]; then', "cd /workspace/t3 || exit 2"):
+        assert pre in new_run and pre in s9, pre
+    old_after, new_after = _code_lines(_r20("after-t9.sh")), _code_lines(_text("after-t9.sh"))
+    moved = [ln for ln in old_after if ln not in new_after]
+    assert len(moved) == len(_S9_CHECKS) and all(any(m in ln for ln in moved) for m in _S9_CHECKS), moved
+    assert [ln for ln in new_after if ln not in old_after] == []
+    for ln in moved:
+        assert s9.count(ln) == 1, ln  # the same check, unchanged, now on S9's own output in the container
+    assert s9[-1] == '  grep -h " rc=" "$EV/s9-after.log"; } > "$EV/rc-s9"'  # rc-s9 is written last
+
+
+def test_t9_mac_s9_runs_only_in_the_local_container_and_matches_the_evidence_sha() -> None:
+    text = _text("t9-mac.sh")
+    s9 = text[text.index("\ns9)"):text.index("\ns7)")]
+    assert "test -e /paper1-local-runner && test -e /workspace/T9_LOCAL_DRYRUN ||" in s9  # never on a pod
+    assert "T3_ASSET_ROOT=$T9_ASSET_ROOT \\$S/s9-container.sh" in s9 and "tmux new-session -d -s s9" in s9
+    assert "rc-s9" in s9 and "S9 EVIDENCE SHA MATCH" in s9
+    for step in ("p6)", "copy)", "mac-steps)"):
+        block = text[text.index(f"\n{step}"):]
+        block = block[:block.index("\n  ;;")]
+        assert "s9-container.sh" not in block and "rehearsal-001" not in block, step
+
+
+def test_the_sheet_moves_s9_to_the_mac_and_names_the_round26_set() -> None:
+    sheet = SHEET.read_text(encoding="utf-8")
+    assert "docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/" in sheet
+    s9 = next(ln for ln in sheet.splitlines() if ln.startswith("| S9 |"))
+    assert "**Mac, in the image container" in s9 and "not billed" in s9 and "before Task 16" in s9
+    assert "**7.48 h**" in sheet and "**12 h from pod RUNNING**" in sheet and "was 11.48 h" in sheet
+    s1 = next(ln for ln in sheet.splitlines() if ln.startswith("| S1 |"))
+    assert "`paper1-harness-v4`" in s1
+    assert "tuanquang1811/paper1-nvidia-harness@sha256:8cfe7a89b2a7307590e4ddb4be8ed771ec9e6fbd11d78c08ee74faa6b7745c7f" in s1
+    assert "cmwo2l1xq000r9p2rpezodu4d" in s1 and "w2dkxotzfs" in s1

@@ -3,8 +3,10 @@
 (a) The list equals what the T9 scripts of ``docs/evidence/t9-2k-dryrun-2026-11-30/scripts/`` run: the
     same test files with the same -k filters, no more and no less.
 (a') Reviewer round-19 ruling B.1 (gap G-a): ALL entries of the list (both sections) equal what the v4 T9 scripts of
-    ``docs/evidence/t9-v4-dryrun-2026-12-15-r20/scripts/`` (round-20 copy) run, each once; and ``run-t9.sh`` runs the sheet's S5 command
-    (gap G-c: S5 is a sheet step whose command is pinned in run-t9.sh).
+    ``docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/`` (round 26) run, each once; and ``run-t9.sh`` runs the sheet's S5
+    command (gap G-c: S5 is a sheet step whose command is pinned in run-t9.sh). Round 26 (researcher's approval of
+    2026-12-16): S9's entries are run by ``s9-container.sh`` in the image container on the Mac, not by ``run-t9.sh``;
+    the round-20 set (evidence, unchanged) still runs every entry in ``run-t9.sh``.
 (b) No listed file, and no tests/ helper they import (conftest.py, t3_fake_vllm/*.py, basetemp_disk.py and
     every tests/ module reached through imports, resolved with ast), runs git or reads ``.git``: the image
     has no git checkout.
@@ -25,8 +27,13 @@ SUITE = TESTS / "in_image_suite.txt"
 T9_SCRIPTS = ROOT / "docs" / "evidence" / "t9-2k-dryrun-2026-11-30" / "scripts"
 SCRIPT_NAMES = ("run-t9.sh", "after-t9.sh", "t9-mac.sh")
 # Reviewer round-19 ruling B.1 (G-a, G-c): the v4 T9 script set and the sheet whose S5 command run-t9.sh pins.
-# Round-20 ruling B.3/B.4/C.0 (a) 4: the round-20 copy of the set is the one T9 runs (the round-19 set is evidence).
-T9_V4_SCRIPTS = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15-r20" / "scripts"
+# Round-20 ruling B.3/B.4/C.0 (a) 4: the round-20 copy of the set (the round-19 set is evidence). Round 26 (researcher's
+# approval of 2026-12-16): the set T9 runs is the round-26 one; S9 moved from run-t9.sh to s9-container.sh (the image
+# container on the Mac). The round-20 set is the set of the 2026-12-16 container dry-runs and stays unchanged.
+T9_V4_SCRIPTS = ROOT / "docs" / "plans" / "2026-12-16-paper1-t9-v4-r26-scripts"
+T9_V4_R20_SCRIPTS = ROOT / "docs" / "evidence" / "t9-v4-dryrun-2026-12-15-r20" / "scripts"
+T9_V4_SCRIPT_NAMES = (*SCRIPT_NAMES, "s9-container.sh")
+S9_ENTRIES = {("tests/test_t3_rental_day_chain.py", None), ("tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py", None)}
 T9_V4_SHEET = ROOT / "docs" / "plans" / "2026-12-15-paper1-t9-v4-sheet-plan.md"
 S5_MODULE = "tests.t3_fake_vllm.rehearsal_three_campaigns run"
 ALWAYS_CHECKED_HELPERS = ("tests/conftest.py", "tests/basetemp_disk.py")
@@ -74,9 +81,9 @@ def pytest_calls_of(script_text: str) -> list[tuple[list[str], str | None]]:
     return calls
 
 
-def script_suite(scripts: Path = T9_SCRIPTS) -> list[tuple[str, str | None]]:
+def script_suite(scripts: Path = T9_SCRIPTS, names: tuple[str, ...] = SCRIPT_NAMES) -> list[tuple[str, str | None]]:
     entries: list[tuple[str, str | None]] = []
-    for name in SCRIPT_NAMES:
+    for name in names:
         for files, k_expr in pytest_calls_of((scripts / name).read_text(encoding="utf-8")):
             entries.extend((f, k_expr) for f in files)
     return entries
@@ -199,10 +206,16 @@ def test_the_v4_t9_scripts_run_every_list_entry_once() -> None:
     """Round-19 ruling B.1 (G-a): every entry of both sections is a pytest call of the v4 script set, no more and no
     less, and no entry runs twice."""
     listed = parse_suite(SUITE.read_text(encoding="utf-8"))
-    from_scripts = script_suite(T9_V4_SCRIPTS)
+    from_scripts = script_suite(T9_V4_SCRIPTS, T9_V4_SCRIPT_NAMES)
     assert len(set(from_scripts)) == len(from_scripts), "an entry runs twice in the v4 T9 scripts"
     assert sorted(listed, key=str) == sorted(from_scripts, key=str)
     assert len(listed) == 20
+    # round 26: S9's two entries run in the Mac container step only; every other entry on the pod (run-t9.sh)
+    assert set(script_suite(T9_V4_SCRIPTS, ("s9-container.sh",))) == S9_ENTRIES
+    assert set(script_suite(T9_V4_SCRIPTS, ("run-t9.sh",))) == set(listed) - S9_ENTRIES
+    # the round-20 set (evidence of the container dry-runs, unchanged) runs every entry in run-t9.sh
+    r20 = script_suite(T9_V4_R20_SCRIPTS)
+    assert len(set(r20)) == len(r20) and sorted(r20, key=str) == sorted(listed, key=str)
 
 
 def test_run_t9_runs_the_sheets_s5_command_once() -> None:
@@ -210,9 +223,9 @@ def test_run_t9_runs_the_sheets_s5_command_once() -> None:
     the pod's venv Python), once, and no other script of the set runs the driver."""
     want = sheet_s5_command(T9_V4_SHEET.read_text(encoding="utf-8"))
     assert "--nvidia-smi-stub" in want and "--all-planned-runs" in want and "--service-profile" in want
-    calls = {name: script_s5_commands((T9_V4_SCRIPTS / name).read_text(encoding="utf-8")) for name in SCRIPT_NAMES}
+    calls = {name: script_s5_commands((T9_V4_SCRIPTS / name).read_text(encoding="utf-8")) for name in T9_V4_SCRIPT_NAMES}
     assert calls["run-t9.sh"] == [want]
-    assert calls["after-t9.sh"] == [] and calls["t9-mac.sh"] == []
+    assert calls["after-t9.sh"] == [] and calls["t9-mac.sh"] == [] and calls["s9-container.sh"] == []
 
 
 def test_listed_files_and_their_tests_helpers_do_not_use_git() -> None:

@@ -3,9 +3,11 @@
 #   run-t9.sh   two pytest lines (D4 suite; rental-day chain + estimate-v4 chain scenarios)
 #   after-t9.sh one pytest line with a -k filter (unit tests after T9)
 #   t9-mac.sh   one pytest line with a -k filter (cgroup and mount probes)
-# ALL entries (both sections) are exactly what the v4 T9 scripts docs/evidence/t9-v4-dryrun-2026-12-15-r20/scripts/ run
-# (round-20 copy of the round-19 set docs/evidence/t9-v4-dryrun-2026-12-15/scripts/, which runs the same entries)
-# (reviewer round-19 ruling B.1, gap G-a; all in run-t9.sh, steps S3, S4, S9).
+# ALL entries (both sections) are exactly what the v4 T9 scripts docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/ run,
+# each once (reviewer round-19 ruling B.1, gap G-a): run-t9.sh on the pod, steps S3 and S4; s9-container.sh in the
+# image container on the Mac, step S9 (round 26, researcher's approval of 2026-12-16; was run-t9.sh S9). The round-20
+# set docs/evidence/t9-v4-dryrun-2026-12-15-r20/scripts/ and the round-19 set docs/evidence/t9-v4-dryrun-2026-12-15/
+# scripts/ (evidence, unchanged) run the same entries, all in run-t9.sh.
 #
 # Format: one test file per line, path relative to the Paper 1 directory. A file run with a -k filter
 # carries it after " | " on the same line: "<path> | <k expression>". Lines starting with "#" and
