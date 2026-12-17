@@ -282,6 +282,10 @@ Before FINAL `init-campaign` (§10 step R16), the operator reports in chat: actu
 
 ## 6. Pre-authorized decisions (operator session; each takes effect only with the researcher's signature of this record)
 
+**Signing rule (round 33 A.2, 2026-12-17).** No pre-authorization below covers a signature. P1, every Category B record and
+every addendum to a signed record is signed only when the researcher names that document in his own words in chat; a general
+delegation ("duyệt giúp tôi", "làm hết") is recorded as history, never as a signature.
+
 1. **Continue after a failed run** when the harness's own L4 checks pass (no re-ask). Source: run-limits L4 `:89-99`.
 2. **Rerun once a run that failed before measurement with `WARMUP_TIMEOUT`**, at the end of the same campaign, by the L5 rule only; the code does this automatically and reruns no other reason (drain failures included; `nvidia_campaign.py:284-285`). Source: run-limits L5 `:107-113`. Corrected 2026-12-15 (reviewer round 19 A).
 3. **Unconfirmed stop, self-resolve once per campaign.** The operator session may run `stop-owned` → `resolve-unconfirmed-stop` → resume with the campaign's own collect command without asking, when every U2 check passes (no launcher lock or stop fence, no process referencing the campaign, no GPU compute process, the vLLM port closed, the ledger carries the flag; U2 `:51-71`) and the campaign has **no** resolution record yet. Round 20 (C.1 item 1): this includes FINAL — one self-resolve per campaign, FINAL included. Sources: plan round 12 `:378` (line accepted with an immediate notice), correction `:380`, round 13 `:384`; sheet F `:289-303`.
