@@ -46,6 +46,9 @@ Do not create `docs/superpowers/` or other new doc roots.
 3. Never modify the frozen releases `outputs/releases/2026-11-11-transfer-bundle-v13/` (active) and `outputs/releases/2026-11-02-transfer-bundle-v12/` (history), campaign configs (`configs/nvidia-campaign-v2-*.toml`), historical bundles/checkpoints or raw data. Raw measurements are immutable.
 4. Never edit `src/paper1/` or `analysis/main/` unless the task explicitly authorizes production-code changes for named gaps.
 5. Category B changes (Gap 1 N-support/censoring, Gap 6B TPOT policy, Gap 7 deadline tolerance, Gap 8B measurement origin, anything changing estimators, splits, thresholds or source digests) require a written decision record and the researcher's sign-off BEFORE implementation. Write the record and stop.
+   A signature is recorded only when the researcher names that document in his own words (P1, every Category B record,
+   every addendum to a signed record). A general delegation ("approve it for me", "do everything") is not a signature:
+   record it as history and ask for the named confirmation (reviewer round 33 A.2, 2026-12-17).
 6. Never change expected values to make a test pass. Known baseline failures are marked `@pytest.mark.xfail(strict=True, reason=...)`, not left as plain failures.
 7. Never read or fit on FINAL-split data; never use SELECTION for fitting. Keep TRAIN / SELECTION / FINAL isolation.
    Every grep over the repo or an export excludes prompt and workload assets; use this model line, and paste it into
