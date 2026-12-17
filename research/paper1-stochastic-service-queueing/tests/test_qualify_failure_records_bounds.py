@@ -69,7 +69,7 @@ def test_a_cb_overhead_failure_record_carries_the_numbers(tmp_path: Path, capsys
     assert body["reasons"] == list(report.reasons) and body["status"] == "FAILED"
     assert body["overhead_thresholds"] == {"cb_upper_below": 1.05, "ba_lower_at_least": 0.95, "ba_upper_at_most": 1.05}
     assert body["overhead_bounds"] == overhead_bounds_diagnostics(report.measurements)
-    assert len(body["measurements"]) == 72
+    assert len(body["measurements"]) == 144  # 2 models x 2 regimes x 12 blocks x 3
     assert {row["condition"] for row in body["measurements"]} == {"A", "B", "C"}
     err = capsys.readouterr().err
     assert err.startswith("qualify failed: CB_OVERHEAD_EXCEEDED_")
@@ -87,7 +87,7 @@ def test_records_without_an_evaluated_report_are_unchanged(tmp_path: Path) -> No
 def test_incomplete_and_nonfinite_groups_stay_valid_json(tmp_path: Path) -> None:
     fixture = make_overhead_fixture(cb_ratio=1.01, ba_ratio=1.00)
     rows = list(fixture.backend())
-    rows = [r for r in rows if not (r.model_id == "external3b" and r.block_index == 5)]  # incomplete group
+    rows = [r for r in rows if not (r.model_id == "external3b" and r.block_index == 11)]  # incomplete group (last block)
     first = rows[0]
     rows[0] = type(first)(**{**{f: getattr(first, f) for f in first.__slots__}, "mean_client_latency_ms": float("nan")})
     report = run_qualification(fixture.config, lambda: rows, [])
@@ -112,5 +112,5 @@ def test_qualify_cli_failure_carries_the_numbers(tmp_path: Path, capsys) -> None
     assert any(r.startswith("CB_OVERHEAD_EXCEEDED_") for r in body["reasons"])
     worst = max(e["cb_latency"]["upper"] for e in body["overhead_bounds"] if e["complete"])
     assert worst > 1.05
-    assert len(body["measurements"]) == 72
+    assert len(body["measurements"]) == 144  # 2 models x 2 regimes x 12 blocks x 3
     assert "qualify overhead bounds" in capsys.readouterr().err

@@ -2764,7 +2764,7 @@ def build_session_instructions(
     )
 
 
-# --- Task 5: Both-model E0 + state + A/B/C overhead qualification (3024 attempts/model, 6048 total) ---
+# --- Task 5: Both-model E0 + state + A/B/C overhead qualification (6048 attempts/model, 12096 total) ---
 
 OVERHEAD_REGIMES: tuple[tuple[str, int, int, int], ...] = (
     ("burst4", 256, 128, 4),
@@ -2778,19 +2778,27 @@ OVERHEAD_BLOCK_ORDERS: tuple[tuple[str, str, str], ...] = (
     ("C", "A", "B"),
     ("C", "B", "A"),
 )
+# Signed addendum 2026-12-17 (docs/decisions/2026-12-17-paper1-qualify-overhead-gate-12-blocks-addendum.md §1.1):
+# 12 blocks per model x regime cell = the six permutations run twice (blocks 0-5, then 6-11 in the same order).
+OVERHEAD_BLOCK_COUNT = 12
+OVERHEAD_BLOCK_SCHEDULE: tuple[tuple[str, str, str], ...] = OVERHEAD_BLOCK_ORDERS * (
+    OVERHEAD_BLOCK_COUNT // len(OVERHEAD_BLOCK_ORDERS)
+)
+# C-run overlap / queue-while-active coverage: the source design's 5 of 6 blocks, same proportion -> 10 of 12.
+OVERHEAD_COVERAGE_MIN_BLOCKS = OVERHEAD_BLOCK_COUNT * 5 // 6
 SETUP_REQUESTS_PER_CONDITION = 20
 MEASURED_REQUESTS_PER_CONDITION = 64
 REQUESTS_PER_CONDITION_RUN = SETUP_REQUESTS_PER_CONDITION + MEASURED_REQUESTS_PER_CONDITION  # 84
 ATTEMPTS_PER_MODEL = (
     len(OVERHEAD_REGIMES)
-    * len(OVERHEAD_BLOCK_ORDERS)
+    * OVERHEAD_BLOCK_COUNT
     * 3
     * REQUESTS_PER_CONDITION_RUN
-)  # 2 * 6 * 3 * 84 = 3024
-TOTAL_OVERHEAD_ATTEMPTS = 2 * ATTEMPTS_PER_MODEL  # 6048
+)  # 2 * 12 * 3 * 84 = 6048
+TOTAL_OVERHEAD_ATTEMPTS = 2 * ATTEMPTS_PER_MODEL  # 12096
 
-# One-sided 95% t-critical (df=5): 2.015048; Two-sided 90% t-critical (df=5) is identical: 2.015048
-_T_CRIT_DF5_90_TWO_SIDED = 2.0150483733330233
+# Two-sided 90% t-critical, df = OVERHEAD_BLOCK_COUNT - 1 = 11: t(0.95; 11) (same as the one-sided 95% value)
+_T_CRIT_DF11_90_TWO_SIDED = 1.7958848187040437
 
 
 @dataclass(frozen=True, slots=True)
@@ -2842,8 +2850,9 @@ def _paired_log_ratio_bounds(
     numerator_values: Sequence[float],
     denominator_values: Sequence[float],
 ) -> tuple[float, float]:
-    if len(numerator_values) != 6 or len(denominator_values) != 6:
-        raise ValueError("overhead gate requires exactly 6 paired blocks")
+    n = OVERHEAD_BLOCK_COUNT
+    if len(numerator_values) != n or len(denominator_values) != n:
+        raise ValueError(f"overhead gate requires exactly {n} paired blocks")
     for val in (*numerator_values, *denominator_values):
         if not math.isfinite(val) or val <= 0:
             return float("nan"), float("nan")
@@ -2851,10 +2860,10 @@ def _paired_log_ratio_bounds(
         math.log(num / den)
         for num, den in zip(numerator_values, denominator_values, strict=True)
     ]
-    mean_log = sum(log_diffs) / 6.0
-    var_log = sum((x - mean_log) ** 2 for x in log_diffs) / 5.0
-    se_log = math.sqrt(var_log / 6.0)
-    half_width = _T_CRIT_DF5_90_TWO_SIDED * se_log
+    mean_log = sum(log_diffs) / n
+    var_log = sum((x - mean_log) ** 2 for x in log_diffs) / (n - 1)
+    se_log = math.sqrt(var_log / n)
+    half_width = _T_CRIT_DF11_90_TWO_SIDED * se_log
     return math.exp(mean_log - half_width), math.exp(mean_log + half_width)
 
 
@@ -2869,9 +2878,9 @@ def overhead_bounds_diagnostics(
 
     Recomputes, from the measured rows, the same paired log-ratio intervals ``run_qualification``
     compares with the signed thresholds (C/B upper < 1.05; B/A within [0.95, 1.05]): per model and
-    regime, for latency and makespan, the interval ends and the point ratio (geometric mean of the six
-    block ratios). It decides nothing: the qualify verdict comes from ``run_qualification`` alone.
-    A group without six complete A/B/C blocks is listed with ``complete`` false and no bounds.
+    regime, for latency and makespan, the interval ends and the point ratio (geometric mean of the
+    OVERHEAD_BLOCK_COUNT block ratios). It decides nothing: the qualify verdict comes from ``run_qualification`` alone.
+    A group without OVERHEAD_BLOCK_COUNT complete A/B/C blocks is listed with ``complete`` false and no bounds.
     """
     groups: dict[tuple[str, str], dict[tuple[int, str], ConditionBlockMeasurement]] = {}
     for m in measurements:
@@ -2883,7 +2892,7 @@ def overhead_bounds_diagnostics(
         complete = True
         for cond in ("A", "B", "C"):
             lat, mk = [], []
-            for blk in range(6):
+            for blk in range(OVERHEAD_BLOCK_COUNT):
                 row = cells.get((blk, cond))
                 if row is None:
                     complete = False
@@ -2900,7 +2909,7 @@ def overhead_bounds_diagnostics(
                 lower, upper = _paired_log_ratio_bounds(series[num], series[den])
                 pairs = list(zip(series[num], series[den], strict=True))
                 point = (
-                    math.exp(sum(math.log(n / d) for n, d in pairs) / 6.0)
+                    math.exp(sum(math.log(n / d) for n, d in pairs) / OVERHEAD_BLOCK_COUNT)
                     if all(math.isfinite(v) and v > 0 for pair in pairs for v in pair) else float("nan")
                 )
                 entry[name] = {"lower": _finite_or_none(lower), "point": _finite_or_none(point),
@@ -2927,7 +2936,7 @@ def run_qualification(
     backend: Callable[[], Sequence[ConditionBlockMeasurement]] | None = None,
     evidence_sink: list[QualificationReport] | None = None,
 ) -> QualificationReport:
-    """Evaluate 2-model × 2-regime × 6-block × 3-condition overhead and state qualification."""
+    """Evaluate 2-model × 2-regime × 12-block × 3-condition overhead and state qualification."""
     from paper1.nvidia_evidence import canonical_sha256, qualification_report_payload
 
     if callable(config) and backend is None:
@@ -2961,7 +2970,7 @@ def run_qualification(
         if m.condition not in valid_conditions:
             failed = True
             reasons.append(f"UNKNOWN_CONDITION_{m.condition}")
-        if type(m.block_index) is not int or not (0 <= m.block_index < 6):
+        if type(m.block_index) is not int or not (0 <= m.block_index < OVERHEAD_BLOCK_COUNT):
             failed = True
             reasons.append(f"INVALID_BLOCK_INDEX_{m.block_index}")
         row_key = (m.model_id, m.regime_id, m.block_index, m.condition)
@@ -3005,7 +3014,7 @@ def run_qualification(
             attempts_by_model[m.model_id] += row_attempts
         by_model_regime.setdefault((m.model_id, m.regime_id), []).append(m)
 
-    if len(measurements) != 72:
+    if len(measurements) != len(models) * len(OVERHEAD_REGIMES) * OVERHEAD_BLOCK_COUNT * 3:  # 144
         failed = True
         reasons.append("TOTAL_MEASUREMENT_ROWS_MISMATCH")
     if total_attempts != TOTAL_OVERHEAD_ATTEMPTS:
@@ -3019,7 +3028,7 @@ def run_qualification(
     for model_id in models:
         for regime_id, _, _, _ in OVERHEAD_REGIMES:
             rows = by_model_regime.get((model_id, regime_id), [])
-            if len(rows) != 18:
+            if len(rows) != OVERHEAD_BLOCK_COUNT * 3:  # 36
                 failed = True
                 reasons.append(f"MISSING_BLOCKS_{model_id}_{regime_id}")
                 continue
@@ -3030,9 +3039,9 @@ def run_qualification(
             a_mk, b_mk, c_mk = [], [], []
             c_overlaps = 0
             c_queued = 0
-            for blk_idx in range(6):
+            for blk_idx in range(OVERHEAD_BLOCK_COUNT):
                 blk_rows = [r for r in rows if r.block_index == blk_idx]
-                if tuple(r.condition for r in blk_rows) != OVERHEAD_BLOCK_ORDERS[blk_idx]:
+                if tuple(r.condition for r in blk_rows) != OVERHEAD_BLOCK_SCHEDULE[blk_idx]:
                     failed = True
                     reasons.append(f"BLOCK_ORDER_MISMATCH_{model_id}_{regime_id}_{blk_idx}")
                 ra = by_block_cond.get((blk_idx, "A"))
@@ -3056,14 +3065,14 @@ def run_qualification(
                 b_mk.append(rb.measured_makespan_ms)
                 c_mk.append(rc.measured_makespan_ms)
 
-            if c_overlaps < 5:
+            if c_overlaps < OVERHEAD_COVERAGE_MIN_BLOCKS:
                 inconclusive = True
                 reasons.append(f"INSUFFICIENT_OVERLAP_{model_id}_{regime_id}")
-            if regime_id == "burst32" and c_queued < 5:
+            if regime_id == "burst32" and c_queued < OVERHEAD_COVERAGE_MIN_BLOCKS:
                 inconclusive = True
                 reasons.append(f"INSUFFICIENT_QUEUE_WHILE_ACTIVE_{model_id}_{regime_id}")
 
-            if len(a_lat) == 6:
+            if len(a_lat) == OVERHEAD_BLOCK_COUNT:
                 _, cb_lat_upper = _paired_log_ratio_bounds(c_lat, b_lat)
                 _, cb_mk_upper = _paired_log_ratio_bounds(c_mk, b_mk)
                 ba_lat_lower, ba_lat_upper = _paired_log_ratio_bounds(b_lat, a_lat)
@@ -3139,8 +3148,8 @@ def qualify_fixture(fixture: QualificationFixture) -> QualificationReport:
 def make_overhead_fixture(
     *,
     burst4_queued_blocks: int = 0,
-    burst32_queued_blocks: int = 6,
-    overlap_blocks: int = 6,
+    burst32_queued_blocks: int = OVERHEAD_BLOCK_COUNT,
+    overlap_blocks: int = OVERHEAD_BLOCK_COUNT,
     cb_ratio: float = 1.01,
     ba_ratio: float = 1.00,
     source_sha256: str = "",
@@ -3154,13 +3163,13 @@ def make_overhead_fixture(
             queued_target = (
                 burst4_queued_blocks if regime_id == "burst4" else burst32_queued_blocks
             )
-            for blk_idx in range(6):
+            for blk_idx in range(OVERHEAD_BLOCK_COUNT):
                 base_ms = 100.0 + blk_idx * 0.1
                 a_ms = base_ms
                 b_ms = a_ms * ba_ratio
                 c_ms = b_ms * cb_ratio
                 cond_vals = {"A": a_ms, "B": b_ms, "C": c_ms}
-                for cond in OVERHEAD_BLOCK_ORDERS[blk_idx]:
+                for cond in OVERHEAD_BLOCK_SCHEDULE[blk_idx]:
                     val = cond_vals[cond]
                     rows.append(
                         ConditionBlockMeasurement(
@@ -3498,7 +3507,7 @@ def run_runtime_qualification(
     runtime_sha256: str = "",
     raw_file_inventory: Mapping[str, str] | None = None,
 ) -> QualificationReport:
-    """Execute the 2-model × 2-regime × 6-block × 3-condition qualification design via block_runner."""
+    """Execute the 2-model × 2-regime × 12-block × 3-condition qualification design via block_runner."""
     import inspect
 
     n_params = len(inspect.signature(block_runner).parameters)
@@ -3507,8 +3516,8 @@ def run_runtime_qualification(
         rows: list[ConditionBlockMeasurement] = []
         for model_id in ("main7b", "external3b"):
             for regime_id, _, _, _ in OVERHEAD_REGIMES:
-                for blk_idx in range(6):
-                    for cond in OVERHEAD_BLOCK_ORDERS[blk_idx]:
+                for blk_idx in range(OVERHEAD_BLOCK_COUNT):
+                    for cond in OVERHEAD_BLOCK_SCHEDULE[blk_idx]:
                         if n_params == 5:
                             row = block_runner(
                                 model_id,
@@ -4064,9 +4073,9 @@ def run_live_qualification_probes(
         rows: list[ConditionBlockMeasurement] = []
         for model_id in models:
             for regime_id, _, _, _ in OVERHEAD_REGIMES:
-                for blk_idx in range(6):
+                for blk_idx in range(OVERHEAD_BLOCK_COUNT):
                     block_probes: dict[str, ProbeMeasurement] = {}
-                    for cond in OVERHEAD_BLOCK_ORDERS[blk_idx]:
+                    for cond in OVERHEAD_BLOCK_SCHEDULE[blk_idx]:
                         raw_item = overhead_probe_runner(model_id, regime_id, blk_idx, cond)
                         if isinstance(raw_item, ProbeMeasurement):
                             block_probes[cond] = raw_item

@@ -25,7 +25,8 @@ from paper1 import nvidia_commands as cmds
 from paper1.nvidia_qualification import make_overhead_fixture
 from tests.v4_installed_vllm_fixture import FIXTURE_HOURLY_RATE_USD
 
-QUALIFY_MEASUREMENTS = 72  # 2 models x 2 regimes x 6 blocks x 3 conditions
+QUALIFY_MEASUREMENTS = 144  # 2 models x 2 regimes x 12 blocks x 3 conditions (addendum 2026-12-17)
+# the over-cap test's cap (2000 s) sits between the work (144 x 10 s = 1440 s) and work + final overrun (2440 s)
 
 
 class _Clock:
@@ -94,14 +95,14 @@ def test_qualify_finished_over_cap_keeps_result(tmp_path: Path, capsys) -> None:
             clock.now += 1000.0
 
     runner = _block_runner(clock, calls, on_call=last_measurement_overruns)
-    rc, camp = _qualify(tmp_path, {"qualify_block_runner": runner, "watchdog_clock": clock}, max_seconds=1200.0)
+    rc, camp = _qualify(tmp_path, {"qualify_block_runner": runner, "watchdog_clock": clock}, max_seconds=2000.0)
     assert rc == 0  # by the signed run-limits record L8 (2026-11-25)
     assert len(calls) == QUALIFY_MEASUREMENTS
     report = json.loads((camp / "qualification" / "qualification-report.json").read_text(encoding="utf-8"))
     assert report["status"] == "QUALIFIED" and report["main_allowed"] is True
     elapsed = 10.0 * QUALIFY_MEASUREMENTS + 1000.0
     expected = {
-        "elapsed_seconds": elapsed, "max_seconds": 1200.0,
+        "elapsed_seconds": elapsed, "max_seconds": 2000.0,
         "estimated_usd": round(elapsed * FIXTURE_HOURLY_RATE_USD / 3600.0, 6), "max_usd": 100.0,
     }
     assert report["budget_overrun"] == expected  # by the signed run-limits record L8 (2026-11-25)

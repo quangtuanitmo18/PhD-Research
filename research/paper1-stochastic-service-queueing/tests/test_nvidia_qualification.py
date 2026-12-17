@@ -290,18 +290,18 @@ def test_inconclusive_overhead_blocks_main() -> None:
     )
 
     overhead_inconclusive_fixture = make_overhead_fixture(
-        burst32_queued_blocks=4  # requires >= 5/6 blocks with queued-while-active in burst32
+        burst32_queued_blocks=4  # requires >= 10/12 blocks with queued-while-active in burst32 (addendum 2026-12-17)
     )
     report = qualify_fixture(overhead_inconclusive_fixture)
     assert not report.main_allowed
     assert report.status == "INCONCLUSIVE"
-    assert report.attempts_per_model == 3024
-    assert report.total_overhead_attempts == 6048
+    assert report.attempts_per_model == 6048  # 2 regimes x 12 blocks x 3 conditions x 84 (addendum 2026-12-17)
+    assert report.total_overhead_attempts == 12096
 
     # Also verify 5% boundary and burst4 not requiring queue_while_active
     pass_fixture = make_overhead_fixture(
         burst4_queued_blocks=0,
-        burst32_queued_blocks=5,
+        burst32_queued_blocks=10,  # the minimum, 10 of 12 (was 5 of 6)
         cb_ratio=1.02,
         ba_ratio=1.00,
     )
