@@ -1347,3 +1347,22 @@ Also: every grep in briefs uses the model line of the project CLAUDE.md (round 3
   file). Pins: none changed this time (file count still 104).
 - Next: image build (needs the researcher's "đồng ý" for this release), container run to S5r, new T9 sheet pins, push
   (researcher's docker login), T9 after "go".
+
+### Image build on dd90185 (researcher: "Đồng ý build", 2026-12-17)
+
+- `environment/nvidia/build-release.sh` in the G1 worktree (detached at `dd90185`, clean), Docker Desktop, buildx linux/amd64,
+  14:11:46–14:26:07 local, rc 0, no rental cost. Not pushed.
+- Receipt (G1 worktree `dist/nvidia-release/release-build-receipt.json`, untracked): schema v2; release_descriptor_sha256
+  `67d562f3…`; build_code `308717d7…`; **OCI manifest digest = built_image_digest
+  `sha256:084c5cc57e1126cb8370f0d1006257ff0186e1f0dadeffbd75ba96f1e81d4c01`**; OCI archive `7c8fd51f…`; in-image recount
+  PASS (recount manifest `ccf2d559…`); qualification_status PENDING_GPU_QUALIFICATION. Local image id `f3d26c9e3171`.
+- The old build output of `8cfe7a89` was moved out of `dist/` (the recount guard refuses to overwrite); its two archives
+  (18 GB) were deleted with the researcher's approval to free disk ("xem xóa được cái gì cũ ở tmp thì xóa"); its receipt and
+  small JSON files are kept in the scratchpad; image `8cfe7a89` stays in the registry and in local Docker.
+- Round 33: A.2 rule in CLAUDE.md (`2c2174b`) and P1 §6 (records `fc169a0`); A.3 reviewer row and delegated approval as
+  history (records `5c8a773`); **A.1 (researcher's own named confirmation) PENDING — no push, no pod until then.**
+  B.1: `engine_overhead_analysis.py` (t df5) is the MLX six-block Mac gate; no `nvidia_*` module imports it
+  (`nvidia_release.py:349` lists it as a release file only). B.2: `scratchpad/batch/r33-b2-limits.md` — nothing refuses at
+  12 blocks; margins < 2×: operator qualify caps 1.5× (by rule), whole-rental cap ≈ 1.7×, test driver qualify timeout
+  3 600 s ≈ 2.1×, T9 sheet 12 h cap still sized for 6 blocks (C.3); vLLM logs worst case 33.5 GiB vs 100 GB preflight floor.
+- Running: container dry run to S5r with C.1–C.3 (agent), C.4 driver/sheet qualify caps (agent).
