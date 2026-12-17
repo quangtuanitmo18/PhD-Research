@@ -36,14 +36,14 @@ def _logs(sd: float) -> list[float]:
     return [x * sd / BASE_SD for x in BASE]
 
 
-def _report(overrides: dict | None = None, drop: tuple | None = None) -> dict:
-    """overrides: (model, regime, 'lat'|'mk') -> sd of log(B/A)."""
+def _report(overrides: dict | None = None, drop: tuple | None = None, n_blocks: int = 6) -> dict:
+    """overrides: (model, regime, 'lat'|'mk') -> sd of log(B/A). n_blocks: 6 (pilots) or 12 (addendum 2026-12-17)."""
     overrides = overrides or {}
     rows = []
     for model, regime in CELLS:
         for metric, key, a0 in (("lat", "mean_client_latency_ms", 1500.0), ("mk", "measured_makespan_ms", 20000.0)):
-            logs = _logs(overrides.get((model, regime, metric), 0.0))
-            for b in range(6):
+            logs = _logs(overrides.get((model, regime, metric), 0.0)) * (n_blocks // 6)  # same sd when repeated
+            for b in range(n_blocks):
                 for cond, val in (("A", a0), ("B", a0 * math.exp(logs[b])), ("C", a0)):
                     row = next((r for r in rows if (r["model_id"], r["regime_id"], r["block_index"], r["condition"]) ==
                                 (model, regime, b, cond)), None)
@@ -96,6 +96,44 @@ def test_incomplete_blocks():
     assert out["problems"]
     # a noisy cell never hides an incomplete one
     assert hs.screen({"measurements": []})["verdict"] == "INCOMPLETE"
+
+
+def test_reads_every_block_and_prints_n():
+    # 12 blocks (addendum 2026-12-17): all are read, n_blocks is printed per cell
+    out = hs.screen(_report({("m1", "burst4", "lat"): 0.0125}, n_blocks=12))
+    assert out["verdict"] == "HOST_OK"
+    assert [c["n_blocks"] for c in out["cells"]] == [12, 12, 12, 12]
+    c = next(c for c in out["cells"] if (c["model_id"], c["regime_id"]) == ("m1", "burst4"))
+    assert c["sd_log_ba_latency"] == pytest.approx(statistics.stdev(_logs(0.0125) * 2))
+    assert [c["n_blocks"] for c in hs.screen(_report())["cells"]] == [6, 6, 6, 6]
+    # a noisy value in a second-pass block (index >= 6) is seen
+    rep = _report(n_blocks=12)
+    row = next(r for r in rep["measurements"] if (r["model_id"], r["regime_id"], r["block_index"], r["condition"]) ==
+               ("m2", "burst32", 9, "B"))
+    row["measured_makespan_ms"] *= 1.5
+    out = hs.screen(rep)
+    assert out["verdict"] == "HOST_NOISY"
+    assert [(c["model_id"], c["regime_id"]) for c in out["cells"] if c["noisy"]] == [("m2", "burst32")]
+
+
+def test_block_set_must_be_contiguous_from_zero_and_match_for_a_and_b():
+    # a missing middle block (gap) is incomplete, even though the remaining blocks pair up
+    rep = _report(n_blocks=12)
+    rep["measurements"] = [r for r in rep["measurements"]
+                           if (r["model_id"], r["regime_id"], r["block_index"]) != ("m1", "burst4", 7)]
+    out = hs.screen(rep)
+    assert out["verdict"] == "INCOMPLETE" and any("m1/burst4" in p for p in out["problems"])
+    # B has a block that A lacks: incomplete
+    out = hs.screen(_report(n_blocks=12, drop=("m2", "burst4", 11, "A")))
+    assert out["verdict"] == "INCOMPLETE"
+    # fewer than two blocks: incomplete (no sd)
+    rep = _report()
+    rep["measurements"] = [r for r in rep["measurements"] if r["block_index"] == 0]
+    assert hs.screen(rep)["verdict"] == "INCOMPLETE"
+    # a non-integer block index is incomplete
+    rep = _report()
+    rep["measurements"][0]["block_index"] = "0"
+    assert hs.screen(rep)["verdict"] == "INCOMPLETE"
 
 
 def test_incomplete_missing_or_bad_value():
@@ -181,9 +219,11 @@ def test_real_pilot2_is_host_noisy(tmp_path):
     c = next(c for c in out["cells"] if (c["model_id"], c["regime_id"]) == ("external3b", "burst4"))
     assert c["sd_log_ba_makespan"] == pytest.approx(0.0457, abs=0.0005)
     assert c["noisy"]
+    assert all(c["n_blocks"] == 6 for c in out["cells"])
 
 
 def test_real_rental1_is_host_ok(tmp_path):
     out = _real(RENTAL1_TAR, tmp_path)
     assert out["verdict"] == "HOST_OK"
     assert all(not c["noisy"] for c in out["cells"])
+    assert all(c["n_blocks"] == 6 for c in out["cells"])
