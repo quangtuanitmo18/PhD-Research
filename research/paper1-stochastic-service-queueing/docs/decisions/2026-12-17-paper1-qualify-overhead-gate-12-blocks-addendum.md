@@ -1,8 +1,10 @@
 # Paper 1 — qualify overhead gate: 12 blocks per cell and one re-qualify (Category B addendum)
 
-- **Date:** 2026-12-17. **Status:** SIGNED by the researcher (delegated in chat, see §6). **The reviewer has not yet read the
-  revised draft (round 32 asked to read it before the signature); the researcher chose to proceed. If the reviewer objects,
-  the code change on `feature/paper1-main-campaign-code` is reverted before any image is pushed.**
+- **Date:** 2026-12-17. **Status:** NOT YET SIGNED. The reviewer read the text at `65a2ff0` (round 33) and does not object.
+  Round 33 A: a general delegation ("làm hết") is not a signature of a Category B record; the researcher's own words naming
+  this record and the 12-block choice are still to come (§6). The code change (`7ec8184`) is on
+  `feature/paper1-main-campaign-code`; no image is pushed and no pod is created before the signature. History: on
+  2026-12-17 this line read "SIGNED by the researcher (delegated in chat)" (`c3e69a1`).
 - **Option chosen by the researcher:** (B) with **12 blocks** (chat, 2026-12-17, after reviewer round 31 A; confirmed after
   round 32 A, where the reviewer advised 18: the researcher chose 12).
 - **Amends:** the NVIDIA qualify overhead gate (`src/paper1/nvidia_qualification.py:2773-2858`, `:3066-3088`, release
@@ -96,5 +98,6 @@ the descriptive host screen (item 3) are operator rules on the sheet and in `mr-
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | | | |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-17 | Approval given in chat and delegated to Claude Code to record: "b giúp tôi duyệt nhá, giừo tôi đi ngủ b làm hết nhé" ("please approve it for me; I am going to sleep, do everything"). Recorded by Claude Code on the draft at `eefbff5` + this line. |
+| Reviewer | (relayed by the researcher in chat) | 2026-12-17 | "Đã đọc bản ở 65a2ff0 ngày 2026-12-17 (vòng 33), sau khi mã đã đổi; không phản đối nội dung; reviewer khuyên 18 block, nhà nghiên cứu chọn 12." |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | (to be filled: the researcher's own words naming this record and the 12-block choice, with time) |
+| Researcher (history, not a signature — round 33 A) | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-17 | Approval given in chat and delegated to Claude Code to record: "b giúp tôi duyệt nhá, giừo tôi đi ngủ b làm hết nhé" ("please approve it for me; I am going to sleep, do everything"). Recorded by Claude Code on the draft at `eefbff5` + this line. |
