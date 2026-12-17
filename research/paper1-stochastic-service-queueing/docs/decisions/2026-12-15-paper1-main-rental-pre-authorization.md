@@ -369,6 +369,12 @@ So the code binds the string by **content digest and storage only**: no check co
 19. **Top-up with the timing prior needs a cost approval ≥ 4.6 h** (finding F1, round 30 C / round 31 B.4): freeze sums warm-up + drain over the whole config table (`nvidia_commands.py:8573`), not the selected runs, so a smaller approval is refused `FEASIBILITY_TOTAL_SECONDS` however few runs are named. **Read from code, not run.** Today the sheet's top-up has no prior; §3.3a item 2 sets top-up = max(1.5 × named runs, 4.6 h if the prior is used) ≤ 6.0 h.
 20. **Reproducibility note — greps** (round 32 C): every grep over the repo or an export excludes `release-assets-*`, the export workload folders and `*.jsonl` (model line in the project CLAUDE.md). On 2026-12-17 an unguarded grep printed a partition unit-id prefix and tokenizer lines; recorded, not a FINAL-isolation breach (used in nothing).
 
+21. **12-block qualify times on real hardware are inferred, not measured, except DEV on the CPU pod** (round 35 B.4): the
+   qualify times of DEV-3B, top-up, FINAL and replacement in §3.3b are derived from the DEV measurement of the reduced T9
+   (CPU pod, fake engine) and from pilot 2 (6 blocks, A100) scaled by the block ratio (fake-engine container ratio 1.96);
+   none was measured with 12 blocks on an A100. The qualify caps (1.5 × expected) and the re-qualify rows absorb an error
+   up to that margin; beyond it, `BudgetExceededError` refuses and the operator stops and asks.
+
 ## 8a. Tool behaviour (what the code does in edge cases; pinned by tests, code branch `feature/paper1-main-campaign-code`)
 
 1. **A reading of DR-1 H1b with a missing input** (reviewer round-19 ruling item 66, commit `4c3b357`). When a K01 run of H1b (main7b, CL-MIX1, TRAIN, seed 11 or 29) is lost (ledger PARTIAL or FAILED, and no L5 rerun is still due), `h1b_scv1` writes a `NOT_EVALUATED` report with reason `H1B_K01_RUN_LOST` naming the run, its ledger status and reason; SCV1 is not computed on other data (no top-up or other-seed rows). The 7B `freeze` accepts that report as `--pre-final-gate`, and `evaluate` reports H1b `NOT_EVALUATED` with the reason. A K01 run with no rows that is not lost (an L5 rerun still due, or not started) is refused: DEV is not complete. Tests: `tests/analysis/test_h1b_scv1.py`, `tests/analysis/test_h1b_lost_k01_end_to_end.py` (through fit-dev, freeze and evaluate).
