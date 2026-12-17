@@ -91,6 +91,100 @@ Basetemp and disk named for every pytest step (§16.1 rule). Every step runs fro
 - **Whole S5 in the container dry-run (2026-12-16):** 16 921 s = 4.70 h emulated, rc 0, S5r included (390 s); without S5r 4.59 h, against the sheet's 4.5 h (run 4 on the Mac 14 872 s + 10 %). If the 2k pod/container ratio (1.12) held for S5, S5 would take about 5.1 h on the pod plus S5r, expected about 11.3 h and 1.5 x = 16.9 h above the 16 h cap. The 2k ratio comes from another chain (pytest suite, estimate profile), so this is not adopted here; the go-check printed 10.65 h. Reviewer decides whether S5 is re-estimated (open question in the dry-run README). *Superseded by round 24 D (the item above): S5 is re-estimated with the 1.12 ratio and the cap is 18 h.*
 - The S5 time is a Mac figure; the CPU pod's fake-engine ceiling was lower in 2k (205 req/s at 1 024 tokens, M2) than the Mac probe of run 4 (242.7 req/s). The `scenario` profile is service-time bound (1 000 ms base), so I expect a small effect (inferred). **TO BE MEASURED** at S5.
 
+### 3.2 Reduced T9 (reviewer round 35 A)
+
+**Scope (round 35 A, B; replaces round 34 E for image `084c5cc5`, release `67d562f3`).** The reviewer checked
+`git diff 833f431..dd90185 -- src configs environment analysis`: only `environment/nvidia/release.json` and
+`src/paper1/nvidia_qualification.py` changed between the image of T9 attempt 2 (`8cfe7a89…`, release `b248208d`) and
+this image. So T9 on this image is **reduced**: the preparation and environment checks, the in-image suite, and the
+DEV chain to `rehearsal-check`; the other checks keep the evidence of T9 attempt 2 (table in the README template
+below). Script set: **`docs/plans/2026-12-17-paper1-t9-v4-reduced-scripts/`** (`t9-mac-reduced.sh`, `run-t9-reduced.sh`,
+`t9_reduced_dev.py`, `t9_reduced_checks.py`), a reduced mode beside the full one; the round-26 set is not edited and its
+`after-t9.sh` (pack, 60-min copy wait, `kill 1`) and its `p2b`–`p5` steps are used as they are. Dry run in the image
+container on the Mac: `docs/evidence/t9-v4-reduced-dryrun-2026-12-17/`. Pod, template `mtqg07i5m1` (image by digest),
+`cpu3g` 32 vCPU / 128 GB and the 200 GB network volume at `/workspace`: as §1 and S1. The pod is created only after the
+researcher's "go", with the price and balance read at that moment (`t9-mac-reduced.sh go-check <USD/h> <balance>`).
+
+| # | Step (reduced) | Command | Expected |
+|---|---|---|---|
+| R0 | Mac: bundle at `T9_COMMIT` (both script sets), go-check | `t9-mac-reduced.sh bundle`, `go-check` | not billed |
+| R1 | create the pod after "go"; P2b | `t9-mac-reduced.sh p2b` (= full `p2b`) | 0.1 h |
+| R2 | P3 copy + SHA + venv; P4 weights + `prepare-assets --require-full-weights`; P5 lag probe | `p3`, `p4`, `p5` (= full) | 0.3 h |
+| R3 | S3 (as the full run) | `p6` starts `run-t9-reduced.sh` + round-26 `after-t9.sh <cap UTC>` | 0.1 h |
+| R4 | S4: D4/D3 (11 files) + the three below-marker files incl. `test_t3_final_qualify_v4.py --gate` (12 blocks), lines verbatim from `run-t9.sh` | in `run-t9-reduced.sh` | 1.12 h (S4 row) |
+| R5 | DEV chain: init → preflight → qualify (12 blocks) → estimate → `candidate-main` + `freeze` with the pilot-2 timing prior | `t9_reduced_dev.py` with the full S5's options | **0.98 h** (3 158.3 s × 1.12, container 2026-12-17-12blocks; re-measured in the reduced dry run) |
+| R5r | S5r: rehearsal init → collect (6-run set) → stop-owned → verify → export → verify-copy → `rehearsal-check` | same driver | **0.34 h** (1 095.2 s × 1.12) |
+| R6 | pod checks: `t9_reduced_checks.py qualify` (QUALIFIED, 144 rows, 72 per model, 36 per cell, blocks 0–11, 134 server starts in the qualify window, qualify wall time and per-model time from the launch-log names) and `rehearsal` (every S5r step PASS, `rehearsal-check` PASS with every fact as required); `rc` last | in `run-t9-reduced.sh` | in R5 |
+| R7 | pack (round-26 `after-t9.sh`, unchanged) → `PACKED` | — | 0.2 h (S10) |
+| R8 | Mac: `copy` (two archives + the DEV rehearsal export through `ssh cat`, SHA-256 against the pod's sums, copied-file list, `COPIED`); `mac-steps` (RELEASE-OK, descriptor, `verify-copy` of the rehearsal export, report and diagnostics `--rehearsal` (and the report without the flag must refuse, rc 2), `mr-mac.sh host-screen` on the export's and on the pod's DEV qualify report, `t9_reduced_checks.py export`); `delete-check` | `t9-mac-reduced.sh copy`, `mac-steps`, `delete-check` | 0.2 h (S11) |
+| R9 | delete the pod under the researcher's authorization in the "go", when the three conditions hold (`delete-check`: SHA match + `COPIED`; the one export passed verify-copy; copied-file list printed); read back 404; delete the network volume | MCP | — |
+
+**Expected, cap.** BASE_H = R1 0.1 + R2 0.3 + R3 0.1 + R4 1.12 + R7 0.2 + R8 0.2 = 2.02 h; plus R5 and R5r from the
+container dry run × 1.12 (the round-24 D factor; T9 attempt 2 on the pod was faster than the container in both steps:
+DEV qualify 896.7 s vs 959.6 s, rehearsal collect 1 060.3 s vs 1 088.3 s). Expected **3.34 h**; hard cap =
+1.5 × expected rounded up to the hour = **6 h from pod RUNNING** (the reviewer accepts at most 6 h). At the cap
+`after-t9.sh` packs and stops the container; never restart over the cap (INCONCLUSIVE). go-check prints expected, cap,
+price and balance and stops (rc 3) when the balance is below the cap.
+
+**Pass (round 35 A).** S3 and S4 give only the results of T9 attempt 2 (S3 probe 9, vLLM 2, unit 5 passed; D4/D3 112
+passed; below-marker 17 passed); `qualify-check` PASS (QUALIFIED, 144 rows, 134 server starts); `rehearsal-check` PASS
+with every fact true (`cap_stop`, `unsafe_unconfirmed_stop` false); host-screen `n_blocks` 12 in every cell (verdict is
+description only); the real time of every step and of the qualify (per model) recorded (`t3-evidence/*_utc`, JUnit
+times, `r2-out/outcomes.jsonl`, `r2/qualify-check.json`).
+
+**B.2 (an export with the 144-row qualify report through verify-copy and the Mac tools).** The DEV rehearsal export
+(`/workspace/rehearsal/exports/dev-rehearsal-001/nvidia-campaign-v4-dev-REHEARSAL.tar`) already holds
+`qualification/qualification-report.json`, byte-identical to DEV's (`init-campaign --rehearsal --from-frozen` copies the
+frozen DEV tree; container dry run 2026-12-17-12blocks: both SHA-256 `7aa5d140…`). So no DEV export step is added. R8
+runs on it: `verify-copy` (the archive sums cover the report), `measurement_report_v4` and `diagnostics_v4`
+`--rehearsal`, `mr-mac.sh host-screen` (the only `mr-mac.sh` step that reads a qualify report), and
+`wp5_attest.abc_check` (G1 (c), the other Mac reader of the report) for both models through `t9_reduced_checks.py
+export`, which also checks the SHA-256 against the pod's DEV report.
+
+**S9 is not rerun (round 35 B.5).** S9 (the 2k chain and the estimate scenarios, Mac container) ran on image `8cfe7a89`
+(attempt 4, `543c55e`). Its code and the release files it uses are unchanged except the qualify (`nvidia_qualification.py`
+and `release.json`); the 12-block qualify is exercised by R4 (`test_t3_final_qualify_v4.py`) and R5.
+
+README template of the reduced T9 bundle (`docs/evidence/t9-v4-reduced-<date>/README.md`; fill in after the run):
+
+```
+# Reduced T9 on image 084c5cc5 (release 67d562f3…), <date>
+Engineering evidence on a CPU pod with the fake vLLM engine: not NVIDIA evidence, not a scientific result.
+- Pod: <class>, <vCPU>/<RAM>, <data center>; price <USD/h> and balance <USD> (go-check output); RUNNING <utc> -> deleted <utc>; bill <USD>.
+- Bundle: T9_COMMIT <hash>, t3-tests.tgz <sha256>; scripts docs/plans/2026-12-17-paper1-t9-v4-reduced-scripts/ (p6 SHA-256 lines).
+- Real times: every step (stamps, JUnit, outcomes.jsonl wall_s); qualify <s>, main7b <s>, external3b <s> (qualify-check.json).
+- Verdict per pass condition of §3.2, with t3-evidence/rc.
+- S9 is not rerun: S9's code and the release files it uses are unchanged except the qualify (nvidia_qualification.py,
+  release.json; git diff --stat 833f431 dd90185 -- src configs environment analysis); S9 evidence: image 8cfe7a89, attempt 4 (543c55e).
+- The GPU answer is fake (the stub is not used in the reduced chain: no forced stop); GPU identity fields are seam answers.
+```
+
+Table B.1 (in that README): each check of the full T9 → the image it ran on, and why the evidence of T9 attempt 2
+(`docs/evidence/t9-v4-2026-12-16-attempt2/`, image `8cfe7a89`, release `b248208d`, tests commit `a400e53`) still holds.
+Release diff `833f431..dd90185` (`src configs environment analysis`): `release.json` (2 lines: `build_code_sha256` and
+the digest of `nvidia_qualification.py`) and `nvidia_qualification.py` (+46/−37, every hunk in the overhead gate,
+`run_qualification`, the qualify fixtures, `run_runtime_qualification` and `run_live_qualification_probes`: 6 → 12
+blocks, the schedule, the df 11 t value, the 144/36/10-of-12 counts; the preflight (`:490-830`) and the GPU probe
+`_probe_foreign_gpu_pids` are not touched). Test side since `a400e53`: `chain.with_run_ids` (S9 only), the fake vLLM
+server's stop-path log guard (`95a45e1`), `TIMING_PRIOR_CAMPAIGNS` += DEV-3B (`bcd82c3`), Mac scripts (`mr-mac.sh`
+host-screen, requalify, delete-check; `mr_checks.py` l6-cap, delete-check).
+
+| Check of the full T9 | Image | Why the old evidence holds / note |
+|---|---|---|
+| P2b–P5 (C3, hardware, release SHA, bundle, weights, prepare-assets, lag) | **084c5cc5** (R1–R2) | rerun |
+| S3 probe / vLLM source / unit sets | **084c5cc5** (R3) | rerun |
+| S4 D4/D3 + three below-marker files (incl. 12-block FINAL qualify) | **084c5cc5** (R4) | rerun |
+| S5 DEV init → freeze (12-block qualify), S5r, rehearsal-check | **084c5cc5** (R5, R5r) | rerun |
+| S5 DEV collect, forced unconfirmed stop, negative probe, resolve with the stub, `ALREADY_RESOLVED`, `NOTHING_TO_RESOLVE`, loss-check (S5a) | 8cfe7a89 | collect, campaign, runtime, resolve code unchanged; the GPU probe in `nvidia_qualification.py` is outside every hunk |
+| S5 DEV-3B (calibration copy, qualify, estimate, freeze, collect) | 8cfe7a89 | qualify is the same `run_qualification` as DEV's (12 blocks run in R5); the rest unchanged. **Gap:** DEV-3B freeze with the pilot-2 timing prior (test driver change `bcd82c3`, after attempt 2) has run on no image; it is the same `freeze --timing-prior` path as DEV's (R5) |
+| S5 top-up, FINAL qualify / `qualify --model` / `collect --model` / closing-check / export / verify-copy | 8cfe7a89 (FINAL qualify at 12 blocks: R4 `test_t3_final_qualify_v4.py`) | campaign, export, closing code unchanged |
+| S6 `runtime_sha256` per campaign, stable fields | 8cfe7a89 | preflight code and `compare_preflight_stable_fields` unchanged |
+| S7 spool pull with the real `mr-mac.sh` (collect-start, spool-pull, verify-spool, stop-after-run) | 8cfe7a89 | spool code unchanged; those `mr-mac.sh` steps unchanged (only new steps added) |
+| S8 session states, admission defects, spools | 8cfe7a89 | session, admission, spool code unchanged |
+| S9 2k chain + estimate scenarios (Mac container) | 8cfe7a89 (attempt 4, `543c55e`) | **not rerun (B.5)**; only the qualify changed, run in R4 and R5 |
+| S10–S12 pack, copy, verify-copy, delete | **084c5cc5** (R7–R9, one export: the DEV rehearsal's) | the four R2 exports' verify-copy: 8cfe7a89 |
+| host-screen on the qualify report | **084c5cc5** (R8; also the 2026-12-17 container dry run) | new check (round 30 B.2) |
+
 ## 4. Must-show items and pass criteria
 
 1. **In-image test suite** (S3, S4 on the pod; S9 in the image container on the Mac, round 26): every listed file passes, not skipped, with the basetemp named; below-marker files included; G-b's two tests pass with `PAPER1_UPSTREAM_PYTHON` set. A D4 failure on the container disk is a finding (no rerun; reviewer decides).

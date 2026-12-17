@@ -604,3 +604,240 @@ def test_the_round26_set_and_the_sheet_pin_the_12_block_release_and_its_image() 
     s1 = next(ln for ln in sheet.splitlines() if ln.startswith("| S1 |"))
     assert f"tuanquang1811/paper1-nvidia-harness@{digest}" in s1 and "`67d562f3…`" in s1
     assert "# T9 on the v4 image (release 67d562f3…), <date>" in sheet
+
+
+# ---- round 35 A (2026-12-17): the reduced T9 for image 084c5cc5 (release 67d562f3) ----------------------------------
+
+REDUCED = ROOT / "docs" / "plans" / "2026-12-17-paper1-t9-v4-reduced-scripts"
+_REDUCED_NAMES = ("run-t9-reduced.sh", "t9-mac-reduced.sh", "t9_reduced_dev.py", "t9_reduced_checks.py")
+
+
+def _rtext(name: str) -> str:
+    return (REDUCED / name).read_text(encoding="utf-8")
+
+
+def _load_reduced(name: str) -> Any:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(f"_t9_reduced_{name}", REDUCED / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_reduced_set_is_new_and_the_full_set_is_untouched() -> None:
+    """Round 35 A: a reduced mode beside the full one; the round-26 set (the full T9) keeps its files."""
+    assert sorted(p.name for p in REDUCED.iterdir()) == sorted(_REDUCED_NAMES)
+    for name in ("run-t9-reduced.sh", "t9-mac-reduced.sh"):
+        assert os.access(REDUCED / name, os.X_OK), name
+        done = subprocess.run(["bash", "-n", str(REDUCED / name)], capture_output=True, text=True, check=False)
+        assert done.returncode == 0, done.stderr
+    assert sorted(p.name for p in SCRIPTS.iterdir()) == sorted([*(p.name for p in R20.iterdir()), "s9-container.sh"])
+
+
+def test_run_t9_reduced_runs_s3_and_s4_verbatim_then_the_dev_chain_only() -> None:
+    """A.2: S3 and S4 are the full run's lines, unchanged; A.3: the DEV chain through rehearsal-check, nothing after
+    (no DEV collect, DEV-3B, top-up, FINAL, S6-S8, no S7 hand-over); the rc file is written last."""
+    full, red = _code_lines(_text("run-t9.sh")), _code_lines(_rtext("run-t9-reduced.sh"))
+    s3_s4 = full[full.index("stamp started"):full.index("stamp s4_ended") + 1]
+    at = red.index("stamp started")
+    assert red[at:at + len(s3_s4)] == s3_s4
+    pre = full[:full.index("stamp started")]
+    for ln in pre:
+        if "S7_WAIT_S" in ln or ln.startswith("S=/workspace/t3/docs/plans/"):
+            continue
+        assert ln in red, ln
+    code = "\n".join(red)
+    for gone in ("rehearsal_three_campaigns run", "t9_v4_post_checks", "admission_check.sh", "R2_DONE", "S7_DONE",
+                 "/workspace/spool", "test_t3_rental_day_chain"):
+        assert gone not in code, gone
+    (dev,) = [ln for ln in red if "t9_reduced_dev.py" in ln]
+    sheet_s5 = next(ln for ln in full if "-m tests.t3_fake_vllm.rehearsal_three_campaigns run" in ln)
+    opts = sheet_s5.split(" run ", 1)[1].split(" > ")[0]
+    assert dev.startswith('/workspace/t3-venv/bin/python "$S/t9_reduced_dev.py" ') and dev.endswith(
+        f'{opts} > "$EV/s5-dev-driver.log" 2>&1')
+    marks = ["tests/test_d4_r3_sweep.py", "tests/test_t3_final_qualify_v4.py", "t9_reduced_dev.py",
+             "t9_reduced_checks.py\" qualify", "t9_reduced_checks.py\" rehearsal", "stamp ended"]
+    pos = [code.index(m) for m in marks]
+    assert pos == sorted(pos), dict(zip(marks, pos, strict=True))
+    assert red[-1] == '    printf \'%s %s\\n\' "$f" "$(cat "$EV/$f" 2>/dev/null || echo missing)"; done; } > "$EV/rc"'
+    rc_line = next(ln for ln in red if ln.startswith("{ for f in "))
+    assert rc_line == ("{ for f in rc-s3-probe rc-s3-vllm rc-s3-unit rc-d4 rc-s4-new rc-s5-dev rc-qualify-check "
+                       "rc-rehearsal-check; do")
+
+
+def test_the_reduced_dev_driver_runs_front_estimate_freeze_and_the_rehearsal_only(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    mod = _load_reduced("t9_reduced_dev")
+    calls: list[str] = []
+
+    class Fake:
+        chain = dataclasses.make_dataclass("C", [("ON_LINUX", bool, True)])()
+
+        def __init__(self, scratch: Path, out: Path) -> None:
+            calls.append(f"init {scratch.name} {out.name}")
+
+        def __getattr__(self, name: str) -> Any:
+            def f(*a: Any, **k: Any) -> bool:
+                calls.append(name if not a else f"{name} {a[0]}")
+                return True
+            return f
+
+    monkeypatch.setattr(mod.d, "Rehearsal", Fake)
+    monkeypatch.setattr(mod.d, "apply_service_profile", lambda r, opts: [o for o in opts if o not in (
+        "--service-profile", "scenario")])
+    argv = [str(tmp_path / "r2"), str(tmp_path / "r2-out"), *mod.SHEET_S5_OPTIONS]
+    assert mod.main(argv) == 0
+    steps = [c for c in calls if not c.startswith(("init ", "set_"))]
+    assert steps == ["_environment_row", f"campaign_front {drv.DEV}", f"estimate {drv.DEV}", f"freeze {drv.DEV}",
+                     "dev_rehearsal"], steps
+    assert "set_dev_rehearsal True" in calls and "set_gpu_probe_stub True" in calls
+    # the options are the sheet's S5 options, nothing else (pinned in run-t9-reduced.sh too)
+    assert mod.main(argv[:-1]) == 2 and mod.main([*argv, "--extra"]) == 2
+
+
+def _qualify_tree(tmp: Path, *, rows_per_cell: int = 36, launches: int = 134) -> tuple[Path, Path, Path]:
+    import time as _t
+
+    camp = tmp / "camp"
+    (camp / "qualification").mkdir(parents=True)
+    (camp / "logs" / "vllm").mkdir(parents=True)
+    rows = []
+    for model in ("main7b", "external3b"):
+        for regime in ("burst4", "burst32"):
+            for k in range(rows_per_cell):
+                rows.append({"model_id": model, "regime_id": regime, "block_index": k // 3,
+                             "condition": "ABC"[k % 3], "event_integrity_ok": True})
+    (camp / "qualification" / "qualification-report.json").write_text(json.dumps(
+        {"status": "QUALIFIED", "main_allowed": True, "reasons": [], "measurements": rows}), encoding="utf-8")
+    end = _t.time() - 10
+    start = end - 2000
+    ended = _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(end))
+    out = tmp / "outcomes.jsonl"
+    out.write_text("\n".join(json.dumps(r) for r in (
+        {"step": f"{drv.DEV}.preflight", "campaign": drv.DEV, "wall_s": 50.0, "status": "PASS", "ended_utc": ended},
+        {"step": f"{drv.DEV}.qualify", "campaign": drv.DEV, "wall_s": end - start, "status": "PASS",
+         "ended_utc": ended})) + "\n", encoding="utf-8")
+    record = tmp / "record"
+    record.mkdir()
+    for i in range(launches + 2):  # two launches after the qualify window (estimate)
+        p = record / f"launch-{i}.json"
+        p.write_text("{}", encoding="utf-8")
+        t = start + 5 + i * 10 if i < launches else end + 100
+        os.utime(p, (t, t))
+    stamp = lambda s: _t.strftime("%Y%m%dT%H%M%SZ", _t.gmtime(s))
+    names = [("main7b", "C", start + 2), ("external3b", "C", start + 4), ("main7b", "A", start + 10),
+             ("main7b", "C", start + 900), ("external3b", "A", start + 1000), ("external3b", "B", start + 1990)]
+    for i, (m, c, t) in enumerate(names):
+        (camp / "logs" / "vllm" / f"{m}-{c}-{stamp(t)}-{i:06x}.log").write_text("", encoding="utf-8")
+    return camp, record, out
+
+
+def test_the_qualify_check_passes_only_with_144_rows_134_launches_and_times_each_model(tmp_path: Path) -> None:
+    mod = _load_reduced("t9_reduced_checks")
+    camp, record, out = _qualify_tree(tmp_path / "ok")
+    res = mod.qualify_check(camp, record, out)
+    assert res["pass"] is True and res["rows"] == 144 and res["launches_in_qualify"] == 134
+    assert res["rows_per_model"] == {"external3b": 72, "main7b": 72}
+    assert set(res["rows_per_cell"].values()) == {36} and all(v == list(range(12)) for v in res["blocks_per_cell"].values())
+    assert res["qualify_wall_s"] == pytest.approx(2000.0, abs=1.0)
+    per = res["per_model_s"]
+    assert per["main7b"] == pytest.approx(990, abs=2) and per["external3b"] == pytest.approx(1000, abs=2)
+    assert res["probe_phase_s"] == pytest.approx(10, abs=2)
+    camp6, record6, out6 = _qualify_tree(tmp_path / "six", rows_per_cell=18, launches=70)
+    bad = mod.qualify_check(camp6, record6, out6)
+    assert bad["pass"] is False and bad["rows"] == 72 and bad["launches_in_qualify"] == 70
+
+
+def _facts(**over: bool) -> dict[str, bool]:
+    facts = {k: True for k in ("archive", "collect", "copy_verified", "dev_unchanged", "export", "init", "marker",
+                               "stop_owned", "verify", "verify_copy")}
+    facts.update(cap_stop=False, unsafe_unconfirmed_stop=False)
+    facts.update(over)
+    return facts
+
+
+@pytest.mark.parametrize(("facts", "status", "ok"), [
+    (_facts(), "PASS", True), (_facts(dev_unchanged=False), "PASS", False), (_facts(cap_stop=True), "PASS", False),
+    (_facts(), "NOT_RUN", False)])
+def test_the_rehearsal_check_needs_every_fact_and_every_step(tmp_path: Path, facts: dict, status: str,
+                                                             ok: bool) -> None:
+    mod = _load_reduced("t9_reduced_checks")
+    out = tmp_path / "outcomes.jsonl"
+    rows = [{"step": f"{drv.DEV}.rehearsal-{s}", "status": status, "wall_s": 1.0}
+            for s in ("hash-before", "init", "collect", "stop-owned", "verify", "export", "verify-copy")]
+    rows.append({"step": f"{drv.DEV}.rehearsal-check", "status": status, "verdict": "PASS", "facts": facts})
+    out.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    assert mod.rehearsal_check(out)["pass"] is ok
+
+
+def _rgo(price: str, balance: str) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("T9_")}
+    return subprocess.run(["bash", str(REDUCED / "t9-mac-reduced.sh"), "go-check", price, balance],
+                          capture_output=True, text=True, check=False, env=env)
+
+
+def test_the_reduced_go_check_prints_expected_cap_price_and_balance() -> None:
+    import math
+
+    text = _rtext("t9-mac-reduced.sh")
+    v = {k: float(x) for k, x in re.findall(r"\b(BASE_H|DEV_H|S5R_H|EXPECTED_H|CAP_H)=([0-9.]+)", text)}
+    assert round(v["BASE_H"] + v["DEV_H"] + v["S5R_H"], 2) == v["EXPECTED_H"]
+    assert v["CAP_H"] == math.ceil(1.5 * v["EXPECTED_H"]) <= 6  # round 35 A: 1.5 x expected, rounded up, <= 6 h
+    same = _rgo("1.28", "100")
+    assert same.returncode == 0 and "PRICE DIFFERS" not in same.stdout
+    eff = 1.28 + 0.03
+    assert f"expected {v['EXPECTED_H']:.2f} h" in same.stdout and f"hard cap {int(v['CAP_H'])} h" in same.stdout
+    assert f"= {v['CAP_H'] * eff:.2f} USD" in same.stdout and "balance 100.00 USD" in same.stdout
+    assert "REDUCED T9" in same.stdout
+    other = _rgo("1.50", "100")
+    assert other.returncode == 0 and "PRICE DIFFERS FROM THE SHEET (1.28 USD/h)" in other.stdout
+    low = _rgo("1.28", f"{v['CAP_H'] * eff - 0.01:.2f}")
+    assert low.returncode == 3 and "STOP: balance below the hard cap" in low.stdout
+
+
+def test_the_reduced_mac_driver_steps_and_its_delete_check(tmp_path: Path) -> None:
+    text = _rtext("t9-mac-reduced.sh")
+    header = set(re.findall(r"^#   ([a-z0-9-]+) ", text, flags=re.MULTILINE))
+    cases = set(re.findall(r"^([a-z0-9|-]+)\)", text, flags=re.MULTILINE))
+    cases = {c for alt in cases for c in alt.split("|")} | {"go-check"}
+    assert header == cases == {"go-check", "bundle", "p2b", "p3", "p4", "p5", "p6", "status", "copy", "mac-steps",
+                               "delete-check"}
+    # p2b-p5 are the full T9's steps (round 35 A.1: preparation as T9 attempt 2), run by the round-26 driver
+    assert 'exec bash "$R26/t9-mac.sh" "$STEP"' in text
+    # the full run's wrap-up (after-t9.sh, unchanged) packs and stops the container; host screen with the real script
+    p6 = text[text.index("\np6)"):text.index("\n  ;;", text.index("\np6)"))]
+    assert "$R26DIR/after-t9.sh $T9_HARD_CAP_UTC" in p6 and "run-t9-reduced.sh" in p6
+    assert "test -e /paper1-local-runner && test -e /workspace/T9_LOCAL_DRYRUN" in p6  # asset override: local only
+    ms = text[text.index("\nmac-steps)"):text.index("\ndelete-check)")]
+    for need in ('bash "$MR" host-screen', "verify-copy", "measurement_report_v4", "diagnostics_v4",
+                 "t9_reduced_checks.py\" export"):
+        assert need in ms, need
+    d = tmp_path / "t9"
+    d.mkdir()
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith("T9_")}, "T9_DIR": str(d)}
+
+    def dc() -> subprocess.CompletedProcess:
+        return subprocess.run(["bash", str(REDUCED / "t9-mac-reduced.sh"), "delete-check"], capture_output=True,
+                              text=True, check=False, env=env)
+
+    assert dc().returncode == 3
+    (d / "copy-sha-match.txt").write_text("SHA MATCH; COPIED touched\n", encoding="utf-8")
+    (d / "copied-files.txt").write_text("== copied files\nx\n", encoding="utf-8")
+    (d / "mac-steps.txt").write_text("verify-copy dev-rehearsal-001 rc=1\n", encoding="utf-8")
+    assert dc().returncode == 3
+    (d / "mac-steps.txt").write_text("verify-copy dev-rehearsal-001 rc=0\n", encoding="utf-8")
+    done = dc()
+    assert done.returncode == 0 and "DELETE CONDITIONS MET" in done.stdout
+
+
+def test_the_sheet_has_the_reduced_section_with_the_drivers_figures() -> None:
+    sheet = SHEET.read_text(encoding="utf-8")
+    assert "### 3.2 Reduced T9 (reviewer round 35 A)" in sheet
+    text = _rtext("t9-mac-reduced.sh")
+    v = dict(re.findall(r"\b(EXPECTED_H|CAP_H)=([0-9.]+)", text))
+    sec = sheet[sheet.index("### 3.2 Reduced T9"):]
+    sec = sec[:sec.index("\n## ")]
+    assert f"**{float(v['EXPECTED_H']):.2f} h**" in sec and f"**{int(float(v['CAP_H']))} h from pod RUNNING**" in sec
+    assert "docs/plans/2026-12-17-paper1-t9-v4-reduced-scripts/" in sec and "S9 is not rerun" in sec
