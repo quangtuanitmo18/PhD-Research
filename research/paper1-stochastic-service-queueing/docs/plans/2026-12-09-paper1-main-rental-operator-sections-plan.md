@@ -4,7 +4,7 @@
 
 **Authority (signed, read only).** Record 1 of 2026-12-07 §6.1 (a)–(c), §8, §9.4–§9.6; sample-size record 2026-12-04 §6A.4–§6A.6, §6C; pre-DEV note 2026-12-05 §4 (seed 113); signed clarification note 2026-12-08 line 1; FEWER_SELECTION_RUNS record (SIGNED 2026-12-09); reviewer rulings of the post-signature batch plan `docs/plans/2026-12-07-paper1-post-signature-batch-plan.md`: Q17–Q19 and Q28 (per-model FINAL qualify, plain A/B/C once), Q22 (d) (top-up self-qualifies), Q33 (f) (stop-and-ask on `MU_HAT_USED_HAS_NULL`), Q35 (lost runs in DEV run-table order), Round-6 Q38 (the replacement always self-qualifies, option (a)).
 
-**Conventions.** Every collect of a campaign whose id starts with `nvidia-campaign-v4-dev` or `-final` runs with `--spool-dir` (`SPOOL_DIR_REQUIRED`, sample-size record 6D.7), one spool directory per campaign under `MR_SPOOL_ROOT` as in `mr-lib.sh`. Pod commands run from `/opt/paper1` in a shell that sourced `environment/nvidia/session.env` (`PAPER1_REMOTE_CAMPAIGN_ROOT`, `PAPER1_RELEASE_MANIFEST`, `PAPER1_PREPARE_INPUTS_SCRIPT`, `PAPER1_WORKLOAD_ASSET_ROOT_V2`, `PAPER1_MODEL_ASSET_ROOT` as in the pilot-2 scripts). `MR_*` variables are set by P1 (caps, rate, output folders); the cap variables and the rate come from `docs/plans/2026-12-05-paper1-main-rental-scripts/mr-caps.env` (P1 §3.3 cap table at `02c6961`, pinned by `tests/test_main_rental_caps.py`; the operator shell sources it before the first stage call: `set -a; . mr-caps.env; set +a`). Stage authorizations (`stage` → `install_active_stage_manifest` → `p1_sign_auth`) and the cost approval / `candidate-main` / `p1_sign_approvals` / `p1_sign_auth` / `freeze` steps are the ones of P1's DEV section; only their campaign id and caps change here. The DEV and DEV-3B `candidate-main` and `freeze` lines, which carry the timing prior, are in section G (reviewer round-24 ruling B.1). Every command line in the `bash` blocks below is parsed by `tests/test_main_rental_operator_sections.py` with the parser that runs it on the pod or the Mac.
+**Conventions.** Every collect of a campaign whose id starts with `nvidia-campaign-v4-dev` or `-final` runs with `--spool-dir` (`SPOOL_DIR_REQUIRED`, sample-size record 6D.7), one spool directory per campaign under `MR_SPOOL_ROOT` as in `mr-lib.sh`. Pod commands run from `/opt/paper1` in a shell that sourced `environment/nvidia/session.env` (`PAPER1_REMOTE_CAMPAIGN_ROOT`, `PAPER1_RELEASE_MANIFEST`, `PAPER1_PREPARE_INPUTS_SCRIPT`, `PAPER1_WORKLOAD_ASSET_ROOT_V2`, `PAPER1_MODEL_ASSET_ROOT` as in the pilot-2 scripts). `MR_*` variables are set by P1 (caps, rate, output folders); the cap variables and the rate come from `docs/plans/2026-12-05-paper1-main-rental-scripts/mr-caps.env` (P1 §3.2 cap table at `3f88a25`, pinned by `tests/test_main_rental_caps.py`; the operator shell sources it before the first stage call: `set -a; . mr-caps.env; set +a`). Stage authorizations (`stage` → `install_active_stage_manifest` → `p1_sign_auth`) and the cost approval / `candidate-main` / `p1_sign_approvals` / `p1_sign_auth` / `freeze` steps are written out for DEV and DEV-3B in section I (with section G.2) and for FINAL in section C (reviewer round 36 C.9); section I.1 gives the order of every DEV, DEV-3B and FINAL pod command. The replacement (A.3) and the top-up (B.3) follow the same lines with their own campaign id and caps (`MR_REPL_*`, `MR_TOPUP_*`); their install, signature and cost-approval lines are not written out here. The DEV and DEV-3B `candidate-main` and `freeze` lines, which carry the timing prior, are in section G (reviewer round-24 ruling B.1). Every command line in the `bash` blocks below is parsed by `tests/test_main_rental_operator_sections.py` with the parser that runs it on the pod or the Mac.
 
 **Variable bindings** (files the commands below take through a variable; `tests/test_operator_sheet_file_writers.py` reads this table):
 
@@ -154,24 +154,43 @@ paper1ctl export --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE
 
 ## C. FINAL `nvidia-campaign-v4-final`: per-model order (record 1 §9.4–§9.5; Q17–Q19, Q28)
 
-1. Before candidate-main, once: plain `qualify` runs both models' A/B/C on the labelled capacity set (Q28 (a)). Then the copies (`copy-calibration` from DEV-3B, `source-preflights`, `name-dev-scenario-freezes`, `install-e3-sizes`), candidate-main, signatures, `freeze`, as in P1's FINAL section.
+1. `init-campaign`, `preflight`, then the qualify stage authorization (stage, install, sign) and, before candidate-main, once: plain `qualify` runs both models' A/B/C on the labelled capacity set (Q28 (a)). Then the copies (`copy-calibration` from DEV-3B, `source-preflights`, `name-dev-scenario-freezes`, `install-e3-sizes`), the cost approval at the cap-table value (`MR_FINAL_COST_*`, P1 §3.2 row 11; FINAL has no `estimate`, so no L6 cap line), candidate-main, signatures, `freeze` (lines below, in the driver's order; round 36 C.9).
 2. **7B block.** `qualify --model main7b` (its server start is the restart; it runs the two k = 16 repeats, seeds 1101/1102, and writes `qualification/final-start-capacity-main7b.json`), then at once `collect --model main7b` (E3, E6).
 3. **3B block.** `qualify --model external3b`, then at once `collect --model external3b` (E5).
-4. S6: `stage --scope closing` → `install_active_stage_manifest` → `p1_sign_auth` (P1 sets `MR_FINAL_CLOSING_S` / `MR_FINAL_CLOSING_USD`), then `closing-check --authorization …/closing-authorization.json`, then `stop-owned`, export, verify-copy (P1). Without the install and the signature `closing-check` refuses `AUTH_IS_NONE` (R2 runs 2–3; reviewer round-17 ruling item 62).
+4. `stop-owned`, then S6: `stage --scope closing` → `install_active_stage_manifest` → `p1_sign_auth` (P1 sets `MR_FINAL_CLOSING_S` / `MR_FINAL_CLOSING_USD`), then `closing-check --authorization …/closing-authorization.json`, then export, verify-copy (P1). This is the driver's order (round 36 C.9; the earlier text put `stop-owned` after `closing-check`); FINAL has no `verify` step (the driver's `stop_verify(FINAL, verify=False)`). Without the install and the signature `closing-check` refuses `AUTH_IS_NONE` (R2 runs 2–3; reviewer round-17 ruling item 62).
 
 ```bash
+# front (round 36 C.9): init, preflight, the qualify stage authorization, plain qualify
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}" --receipt "${PAPER1_MODEL_ASSET_ROOT}/prepared-assets-receipt.json"
+paper1ctl preflight --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --release "${PAPER1_RELEASE_MANIFEST}"
 python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds "${MR_FINAL_QUALIFY_S}" --max-usd "${MR_FINAL_QUALIFY_USD}" --hourly-rate-usd "${MR_RATE}" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-qualify"
+python3 -c 'import importlib.util, pathlib, sys; spec = importlib.util.spec_from_file_location("prep", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(sys.argv[2]), campaign_id=sys.argv[3], stage_scope=sys.argv[4], candidate_stage_manifest=pathlib.Path(sys.argv[5]))' "${PAPER1_PREPARE_INPUTS_SCRIPT}" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final" nvidia-campaign-v4-final qualify "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-qualify/stage-manifest.json"
+p1_sign_auth "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-qualify/authorization.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json" "${MR_OPERATOR}"
 paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json"
-# ... copies, candidate-main, signatures, freeze (P1) ...
+# copies, cost approval (cap-table value), candidate-main, signatures, freeze
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" copy-calibration --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b" --receipt-out "${MR_RECEIPTS}/nvidia-campaign-v4-final.copy-calibration-from-dev-3b.json" --model main7b --model external3b
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" source-preflights --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" name-dev-scenario-freezes --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b" --receipt-out "${MR_RECEIPTS}/nvidia-campaign-v4-final.name-dev-scenario-freezes.json"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" install-e3-sizes --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --record /opt/paper1/configs/nvidia-campaign-v4-e3-final-sizes.json --campaign-config /opt/paper1/configs/nvidia-campaign-v4-final.toml --receipt-out "${MR_RECEIPTS}/nvidia-campaign-v4-final.copy-e3-sizes-record.json"
+python3 -c 'import json, sys; out, cid, who, *src = sys.argv[1:]; l6 = json.load(open(src[0], encoding="utf-8")) if len(src) == 1 else {"verdict": "OK", "estimate": "/" + cid + "/", "max_seconds": src[0], "max_usd": src[1], "rate_usd_per_h": src[2]}; bad = l6.get("verdict") != "OK" or "/" + cid + "/" not in str(l6.get("estimate")); bad and sys.exit("STOP: l6-cap " + str(l6.get("verdict")) + " for " + str(l6.get("estimate")) + ": stop and ask the researcher"); body = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": cid, "max_seconds": float(l6["max_seconds"]), "max_usd": float(l6["max_usd"]), "hourly_rate_usd": float(l6["rate_usd_per_h"]), "operator_cost_approved": True, "approved_by": who}; open(out, "x", encoding="utf-8").write(json.dumps(body, indent=2, sort_keys=True) + "\n"); print(json.dumps(body, sort_keys=True))' "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/operator-cost-approval.json" nvidia-campaign-v4-final "${MR_OPERATOR}" "${MR_FINAL_COST_S}" "${MR_FINAL_COST_USD}" "${MR_RATE}"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" candidate-main --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --cost-approval "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/operator-cost-approval.json" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-main"
+p1_sign_approvals "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-main/approvals.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/human-approvals.json" "${MR_RESEARCHER_STATEMENT}" "${MR_SUPERVISOR_STATEMENT}"
+p1_sign_auth "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-main/main-authorization.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/main-authorization.json" "${MR_OPERATOR}"
+paper1ctl freeze --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --approvals "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/human-approvals.json"
+# the two per-model blocks
 paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json" --model main7b --release "${PAPER1_RELEASE_MANIFEST}"
 paper1ctl collect --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-final" --model main7b
 paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json" --model external3b --release "${PAPER1_RELEASE_MANIFEST}"
 paper1ctl collect --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-final" --model external3b
+# after both blocks: stop-owned (driver order), then S6
+paper1ctl stop-owned --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
 # S6: stage, install and sign the closing scope (reviewer round-17 ruling item 62; R2 runs 2-3 refused AUTH_IS_NONE without them)
 python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope closing --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds "${MR_FINAL_CLOSING_S}" --max-usd "${MR_FINAL_CLOSING_USD}" --hourly-rate-usd "${MR_RATE}" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-closing"
 python3 -c 'import importlib.util, pathlib, sys; spec = importlib.util.spec_from_file_location("prep", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(sys.argv[2]), campaign_id=sys.argv[3], stage_scope=sys.argv[4], candidate_stage_manifest=pathlib.Path(sys.argv[5]))' "${PAPER1_PREPARE_INPUTS_SCRIPT}" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final" nvidia-campaign-v4-final closing "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-closing/stage-manifest.json"
 p1_sign_auth "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-closing/authorization.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/closing-authorization.json" "${MR_OPERATOR}"
 paper1ctl closing-check --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/closing-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"
+# export (then the admission-defect check, copy and verify-copy of E.1 item 6)
+paper1ctl export --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --destination "${MR_EXPORTS}/nvidia-campaign-v4-final"
 ```
 
 Rules between the steps (no researcher needs to be present, Q19):
@@ -349,7 +368,7 @@ The three-campaign rehearsal driver runs sections A and B on the T3 fake engine 
 
 ### D.1 DEV rehearsal on the pod (reviewer round-20 ruling C.0 (a) points 2, 4, 5)
 
-Only DEV (7B) is rehearsed; DEV-3B, FINAL, top-up and replacement are refused by the code (`REHEARSAL_NOT_FOR_CAMPAIGN`). When: after DEV `freeze` (section G; P1's DEV section), before the DEV `collect`, on the same pod. The rehearsal set is the code's (`select_rehearsal_runs`: the first run in plan order of each stage family, plus the L7 runs; ruling C.0 (a) 1) at reduced targets. **Cap: per the signed rehearsal-cap record (docs/decisions/2026-12-15-paper1-dev-rehearsal-cap-record.md, option (b), signed 2026-12-15): 18 600 s / 11.5 USD** (the code enforces its rehearsal cap, `REHEARSAL_MAX_*`; no `--max-seconds` here). Before signing the rehearsal stage the operator prints the day's rate with this line: the USD cap is 1.5 x worst only up to 2.23 USD/h; the worst case fits in 11.5 USD up to 3.36 USD/h (record §3 item 4). The rehearsal root `/workspace/rehearsal` is fixed in the code. The rehearsal collect takes **no `--spool-dir`**: a rehearsal is exempt from `SPOOL_DIR_REQUIRED`, and its units must never go into DEV's spool. Nothing of the rehearsal is evidence or cited (decision 2026-11-20 §9).
+Only DEV (7B) is rehearsed; DEV-3B, FINAL, top-up and replacement are refused by the code (`REHEARSAL_NOT_FOR_CAMPAIGN`). When: after DEV `freeze` (section G.2), before the DEV `collect` (section I.3), on the same pod. The rehearsal set is the code's (`select_rehearsal_runs`: the first run in plan order of each stage family, plus the L7 runs; ruling C.0 (a) 1) at reduced targets. **Cap: per the signed rehearsal-cap record (docs/decisions/2026-12-15-paper1-dev-rehearsal-cap-record.md, option (b), signed 2026-12-15): 18 600 s / 11.5 USD** (the code enforces its rehearsal cap, `REHEARSAL_MAX_*`; no `--max-seconds` here). Before signing the rehearsal stage the operator prints the day's rate with this line: the USD cap is 1.5 x worst only up to 2.23 USD/h; the worst case fits in 11.5 USD up to 3.36 USD/h (record §3 item 4). The rehearsal root `/workspace/rehearsal` is fixed in the code. The rehearsal collect takes **no `--spool-dir`**: a rehearsal is exempt from `SPOOL_DIR_REQUIRED`, and its units must never go into DEV's spool. Nothing of the rehearsal is evidence or cited (decision 2026-11-20 §9).
 
 Before (pilot 2 C8R1): hash the DEV directory.
 
@@ -381,13 +400,13 @@ Mac (C8R6–C8R8 of the rental-1 operator guide, `docs/plans/2026-11-18-paper1-p
 
 Run-limits operator addendum of 2026-11-25 (`docs/plans/2026-11-25-paper1-v4-run-limits-operator-addendum-plan.md`, records branch) §3 and checklist: `candidate-main` and the main `freeze` both take `--timing-prior` with **the same file**; a main freeze without a prior is a procedure error (**stop**); main freezes only with the prior built from pilot 2. The file is the `timing-prior` output of the pilot-2 export, `~/paper1-results/nvidia-campaign-v4-pilot-pilot2/timing-prior-001.json` (Mac, read only), byte-identical to `tests/data/pilot2-timing-prior.json`: **SHA-256 `e5a7d6b65e993cd1fbaa17cd4328def198ea6808a95f74b78d18c200cd616ad7`**, `gpu_name` `NVIDIA A100-SXM4-80GB`, 17 cells. It is the prior the signed rehearsal-cap record (2026-12-15) is computed on. Without it the freeze prints `NO_TIMING_PRIOR`, keeps the nominal warm-up timeouts (no L2), skips L6's per-run ratio checks, binds no feasibility report, and the DEV rehearsal has 3 runs instead of 6 (`src/paper1/nvidia_commands.py:8582-8584`, `:9246-9250`). The R2 driver's DEV `candidate-main` and `freeze` carry the same file (`tests/t3_fake_vllm/rehearsal_three_campaigns.py`, `timing_prior_args`); `tests/test_main_rental_timing_prior.py` compares this section with the driver.
 
-### G.1 Copy the prior to the pod (Mac, once, after the pod exists and before the DEV `candidate-main`)
+### G.1 Copy the prior to the pod (Mac, once, after the pod exists and before the DEV `l6-cap` line of I.2)
 
 ```sh
 docs/plans/2026-12-05-paper1-main-rental-scripts/mr-mac.sh push-prior
 ```
 
-`push-prior` checks the Mac file's SHA-256 against the pinned value (stop if it differs), copies it to `${MR_TIMING_PRIOR}` on the pod (read-only), and checks the SHA-256 there (prints `TIMING PRIOR ON POD: SHA MATCH`; any other line is a stop). On the pod, the operator shell sets `MR_TIMING_PRIOR=/workspace/timing-prior/pilot2-timing-prior.json` and, before each `candidate-main` below, checks it again:
+`push-prior` checks the Mac file's SHA-256 against the pinned value (stop if it differs), copies it to `${MR_TIMING_PRIOR}` on the pod (read-only), and checks the SHA-256 there (prints `TIMING PRIOR ON POD: SHA MATCH`; any other line is a stop). On the pod, the operator shell sets `MR_TIMING_PRIOR=/workspace/timing-prior/pilot2-timing-prior.json` and, before each `l6-cap` line (I.2, I.4) and each `candidate-main` below, checks it again:
 
 ```sh
 echo "e5a7d6b65e993cd1fbaa17cd4328def198ea6808a95f74b78d18c200cd616ad7  ${MR_TIMING_PRIOR}" | sha256sum -c -
@@ -397,12 +416,16 @@ Also before the DEV `candidate-main`: the `gpu_name` of the DEV `qualification/p
 
 ### G.2 DEV (P1 R6) and DEV-3B (P1 R9): cost approval, `candidate-main`, signatures, `freeze`
 
-The cost approval (`operator-cost-approval.json`, P1 §3.3 rows 5 and 8), `p1_sign_approvals` and the main `p1_sign_auth` stay P1's; only the two lines below are fixed here. After each `freeze`, read `qualification/feasibility-report.json` (addendum §4): `timing` must be `TIMING_PRIOR` (anything else: stop), no refusal, every `warmup_ratio` and `drain_ratio` at least 1.5, `share_of_max_seconds` and `share_of_max_usd` at most 0.70; read `bound_sourced_runs` (derived bounds, not measurements). The freeze's stderr must not contain `NO_TIMING_PRIOR`.
+The cost approval (`operator-cost-approval.json`, P1 §3.2 rows 5 and 8) is written at the L6 cap by the last line of I.2 / I.4; between `candidate-main` and `freeze` the operator signs the approvals (`p1_sign_approvals`) and the main authorization (`p1_sign_auth`) (round 36 C.9; the R2 driver's `sign-approvals`, `sign-main`). After each `freeze`, read `qualification/feasibility-report.json` (addendum §4): `timing` must be `TIMING_PRIOR` (anything else: stop), no refusal, every `warmup_ratio` and `drain_ratio` at least 1.5, `share_of_max_seconds` and `share_of_max_usd` at most 0.70; read `bound_sourced_runs` (derived bounds, not measurements). The freeze's stderr must not contain `NO_TIMING_PRIOR`.
 
 ```bash
 python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" candidate-main --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --cost-approval "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/operator-cost-approval.json" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/prepared-main" --timing-prior "${MR_TIMING_PRIOR}"
+p1_sign_approvals "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/prepared-main/approvals.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/human-approvals.json" "${MR_RESEARCHER_STATEMENT}" "${MR_SUPERVISOR_STATEMENT}"
+p1_sign_auth "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/prepared-main/main-authorization.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/main-authorization.json" "${MR_OPERATOR}"
 paper1ctl freeze --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --approvals "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/human-approvals.json" --timing-prior "${MR_TIMING_PRIOR}"
 python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" candidate-main --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --cost-approval "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/operator-cost-approval.json" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/prepared-main" --timing-prior "${MR_TIMING_PRIOR}"
+p1_sign_approvals "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/prepared-main/approvals.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/human-approvals.json" "${MR_RESEARCHER_STATEMENT}" "${MR_SUPERVISOR_STATEMENT}"
+p1_sign_auth "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/prepared-main/main-authorization.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/main-authorization.json" "${MR_OPERATOR}"
 paper1ctl freeze --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --approvals "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/human-approvals.json" --timing-prior "${MR_TIMING_PRIOR}"
 ```
 
@@ -423,3 +446,163 @@ MR_CAMPAIGN_ID=nvidia-campaign-v4-dev-replacement docs/plans/2026-12-05-paper1-m
 ```
 
 `MR_REFUSAL_REASON` is the printed `BA_FIDELITY_OUT_OF_BOUNDS_<model>_<regime>`; any other text is refused. The driver counts the re-qualify in `$MR_DIR/requalify/<campaign>` before it stages, stages `--scope qualify` on the pod with the caps above into `manifest/prepared-qualify-requalify`, and a **second call for the same campaign exits 3: stop and ask the researcher** (nothing is staged). Then: the operator signs the new authorization under P1 §6 (`p1_sign_auth`, as for the first qualify), runs the same plain `paper1ctl qualify` line of that campaign again (and the per-model `qualify --model` lines as in that campaign's section), and runs `mr-mac.sh host-screen` on the new report. Every attempt, passed and refused, is kept and listed.
+
+## I. DEV, DEV-3B and FINAL: every pod command in order (reviewer round 36 C.9; P1 §10 gap S1)
+
+The rental-day order of every DEV, DEV-3B and FINAL pod command. The command text is in the `bash` blocks of I.2–I.5 (DEV and DEV-3B), G.2 (their `candidate-main`, signatures and `freeze`, with the timing prior) and C (FINAL); this section adds the lines that were missing and gives their order in I.1. Source of every line: the argv of the three-campaign rehearsal driver (`tests/t3_fake_vllm/rehearsal_three_campaigns.py`, default path; R2 run 4 and the full T9 on image 2k ran it end to end, and the reduced T9 on the pod of 2026-12-17 ran its DEV part from `init` to `freeze`, `docs/plans/2026-12-17-paper1-t9-v4-reduced-scripts/t9_reduced_dev.py`). `tests/test_operator_sheet_dev_final_order.py` checks that the I.1 table lists the driver's steps in the driver's order (the default path pinned in `tests/test_rehearsal_contingent_stages.py`) and that each step is exactly one sheet line whose argv equals the driver's, through the variable bindings below and the two seams (`preflight-seam`, `collect-tiny`) that run the production `preflight` and `collect` with the same argv.
+
+Sheet-only lines (no driver argv): the L6 collect cap and the cost approval. The driver writes a fixed cost approval in Python; on the rental day the DEV and DEV-3B cost approval is the `l6-cap` value (P1 §3.3: cap = max(table value, 1.02 × (ETA upper + Σ warm-up + Σ drain) / 0.70), rounded up to 0.1 h; table value 56.0 h / 19.3 h = `MR_DEV_COST_S` / `MR_DEV3B_COST_S` in hours; ceiling 75.0 h / 27.5 h = `mr_checks.L6_CEILING_H`) and the FINAL one is the cap-table value (`MR_FINAL_COST_*`). The cost line writes the driver's keys (`schema_version`, `campaign_id`, `max_seconds`, `max_usd`, `hourly_rate_usd`, `operator_cost_approved`, `approved_by`), refuses an `l6-cap` answer that is not OK or names another campaign (prints "stop and ask the researcher"), and never overwrites. `l6-cap` runs with the harness venv's Python (the default of `mr-error.sh`, `paper1` importable) from the pod copy of the main-rental scripts (`mr-mac.sh` `S`).
+
+Values of the signer variables (P1 §6.3, set in the operator shell with the other `MR_*` variables; the signing helpers are sourced on the pod, P1 R3):
+
+| Variable | Value |
+|---|---|
+| `MR_OPERATOR` | P1 §6.3 signer string (`authorized_by`, `approved_by`) |
+| `MR_RESEARCHER_STATEMENT` | P1 §6.3 researcher statement (`researcher_approval`) |
+| `MR_SUPERVISOR_STATEMENT` | P1 §6.3 `supervisor_approval` line, written by the researcher himself |
+| `MR_RECEIPTS`, `MR_EXPORTS` | pod folders for the operator receipts (copies, `l6-cap` answers) and the exports (P1) |
+
+### I.1 Order
+
+Numbered rows are the driver's steps (one sheet line each); "—" rows are sheet-only steps or references to other sections.
+
+| # | Step (driver step name) | Section | Note |
+|---|---|---|---|
+| 1 | `nvidia-campaign-v4-dev.init` | I.2 | |
+| 2 | `nvidia-campaign-v4-dev.preflight` | I.2 | |
+| 3 | `nvidia-campaign-v4-dev.stage-qualify` | I.2 | |
+| 4 | `nvidia-campaign-v4-dev.install-qualify` | I.2 | |
+| 5 | `nvidia-campaign-v4-dev.sign-qualify` | I.2 | |
+| 6 | `nvidia-campaign-v4-dev.qualify` | I.2 | |
+| — | `nvidia-campaign-v4-dev.host-screen` | H | sheet only: `mr-mac.sh host-screen` on the qualification report (description only); after a `BA_FIDELITY_OUT_OF_BOUNDS_*` refusal the one re-qualify of H |
+| 7 | `nvidia-campaign-v4-dev.stage-estimate` | I.2 | |
+| 8 | `nvidia-campaign-v4-dev.install-estimate` | I.2 | |
+| 9 | `nvidia-campaign-v4-dev.sign-estimate` | I.2 | |
+| 10 | `nvidia-campaign-v4-dev.estimate` | I.2 | |
+| — | `nvidia-campaign-v4-dev.push-prior` | G.1 | sheet only: `mr-mac.sh push-prior` and the pod `sha256sum -c` line |
+| — | `nvidia-campaign-v4-dev.l6-cap` | I.2 | sheet only: `mr_checks.py l6-cap`: the collect cap (P1 §3.3); exit 3 (above the ceiling) or 2: stop and ask |
+| — | `nvidia-campaign-v4-dev.cost-approval` | I.2 | sheet only: the operator's cost approval (the driver writes a fixed one in Python) |
+| 11 | `nvidia-campaign-v4-dev.candidate-main` | G.2 | |
+| 12 | `nvidia-campaign-v4-dev.sign-approvals` | G.2 | |
+| 13 | `nvidia-campaign-v4-dev.sign-main` | G.2 | |
+| 14 | `nvidia-campaign-v4-dev.freeze` | G.2 | |
+| — | `nvidia-campaign-v4-dev.rehearsal` | D.1 | sheet only: the DEV rehearsal (C8R1–C8R8); pass → continue, fail → stop and ask |
+| 15 | `nvidia-campaign-v4-dev.collect` | I.3 | |
+| 16 | `nvidia-campaign-v4-dev.stop-owned` | I.3 | |
+| 17 | `nvidia-campaign-v4-dev.verify` | I.3 | |
+| 18 | `nvidia-campaign-v4-dev-3b.init` | I.4 | |
+| 19 | `nvidia-campaign-v4-dev-3b.preflight` | I.4 | |
+| 20 | `nvidia-campaign-v4-dev-3b.stage-qualify` | I.4 | |
+| 21 | `nvidia-campaign-v4-dev-3b.install-qualify` | I.4 | |
+| 22 | `nvidia-campaign-v4-dev-3b.sign-qualify` | I.4 | |
+| 23 | `nvidia-campaign-v4-dev-3b.qualify` | I.4 | |
+| — | `nvidia-campaign-v4-dev-3b.host-screen` | H | sheet only: `mr-mac.sh host-screen` on the qualification report (description only); after a `BA_FIDELITY_OUT_OF_BOUNDS_*` refusal the one re-qualify of H |
+| 24 | `nvidia-campaign-v4-dev-3b.stage-estimate` | I.4 | |
+| 25 | `nvidia-campaign-v4-dev-3b.install-estimate` | I.4 | |
+| 26 | `nvidia-campaign-v4-dev-3b.sign-estimate` | I.4 | |
+| 27 | `nvidia-campaign-v4-dev-3b.estimate` | I.4 | |
+| 28 | `nvidia-campaign-v4-dev-3b.copy-calibration-from-dev` | I.4 | |
+| 29 | `nvidia-campaign-v4-dev-3b.source-preflights` | I.4 | |
+| — | `nvidia-campaign-v4-dev-3b.l6-cap` | I.4 | sheet only: `mr_checks.py l6-cap`: the collect cap (P1 §3.3); exit 3 (above the ceiling) or 2: stop and ask |
+| — | `nvidia-campaign-v4-dev-3b.cost-approval` | I.4 | sheet only: the operator's cost approval (the driver writes a fixed one in Python) |
+| 30 | `nvidia-campaign-v4-dev-3b.candidate-main` | G.2 | |
+| 31 | `nvidia-campaign-v4-dev-3b.sign-approvals` | G.2 | |
+| 32 | `nvidia-campaign-v4-dev-3b.sign-main` | G.2 | |
+| 33 | `nvidia-campaign-v4-dev-3b.freeze` | G.2 | |
+| 34 | `nvidia-campaign-v4-dev-3b.collect` | I.5 | |
+| 35 | `nvidia-campaign-v4-dev-3b.stop-owned` | I.5 | |
+| 36 | `nvidia-campaign-v4-dev-3b.verify` | I.5 | |
+| 37 | `nvidia-campaign-v4-dev.export` | I.5 | |
+| 38 | `nvidia-campaign-v4-dev-3b.export` | I.5 | |
+| 39 | `nvidia-campaign-v4-final.init` | C | |
+| 40 | `nvidia-campaign-v4-final.preflight` | C | |
+| 41 | `nvidia-campaign-v4-final.stage-qualify` | C | |
+| 42 | `nvidia-campaign-v4-final.install-qualify` | C | |
+| 43 | `nvidia-campaign-v4-final.sign-qualify` | C | |
+| 44 | `nvidia-campaign-v4-final.qualify` | C | |
+| — | `nvidia-campaign-v4-final.host-screen` | H | sheet only: `mr-mac.sh host-screen` on the qualification report (description only); after a `BA_FIDELITY_OUT_OF_BOUNDS_*` refusal the one re-qualify of H |
+| 45 | `nvidia-campaign-v4-final.copy-calibration-from-dev-3b` | C | |
+| 46 | `nvidia-campaign-v4-final.source-preflights` | C | |
+| 47 | `nvidia-campaign-v4-final.name-dev-scenario-freezes` | C | |
+| 48 | `nvidia-campaign-v4-final.copy-e3-sizes-record` | C | |
+| — | `nvidia-campaign-v4-final.cost-approval` | C | sheet only: the operator's cost approval (the driver writes a fixed one in Python) |
+| 49 | `nvidia-campaign-v4-final.candidate-main` | C | |
+| 50 | `nvidia-campaign-v4-final.sign-approvals` | C | |
+| 51 | `nvidia-campaign-v4-final.sign-main` | C | |
+| 52 | `nvidia-campaign-v4-final.freeze` | C | |
+| 53 | `nvidia-campaign-v4-final.qualify-main7b` | C | |
+| 54 | `nvidia-campaign-v4-final.collect-sealed-main7b` | C | |
+| 55 | `nvidia-campaign-v4-final.qualify-external3b` | C | |
+| 56 | `nvidia-campaign-v4-final.collect-sealed-external3b` | C | |
+| 57 | `nvidia-campaign-v4-final.stop-owned` | C | |
+| 58 | `nvidia-campaign-v4-final.stage-closing` | C | |
+| 59 | `nvidia-campaign-v4-final.install-closing` | C | |
+| 60 | `nvidia-campaign-v4-final.sign-closing` | C | |
+| 61 | `nvidia-campaign-v4-final.closing-check` | C | |
+| 62 | `nvidia-campaign-v4-final.export` | C | |
+
+### I.2 DEV: front, estimate, L6 cap, cost approval (P1 R4–R5)
+
+After `qualify`: `mr-mac.sh host-screen` on `qualification/qualification-report.json` (description only) and, after a `BA_FIDELITY_OUT_OF_BOUNDS_*` refusal, the one re-qualify of section H. Before `l6-cap`: G.1 (prior on the pod, `sha256sum -c`; preflight `gpu_name` equals the prior's).
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}" --receipt "${PAPER1_MODEL_ASSET_ROOT}/prepared-assets-receipt.json"
+paper1ctl preflight --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --release "${PAPER1_RELEASE_MANIFEST}"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds "${MR_DEV_QUALIFY_S}" --max-usd "${MR_DEV_QUALIFY_USD}" --hourly-rate-usd "${MR_RATE}" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/prepared-qualify"
+python3 -c 'import importlib.util, pathlib, sys; spec = importlib.util.spec_from_file_location("prep", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(sys.argv[2]), campaign_id=sys.argv[3], stage_scope=sys.argv[4], candidate_stage_manifest=pathlib.Path(sys.argv[5]))' "${PAPER1_PREPARE_INPUTS_SCRIPT}" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" nvidia-campaign-v4-dev qualify "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/prepared-qualify/stage-manifest.json"
+p1_sign_auth "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/prepared-qualify/authorization.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/qualify-authorization.json" "${MR_OPERATOR}"
+paper1ctl qualify --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/qualify-authorization.json"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope estimate --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds "${MR_DEV_ESTIMATE_S}" --max-usd "${MR_DEV_ESTIMATE_USD}" --hourly-rate-usd "${MR_RATE}" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/prepared-estimate"
+python3 -c 'import importlib.util, pathlib, sys; spec = importlib.util.spec_from_file_location("prep", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(sys.argv[2]), campaign_id=sys.argv[3], stage_scope=sys.argv[4], candidate_stage_manifest=pathlib.Path(sys.argv[5]))' "${PAPER1_PREPARE_INPUTS_SCRIPT}" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" nvidia-campaign-v4-dev estimate "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/prepared-estimate/stage-manifest.json"
+p1_sign_auth "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/prepared-estimate/authorization.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/estimate-authorization.json" "${MR_OPERATOR}"
+paper1ctl estimate --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/estimate-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"
+/opt/paper1-harness-venv/bin/python /workspace/t3/docs/plans/2026-12-05-paper1-main-rental-scripts/mr_checks.py l6-cap "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/estimate.json" 56.0 75.0 --timing-prior "${MR_TIMING_PRIOR}" --campaign-config "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/nvidia-campaign-v4-dev.toml" --rate "${MR_RATE}" > "${MR_RECEIPTS}/nvidia-campaign-v4-dev.l6-cap.json"
+python3 -c 'import json, sys; out, cid, who, *src = sys.argv[1:]; l6 = json.load(open(src[0], encoding="utf-8")) if len(src) == 1 else {"verdict": "OK", "estimate": "/" + cid + "/", "max_seconds": src[0], "max_usd": src[1], "rate_usd_per_h": src[2]}; bad = l6.get("verdict") != "OK" or "/" + cid + "/" not in str(l6.get("estimate")); bad and sys.exit("STOP: l6-cap " + str(l6.get("verdict")) + " for " + str(l6.get("estimate")) + ": stop and ask the researcher"); body = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": cid, "max_seconds": float(l6["max_seconds"]), "max_usd": float(l6["max_usd"]), "hourly_rate_usd": float(l6["rate_usd_per_h"]), "operator_cost_approved": True, "approved_by": who}; open(out, "x", encoding="utf-8").write(json.dumps(body, indent=2, sort_keys=True) + "\n"); print(json.dumps(body, sort_keys=True))' "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/operator-cost-approval.json" nvidia-campaign-v4-dev "${MR_OPERATOR}" "${MR_RECEIPTS}/nvidia-campaign-v4-dev.l6-cap.json"
+```
+
+Then G.2 (DEV `candidate-main`, `p1_sign_approvals`, main `p1_sign_auth`, `freeze`, feasibility read), then the DEV rehearsal (D.1).
+
+### I.3 DEV: collect, stop-owned, verify (P1 R8)
+
+Before the collect: `mr-mac.sh set-campaign`, the spool-pull loop (P1 §10a), `mr-mac.sh collect-start`. An unconfirmed stop: section F.
+
+```bash
+paper1ctl collect --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-dev"
+paper1ctl stop-owned --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+paper1ctl verify --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --measurement-only
+```
+
+### I.4 DEV-3B: front, estimate, copies, L6 cap, cost approval (P1 R9)
+
+`mr-mac.sh set-campaign` first; host-screen and the one re-qualify as in I.2. The copies follow `estimate` (driver order): the 7B calibration from DEV and DEV's preflight.
+
+```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}" --receipt "${PAPER1_MODEL_ASSET_ROOT}/prepared-assets-receipt.json"
+paper1ctl preflight --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --release "${PAPER1_RELEASE_MANIFEST}"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds "${MR_DEV3B_QUALIFY_S}" --max-usd "${MR_DEV3B_QUALIFY_USD}" --hourly-rate-usd "${MR_RATE}" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/prepared-qualify"
+python3 -c 'import importlib.util, pathlib, sys; spec = importlib.util.spec_from_file_location("prep", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(sys.argv[2]), campaign_id=sys.argv[3], stage_scope=sys.argv[4], candidate_stage_manifest=pathlib.Path(sys.argv[5]))' "${PAPER1_PREPARE_INPUTS_SCRIPT}" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b" nvidia-campaign-v4-dev-3b qualify "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/prepared-qualify/stage-manifest.json"
+p1_sign_auth "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/prepared-qualify/authorization.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/qualify-authorization.json" "${MR_OPERATOR}"
+paper1ctl qualify --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/qualify-authorization.json"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope estimate --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds "${MR_DEV3B_ESTIMATE_S}" --max-usd "${MR_DEV3B_ESTIMATE_USD}" --hourly-rate-usd "${MR_RATE}" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/prepared-estimate"
+python3 -c 'import importlib.util, pathlib, sys; spec = importlib.util.spec_from_file_location("prep", sys.argv[1]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(sys.argv[2]), campaign_id=sys.argv[3], stage_scope=sys.argv[4], candidate_stage_manifest=pathlib.Path(sys.argv[5]))' "${PAPER1_PREPARE_INPUTS_SCRIPT}" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b" nvidia-campaign-v4-dev-3b estimate "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/prepared-estimate/stage-manifest.json"
+p1_sign_auth "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/prepared-estimate/authorization.request.json" "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/estimate-authorization.json" "${MR_OPERATOR}"
+paper1ctl estimate --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/estimate-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" copy-calibration --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev" --receipt-out "${MR_RECEIPTS}/nvidia-campaign-v4-dev-3b.copy-calibration-from-dev.json" --model main7b
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" source-preflights --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --source "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev"
+/opt/paper1-harness-venv/bin/python /workspace/t3/docs/plans/2026-12-05-paper1-main-rental-scripts/mr_checks.py l6-cap "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/estimate.json" 19.3 27.5 --timing-prior "${MR_TIMING_PRIOR}" --campaign-config "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/nvidia-campaign-v4-dev-3b.toml" --rate "${MR_RATE}" > "${MR_RECEIPTS}/nvidia-campaign-v4-dev-3b.l6-cap.json"
+python3 -c 'import json, sys; out, cid, who, *src = sys.argv[1:]; l6 = json.load(open(src[0], encoding="utf-8")) if len(src) == 1 else {"verdict": "OK", "estimate": "/" + cid + "/", "max_seconds": src[0], "max_usd": src[1], "rate_usd_per_h": src[2]}; bad = l6.get("verdict") != "OK" or "/" + cid + "/" not in str(l6.get("estimate")); bad and sys.exit("STOP: l6-cap " + str(l6.get("verdict")) + " for " + str(l6.get("estimate")) + ": stop and ask the researcher"); body = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": cid, "max_seconds": float(l6["max_seconds"]), "max_usd": float(l6["max_usd"]), "hourly_rate_usd": float(l6["rate_usd_per_h"]), "operator_cost_approved": True, "approved_by": who}; open(out, "x", encoding="utf-8").write(json.dumps(body, indent=2, sort_keys=True) + "\n"); print(json.dumps(body, sort_keys=True))' "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/operator-cost-approval.json" nvidia-campaign-v4-dev-3b "${MR_OPERATOR}" "${MR_RECEIPTS}/nvidia-campaign-v4-dev-3b.l6-cap.json"
+```
+
+Then G.2 (DEV-3B `candidate-main`, signatures, `freeze`, feasibility read).
+
+### I.5 DEV-3B: collect, stop-owned, verify; DEV and DEV-3B export (P1 R9–R10)
+
+After each export: the admission-defect check, copy and `verify-copy` of E.1 item 6, `mr-mac.sh verify-copy-log`. Then the contingent sections (A, B) and FINAL (C).
+
+```bash
+paper1ctl collect --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --manifest "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-dev-3b/manifest/main-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" --spool-dir "${MR_SPOOL_ROOT}/nvidia-campaign-v4-dev-3b"
+paper1ctl stop-owned --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
+paper1ctl verify --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --measurement-only
+paper1ctl export --campaign nvidia-campaign-v4-dev --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --destination "${MR_EXPORTS}/nvidia-campaign-v4-dev"
+paper1ctl export --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --destination "${MR_EXPORTS}/nvidia-campaign-v4-dev-3b"
+```

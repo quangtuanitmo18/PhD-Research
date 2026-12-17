@@ -237,7 +237,7 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-# Hand-over note (P1 02c6961 §10b; round-20 ruling C.2 (1)(ii)): ``$MR_DIR/HANDOVER.md``, rewritten by the operator
+# Hand-over note (P1 3f88a25 §10b; round-20 ruling C.2 (1)(ii)): ``$MR_DIR/HANDOVER.md``, rewritten by the operator
 # session after every step (``mr-mac.sh handover key=value ...``), so that a new session can continue from it and P1.
 # Key -> the field label of P1 §10b, in P1's order. ``updated`` is set by the tool.
 HANDOVER_FIELDS: dict[str, str] = {

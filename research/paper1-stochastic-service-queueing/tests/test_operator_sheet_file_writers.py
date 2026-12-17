@@ -31,7 +31,10 @@ P = "/placeholder/"
 
 # Section -> execution rank (module docstring). Lookup: exact heading id, else its letter.
 RANK = {"A": 1, "B": 1, "C.1": 2, "E.1": 2, "C": 3, "E.2": 4, "C.2": 5, "C.3": 6, "C.4": 7, "E.4": 8, "F": 0, "E": 2,
-        "D": 0, "G": 0}  # G: DEV and DEV-3B freeze with the timing prior (round-24 ruling B.1), DEV time
+        "D": 0, "G": 0,  # G: DEV and DEV-3B freeze with the timing prior (round-24 ruling B.1), DEV time
+        # round 36 C.9 (gap S1): I.2 / I.4 (DEV / DEV-3B front, estimate, L6 cap, cost approval) run before their G.2
+        # lines; I.3 / I.5 (collect, stop-owned, verify, export) after them (the I.1 order table gives the true order)
+        "I.2": -1, "I.4": -1, "I.3": 0, "I.5": 0, "I": 0}
 
 # (kind, subcommand or None) -> parameters that name a file the command READS.
 READS: dict[tuple[str, str | None], tuple[str, ...]] = {
@@ -39,10 +42,13 @@ READS: dict[tuple[str, str | None], tuple[str, ...]] = {
     ("paper1ctl", "closing-check"): ("authorization",),
     ("paper1ctl", "collect"): ("manifest",),
     ("paper1ctl", "freeze"): ("approvals",),
+    ("paper1ctl", "estimate"): ("authorization",),  # round 36 C.9 (section I)
     ("prep", "candidate-main"): ("cost_approval",),
     ("prep", "init-campaign"): ("receipt",),
     ("install", "install"): ("candidate_stage_manifest",),
     ("sign", "sign"): ("request",),
+    ("sign-approvals", "sign-approvals"): ("request",),  # round 36 C.9 (section I, C)
+    ("cost", "cost-approval"): ("l6",),
     ("pipeline_v4", "fit-dev"): ("parent_manifest", "parent_receipt"),
     ("pipeline_v4", "freeze-3b"): ("dev_fit", "wp5_contract", "final_schedule_hashes", "parent_manifest",
                                    "parent_receipt", "g1_3b"),
@@ -103,6 +109,14 @@ def _writes(kind: str, sub: str | None, args: argparse.Namespace) -> list[str]:
         return [f"{args.output_dir}/stage-manifest.json", f"{args.output_dir}/authorization.request.json"]
     if (kind, sub) == ("sign", "sign"):
         return [str(args.authorization)]
+    if (kind, sub) == ("prep", "candidate-main"):  # round 36 C.9: the two requests the main signatures read
+        return [f"{args.output_dir}/approvals.request.json", f"{args.output_dir}/main-authorization.request.json"]
+    if (kind, sub) == ("sign-approvals", "sign-approvals"):  # round 36 C.9
+        return [str(args.approvals)]
+    if (kind, sub) == ("cost", "cost-approval"):
+        return [str(args.cost_approval)]
+    if (kind, sub) == ("l6", "l6-cap"):
+        return [str(args.out)]
     if (kind, sub) == ("prep", "init-campaign") and getattr(args, "rehearsal", False):
         # round-20 ruling C.0 (a), sheet D.1: the rehearsal copy of the frozen campaign carries its main authorization
         return [f"{args.root}/{args.campaign}/manifest/main-authorization.json"]
@@ -113,7 +127,7 @@ def sheet_commands(text: str) -> list[tuple[tuple[int, int], str, str]]:
     """``((rank, document index), section id, line)`` of every command line of the sheet's ``bash`` blocks."""
     out = []
     section, in_bash, block = "", False, []
-    heading = re.compile(r"^#{2,3} ([A-G](?:\.\d)?)[ .]")
+    heading = re.compile(r"^#{2,3} ([A-I](?:\.\d)?)[ .]")
     for raw in text.splitlines():
         m = heading.match(raw)
         if m and not in_bash:
@@ -179,11 +193,13 @@ def hits(text: str) -> list[tuple[str, str, str | None, str, str]]:
     return found
 
 
-# Hits P1 (the rental-day sheet, being drafted, reviewer round-17 "Next") is to write; the Conventions paragraph
-# of the sheet delegates stage authorizations, cost approval, candidate-main and signatures to P1's DEV section.
+# Hits P1 is to write. Round 36 C.9 (gap S1) wrote out the stage authorizations, cost approvals, main approvals and
+# signatures of DEV and DEV-3B (section I with G.2) and of FINAL (section C); the replacement and the top-up follow
+# the same lines with their own campaign id and caps (Conventions), which are not written out yet.
 _R = "$PAPER1_REMOTE_CAMPAIGN_ROOT"
-_P1_POD = ("P1 (Conventions: stage -> install_active_stage_manifest -> p1_sign_auth, cost approval, candidate-main, "
-           "p1_sign_approvals / p1_sign_auth are P1's DEV section steps; only the campaign id and caps change here)")
+_P1_POD = ("P1 (Conventions: the replacement and top-up stage, install_active_stage_manifest, p1_sign_auth, cost "
+           "approval, p1_sign_approvals and main p1_sign_auth follow the section I lines with their own campaign id "
+           "and caps; not written out yet)")
 _POD_HITS = [
     ("paper1ctl", "qualify", "authorization", "qualify-authorization.json"),
     ("paper1ctl", "freeze", "approvals", "human-approvals.json"),
@@ -191,17 +207,10 @@ _POD_HITS = [
 ]
 KNOWN_UNWRITTEN: dict[tuple[str, str, str | None, str, str], str] = {
     **{("MISSING_WRITER", kind, sub, param, f"{_R}/{cid}/manifest/{name}"): _P1_POD
-       for cid in ("nvidia-campaign-v4-dev-replacement", "nvidia-campaign-v4-dev-topup", "nvidia-campaign-v4-final")
-       for kind, sub, param, name in _POD_HITS
-       if not (cid == "nvidia-campaign-v4-final" and sub == "freeze")},  # FINAL's freeze is the "..." line of C
+       for cid in ("nvidia-campaign-v4-dev-replacement", "nvidia-campaign-v4-dev-topup")
+       for kind, sub, param, name in _POD_HITS},
     **{("MISSING_WRITER", "prep", "candidate-main", "cost_approval", f"{_R}/{cid}/manifest/operator-cost-approval.json"):
        _P1_POD for cid in ("nvidia-campaign-v4-dev-replacement", "nvidia-campaign-v4-dev-topup")},
-    # reviewer round-24 ruling B.1: sheet G.2 names the DEV and DEV-3B candidate-main and freeze lines (with the timing
-    # prior); their cost approval and signed approvals stay P1's DEV-section steps
-    **{("MISSING_WRITER", "prep", "candidate-main", "cost_approval", f"{_R}/{cid}/manifest/operator-cost-approval.json"):
-       _P1_POD for cid in ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b")},
-    **{("MISSING_WRITER", "paper1ctl", "freeze", "approvals", f"{_R}/{cid}/manifest/human-approvals.json"):
-       _P1_POD for cid in ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b")},
     ("MISSING_WRITER", "prep", "init-campaign", "receipt", "$PAPER1_MODEL_ASSET_ROOT/prepared-assets-receipt.json"):
         "P1: prepare-assets writes the receipt once per pod, before any init-campaign",
     ("MISSING_WRITER", "pipeline_v4", "wp5-contract", "resign_record", "$MR_WP5_RESIGN_RECORD"):

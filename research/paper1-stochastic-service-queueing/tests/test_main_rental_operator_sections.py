@@ -95,6 +95,23 @@ def _parse(line: str):
         argv = shlex.split(_substitute(line))
         assert len(argv) == 4, line[:120]
         return "sign", argparse.Namespace(mode="sign", request=argv[1], authorization=argv[2], signer=argv[3])
+    # reviewer round 36 C.9 (gap S1): the main approvals (sign helpers ``p1_sign_approvals``), the L6 collect cap
+    # (``mr_checks.py l6-cap``, its JSON answer redirected to a file) and the operator's cost approval (section I, C)
+    if line.startswith("p1_sign_approvals "):
+        argv = shlex.split(_substitute(line))
+        assert len(argv) == 5, line[:120]
+        return "sign-approvals", argparse.Namespace(mode="sign-approvals", request=argv[1], approvals=argv[2],
+                                                    researcher=argv[3], supervisor=argv[4])
+    if "/mr_checks.py l6-cap " in line:
+        argv = shlex.split(_substitute(line))
+        assert argv[1].endswith("/mr_checks.py") and argv[2] == "l6-cap" and argv[-2] == ">", line[:120]
+        return "l6", argparse.Namespace(mode="l6-cap", argv=argv[3:-2], estimate=argv[3], table_cap_h=float(argv[4]),
+                                        ceiling_h=float(argv[5]), out=argv[-1])
+    if line.startswith("python3 -c ") and "paper1-nvidia-cost-approval-v1" in line:
+        argv = shlex.split(_substitute(line))
+        assert len(argv) in (7, 9), line[:120]  # <out> <campaign> <signer> then the l6-cap JSON, or s / USD / rate
+        return "cost", argparse.Namespace(mode="cost-approval", cost_approval=argv[3], campaign=argv[4],
+                                          signer=argv[5], l6=argv[6] if len(argv) == 7 else None)
     # reviewer ruling 2026-12-11 round 11 point 4 / round 13: the after-pod group (section E.2)
     for module, parser in _MAC_PARSERS.items():
         if line.startswith(f"python -m {module} "):
@@ -115,6 +132,12 @@ def test_every_command_line_parses() -> None:
     assert {"preflight", "qualify", "freeze", "collect", "stop-owned", "verify", "export",
             "closing-check"} <= seen["paper1ctl"]
     assert {"fit-dev", "freeze", "wp5-contract"} <= seen["pipeline_v4"]  # reviewer ruling 2026-12-09 WP5 contract writer
+    # reviewer round 36 C.9 (gap S1): DEV / DEV-3B estimate, the L6 cap, the cost approval, the main approvals
+    assert "estimate" in seen["paper1ctl"] and {"install-e3-sizes", "copy-calibration"} <= seen["prep"]
+    assert {"sign-approvals", "l6", "cost"} <= set(seen)
+
+
+_ONE_MODEL_CAMPAIGNS = ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b")
 
 
 def test_per_model_order_and_flags() -> None:
@@ -132,16 +155,25 @@ def test_per_model_order_and_flags() -> None:
             # write into DEV's spool), no --model (DEV is 7B only, as pilot 2's C8R3)
             assert a.campaign == "nvidia-campaign-v4-dev" and a.spool_dir is None and a.model is None, lines[k]
             continue
+        if a.subcommand == "collect" and a.campaign in _ONE_MODEL_CAMPAIGNS:
+            # round 36 C.9 (section I): DEV and DEV-3B hold one model; ``--model`` is refused there
+            # (``COLLECT_MODEL_NOT_APPLICABLE``), the spool is required as for every v4 collect
+            assert a.model is None and a.spool_dir is not None and a.spool_dir.name == a.campaign, lines[k]
+            continue
         if a.subcommand == "collect":
             assert a.model is not None and a.spool_dir is not None, lines[k]
             assert a.spool_dir.name == a.campaign
-    final = [(a.subcommand, getattr(a, "model", None)) for a in parsed if a.campaign == "nvidia-campaign-v4-final"]
+    # the qualify / collect / closing-check order of FINAL (round 36 C.9 added its preflight, freeze, stop-owned and
+    # export lines; the per-model order below is unchanged)
+    final = [(a.subcommand, getattr(a, "model", None)) for a in parsed if a.campaign == "nvidia-campaign-v4-final"
+             and a.subcommand in ("qualify", "collect", "closing-check")]
     assert final == [("qualify", None), ("qualify", "main7b"), ("collect", "main7b"),
                      ("qualify", "external3b"), ("collect", "external3b"), ("closing-check", None)]
     repl = [(a.subcommand, getattr(a, "model", None)) for a in parsed if a.campaign == nc.V4_REPLACEMENT_CAMPAIGN_ID]
     assert repl.index(("qualify", None)) < repl.index(("freeze", None)) < repl.index(("qualify", "main7b"))
     assert ("qualify", "external3b") not in repl and ("estimate", None) not in repl
-    assert not any(a.subcommand == "estimate" for a in parsed)
+    # estimate is refused for FINAL, the replacement and the top-up; only DEV and DEV-3B (section I) run it
+    assert {a.campaign for a in parsed if a.subcommand == "estimate"} == set(_ONE_MODEL_CAMPAIGNS)
 
 
 def test_replacement_order_name_before_init_and_report_after_collect() -> None:

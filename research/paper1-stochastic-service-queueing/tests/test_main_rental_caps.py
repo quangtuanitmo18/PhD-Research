@@ -2,8 +2,8 @@
 
 ``docs/plans/2026-12-05-paper1-main-rental-scripts/mr-caps.env`` holds the ``MR_*`` caps the operator sheet's stage
 calls and cost approvals take. No test in this repository reads the records branch, so P1's table is pinned here as
-data: P1 = ``docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md`` at ``aa3b28d`` (records branch,
-DRAFT), §3.3, with the qualify rows and whole rental of the signed 12-block addendum (2026-12-17) §3. A change of P1's table changes the file and this pin in the same commit.
+data: P1 = ``docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md`` at ``3f88a25`` (records branch,
+DRAFT), §3.2 cap table, with the qualify rows and whole rental of the signed 12-block addendum (2026-12-17) §3. A change of P1's table changes the file and this pin in the same commit.
 """
 
 from __future__ import annotations
@@ -19,7 +19,9 @@ CAPS = ROOT / "docs" / "plans" / "2026-12-05-paper1-main-rental-scripts" / "mr-c
 SHEET = ROOT / "docs" / "plans" / "2026-12-09-paper1-main-rental-operator-sections-plan.md"
 RATE = Decimal("2.19")
 
-# P1 aa3b28d §3.3 (rows 2-3, 6-7 and whole rental per reviewer round 22 B (1)): row -> (variable prefix, expected h, cap h, --max-seconds, cap USD at 2.19)
+# P1 3f88a25 §3.2 (values as at aa3b28d; rows 2-3, 6-7 and whole rental per reviewer round 22 B (1)): row -> (variable
+# prefix, expected h, cap h, --max-seconds, cap USD at 2.19). The keys are the aa3b28d row numbers; at 3f88a25 rows 10-13
+# are C1-C4 and rows 14-16 are 10-12.
 P1_TABLE = {
     2: ("MR_DEV_QUALIFY", Decimal("5.13"), Decimal("7.7"), 27720, Decimal("16.9")),
     3: ("MR_DEV_ESTIMATE", Decimal("3.25"), Decimal("4.9"), 17640, Decimal("10.8")),
@@ -107,7 +109,9 @@ QUALIFY_PREFIX = {
 # P1 §3.3b: qualify caps and the re-qualify rows (R2, R6, R14 and the contingent campaigns' own qualify cap)
 P1_33B = {"MR_DEV_QUALIFY": (27720, "16.9"), "MR_DEV3B_QUALIFY": (27720, "16.9"), "MR_REPL_QUALIFY": (26640, "16.3"),
           "MR_TOPUP_QUALIFY": (34920, "21.3"), "MR_FINAL_QUALIFY": (34920, "21.3")}
-SHEET_STAGE_CAMPAIGNS = ("nvidia-campaign-v4-dev-replacement", "nvidia-campaign-v4-dev-topup", "nvidia-campaign-v4-final")
+# round 36 C.9 (gap S1): the DEV and DEV-3B qualify stage lines are on the sheet too (section I)
+SHEET_STAGE_CAMPAIGNS = ("nvidia-campaign-v4-dev", "nvidia-campaign-v4-dev-3b", "nvidia-campaign-v4-dev-replacement",
+                         "nvidia-campaign-v4-dev-topup", "nvidia-campaign-v4-final")
 
 
 def _sheet_qualify_stage_lines() -> dict[str, str]:
