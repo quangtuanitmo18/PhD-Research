@@ -1328,3 +1328,22 @@ Also: every grep in briefs uses the model line of the project CLAUDE.md (round 3
 - Blocked for real G1: port 8000 free; ≥ 35 GB free (now 12 GB); `prepare-assets` for `67d562f3` (≈ 20 GB) needs the
   researcher to approve deleting `~/paper1-builds/assets-7038d171` (superseded). Then build, container dry run to S5r,
   new T9 sheet pins, push (researcher's docker login), T9 after "go".
+
+### G1 on the 12-block release (2026-12-17)
+
+- Preconditions (G1 checklist): port 8000 free (researcher quit Claude Science); `T3_HARNESS_VENV` =
+  `scratchpad/t3-harness-venv-g1` (`.pth` → G1 worktree src); `prepare-assets` for `67d562f3` into
+  `~/paper1-builds/assets-67d562f3`, receipt FULL_WEIGHTS_READY, release_descriptor_sha256 `67d562f3…` (34 s, from
+  `hf-weights`). `assets-7038d171` deleted with the researcher's approval.
+- Deviation: free disk was 11–12 GB at start (< 35 GB), so parts 1–4 and the serial part ran ONE AT A TIME (same
+  part lists as the previous G1, per-part basetemp deleted after each). Test content unchanged.
+- Run at `65d867e`: parts 1–4 all green (1211 / 891 + 1 skipped / 1266 / 1135 passed); serial 1637 passed, 14 failed,
+  9 skipped. 13 failures = the same 13 MLX ids as the previous G1 (all in `tests/baseline-failures.txt`); 10 skipped =
+  the same 10 as before. One new failure: `test_t3_rental_day_chain.py::test_production_qualify_on_the_fake_engine`
+  pinned 70 server starts (6 blocks); 12 blocks give 134 = 2 × (A/B 41 + C 24 + 2), by the same rule that gives 70 at
+  6 blocks. Test-only fix `dd90185` derives the count from `OVERHEAD_BLOCK_SCHEDULE` and pins 70/134 in a unit test.
+  Rerun of that file at `dd90185`: 2 passed, 1 skipped (Linux-only), 1543 s.
+- Verdict: G1 PASS on release commit `dd90185` (release.json `67d562f3…`, 104 files; `dd90185` changes no release
+  file). Pins: none changed this time (file count still 104).
+- Next: image build (needs the researcher's "đồng ý" for this release), container run to S5r, new T9 sheet pins, push
+  (researcher's docker login), T9 after "go".
