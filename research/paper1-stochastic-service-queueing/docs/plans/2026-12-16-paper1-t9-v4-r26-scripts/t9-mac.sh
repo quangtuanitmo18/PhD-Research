@@ -35,13 +35,19 @@ MR="$P1/docs/plans/2026-12-05-paper1-main-rental-scripts/mr-mac.sh"   # the real
 PY_MAC=/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python
 REV7B=a09a35458c702b33eeacc393d103063234e8bc28
 REV3B=aa8e72537993ba99e69dfaafa59ed015b17504d1
-SHEET_RATE_USD_H=1.28; STORAGE_USD_H=0.03; CAP_H=12
+SHEET_RATE_USD_H=1.28; STORAGE_USD_H=0.03; CAP_H=14
 # round 26 (researcher's approval of 2026-12-16): S9 (4.0 h) runs in the image container on the Mac, not on the pod.
 # Expected = the sheet's pod steps other than S5 (S1-S4, S6-S8, S10-S11: 2.00 h; was 6.00 h with S9) + S5 (container
 # dry-run 2026-12-16 without S5r, 16 531 s x 1.12 = 5.14 h) + S5r (6-run set, container dry-run 2026-12-16-6run,
 # 1 096.6 s x 1.12 = 0.34 h) = 7.48 h (was 11.48 h); hard cap = 1.5 x 7.48 = 11.22, rounded up to the hour = 12 h
 # (reviewer round-24 ruling D rule; was 18 h)
-BASE_H=2.00; S5_H=5.14; S5R_H=0.34; EXPECTED_H=7.48
+# round 33 C (2026-12-17, release 67d562f3, 12-block qualify; container dry-run 2026-12-17-12blocks): DEV qualify
+# 1 884.1 s (was 959.6 s; ratio 1.963). S5 without S5r = 16 531 s + 0.963 x 5 043.4 s (all seven qualify steps of the
+# 2026-12-16 S5) = 21 390 s x 1.12 = 6.65 h (was 5.14 h); S4 + (2 066.7 - 1 047.1) s x 1.12 (G1 serial
+# test_t3_final_qualify_v4 at 12 vs 6 blocks) = 1.12 h, so the pod steps other than S5 are 2.32 h (was 2.00 h); S5r
+# (6-run set) 1 095.2 s x 1.12 = 0.34 h; expected 9.31 h (was 7.48 h); hard cap = 1.5 x 9.31 = 13.97, rounded up to
+# the hour = 14 h (was 12 h)
+BASE_H=2.32; S5_H=6.65; S5R_H=0.34; EXPECTED_H=9.31
 R2_CAMPAIGNS="nvidia-campaign-v4-dev nvidia-campaign-v4-dev-3b nvidia-campaign-v4-dev-topup nvidia-campaign-v4-final"
 KNOWN=${T9_KNOWN_HOSTS:-$HOME/.ssh/known_hosts}
 
@@ -116,7 +122,7 @@ p5)
   cat "$T9_DIR/pod/p5-lag-before.txt"
   ;;
 p6)
-  : "${T9_HARD_CAP_UTC:?set T9_HARD_CAP_UTC (pod RUNNING + 12 h)}"
+  : "${T9_HARD_CAP_UTC:?set T9_HARD_CAP_UTC (pod RUNNING + 14 h)}"
   ssh_pod "S=/workspace/t3/$SUB; chmod +x \$S/*.sh; sha256sum \$S/run-t9.sh \$S/after-t9.sh \$S/admission_check.sh \$S/t9_d4_extract.py \$S/lag_probe.py /workspace/t3/tests/t9/fake_nvidia_smi/nvidia-smi; tmux new-session -d -s t3 \$S/run-t9.sh; tmux new-session -d -s wrap \"\$S/after-t9.sh $T9_HARD_CAP_UTC\"; tmux ls; date -u +%FT%TZ" > "$T9_DIR/pod/p6-start.txt" 2>&1
   cat "$T9_DIR/pod/p6-start.txt"
   ;;

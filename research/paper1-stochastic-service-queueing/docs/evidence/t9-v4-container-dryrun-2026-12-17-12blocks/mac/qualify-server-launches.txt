@@ -1,0 +1,3 @@
+record dir /workspace/r2/record: launch-*.json files total 136
+written between sign-qualify end 2026-12-17T11:29:53Z and qualify end 12:01:17Z: 134
+before qualify: 0 after qualify (estimate onwards): 2

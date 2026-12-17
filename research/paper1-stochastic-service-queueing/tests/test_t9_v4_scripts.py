@@ -130,16 +130,17 @@ def _go(price: str, balance: str) -> subprocess.CompletedProcess:
 def test_go_check_restates_cost_and_cap_when_the_price_differs() -> None:
     same = _go("1.28", "100")
     assert same.returncode == 0 and "PRICE DIFFERS" not in same.stdout
-    # reviewer round-24 ruling D: S5 = container 16 531 s x 1.12 = 5.14 h, S5r = 6-run container 1 096.6 s x 1.12 =
-    # 0.34 h; round 26 (researcher's approval of 2026-12-16): S9 (4.0 h) on the Mac, the other pod steps 2.00 h (was
-    # 6.00 h); expected 7.48 h (was 11.48 h); cap = 1.5 x 7.48 = 11.22 rounded up to the hour = 12 h (was 18 h)
-    assert ("expected 7.48 h (S1-S8, S10-S11 without S5 2.00 h + S5 5.14 h + S5r DEV rehearsal 0.34 h; S9 on the Mac, "
-            "not billed) x 1.31 = 9.80 USD; hard cap 12 h x 1.31 = 15.72 USD") in same.stdout
-    assert "balance needed: at least the hard cap, 15.72 USD at 1.31 USD/h; the go names the 12 h cap" in same.stdout
+    # reviewer round-24 ruling D: S5 = container time x 1.12, S5r = 6-run container time x 1.12; round 26: S9 (4.0 h)
+    # on the Mac; round 33 C (12-block qualify, release 67d562f3, container dry-run 2026-12-17-12blocks): S5 6.65 h
+    # (was 5.14 h), S4 + 0.32 h so the other pod steps are 2.32 h (was 2.00 h), S5r 0.34 h; expected 9.31 h (was
+    # 7.48 h); cap = 1.5 x 9.31 = 13.97 rounded up to the hour = 14 h (was 12 h)
+    assert ("expected 9.31 h (S1-S8, S10-S11 without S5 2.32 h + S5 6.65 h + S5r DEV rehearsal 0.34 h; S9 on the Mac, "
+            "not billed) x 1.31 = 12.20 USD; hard cap 14 h x 1.31 = 18.34 USD") in same.stdout
+    assert "balance needed: at least the hard cap, 18.34 USD at 1.31 USD/h; the go names the 14 h cap" in same.stdout
     other = _go("1.50", "100")
     assert other.returncode == 0 and "PRICE DIFFERS FROM THE SHEET (1.28 USD/h)" in other.stdout
-    assert "hard cap 12 h x 1.53 = 18.36 USD" in other.stdout
-    low = _go("1.28", "15")  # below the 15.72 USD cap (was 20 against 23.58)
+    assert "hard cap 14 h x 1.53 = 21.42 USD" in other.stdout
+    low = _go("1.28", "18")  # below the 18.34 USD cap (was 15 against 15.72)
     assert low.returncode == 3 and "STOP: balance below the hard cap" in low.stdout
 
 
@@ -387,9 +388,14 @@ def test_the_go_check_cap_follows_the_round24_rule() -> None:
 
     text = (SCRIPTS / "t9-mac.sh").read_text(encoding="utf-8")
     vals = {k: float(v) for k, v in re.findall(r"\b(BASE_H|S5_H|S5R_H|EXPECTED_H|CAP_H)=([0-9.]+)", text)}
-    assert round(1.12 * 16531 / 3600, 2) == vals["S5_H"]  # container S5 without S5r (dry-run 2026-12-16) x 1.12
-    assert round(1.12 * 1096.6 / 3600, 2) == vals["S5R_H"]  # 6-run S5r (container dry-run 2026-12-16-6run) x 1.12
-    assert round(6.00 - 4.0, 2) == vals["BASE_H"]  # round 26: S9's 4.0 h left the pod
+    # round 33 C (12-block qualify): container S5 without S5r (dry-run 2026-12-16, 16 531 s) plus the growth of its
+    # seven qualify steps (5 043.4 s) at the DEV qualify ratio of the 12-block dry run (1 884.1 s / 959.6 s), x 1.12
+    qualify_ratio = 1884.1 / 959.6
+    assert round(1.12 * (16531 + (qualify_ratio - 1) * 5043.4) / 3600, 2) == vals["S5_H"]
+    assert round(1.12 * 1095.2 / 3600, 2) == vals["S5R_H"]  # 6-run S5r (container dry-run 2026-12-17-12blocks) x 1.12
+    # round 26: S9's 4.0 h left the pod; round 33 C: S4 + the G1 growth of test_t3_final_qualify_v4 (1 047.1 s ->
+    # 2 066.7 s) x 1.12
+    assert round(6.00 - 4.0 + 1.12 * (2066.7 - 1047.1) / 3600, 2) == vals["BASE_H"]
     assert round(vals["BASE_H"] + vals["S5_H"] + vals["S5R_H"], 2) == vals["EXPECTED_H"]
     assert vals["CAP_H"] == math.ceil(1.5 * vals["EXPECTED_H"]) <= 18
 
@@ -554,10 +560,11 @@ def test_the_sheet_moves_s9_to_the_mac_and_names_the_round26_set() -> None:
     assert "docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/" in sheet
     s9 = next(ln for ln in sheet.splitlines() if ln.startswith("| S9 |"))
     assert "**Mac, in the image container" in s9 and "not billed" in s9 and "before Task 16" in s9
-    assert "**7.48 h**" in sheet and "**12 h from pod RUNNING**" in sheet and "was 11.48 h" in sheet
+    assert "**9.31 h**" in sheet and "**14 h from pod RUNNING**" in sheet and "was 7.48 h" in sheet  # round 33 C
     s1 = next(ln for ln in sheet.splitlines() if ln.startswith("| S1 |"))
     assert "`paper1-harness-v4`" in s1
-    assert "tuanquang1811/paper1-nvidia-harness@sha256:8cfe7a89b2a7307590e4ddb4be8ed771ec9e6fbd11d78c08ee74faa6b7745c7f" in s1
+    # round 33 C: the image built on dd90185 (release 67d562f3, 12-block qualify); was 8cfe7a89... (release b248208d)
+    assert "tuanquang1811/paper1-nvidia-harness@sha256:084c5cc57e1126cb8370f0d1006257ff0186e1f0dadeffbd75ba96f1e81d4c01" in s1
     assert "cmwo2l1xq000r9p2rpezodu4d" in s1 and "w2dkxotzfs" in s1
 
 
@@ -575,3 +582,25 @@ def test_the_chain_test_swaps_only_the_run_ids_of_the_reduced_collect_argv(tmp_p
     assert new[7] == str(chain.PILOT_ATTEMPT_BUDGET) and new[-1].endswith("/spool/" + chain.CAMPAIGN_ID)
     text = (ROOT / "tests" / "test_t3_rental_day_chain.py").read_text(encoding="utf-8")
     assert "argv[:-3]" not in text and text.count("chain.with_run_ids(argv, ") == 3
+
+
+# ---- round 33 C (2026-12-17): release 67d562f3 (12-block qualify) and its image -------------------------------------
+
+_R33_RECEIPT = ROOT / "docs" / "evidence" / "t9-v4-container-dryrun-2026-12-17-12blocks" / "release-build-receipt.json"
+
+
+def test_the_round26_set_and_the_sheet_pin_the_12_block_release_and_its_image() -> None:
+    """t9-mac.sh bundle checks the release cut of the 12-block addendum (67d562f3, release commit dd90185); the sheet's
+    S1 template digest is the OCI manifest of the image built from it (receipt in the container dry-run bundle)."""
+    text = _text("t9-mac.sh")
+    assert "grep -q '^67d562f3' \"$T9_DIR/release-sha256.txt\"" in text and "b248208d" not in text
+    receipt = json.loads(_R33_RECEIPT.read_text(encoding="utf-8"))
+    assert receipt["release_descriptor_sha256"].startswith("67d562f3")
+    digest = receipt["oci_manifest_digest"]
+    assert digest == receipt["built_image_digest"] == (
+        "sha256:084c5cc57e1126cb8370f0d1006257ff0186e1f0dadeffbd75ba96f1e81d4c01")
+    sheet = SHEET.read_text(encoding="utf-8")
+    assert sheet.splitlines()[0].startswith("# T9 on the v4 main-rental image (release 67d562f3, 12-block qualify")
+    s1 = next(ln for ln in sheet.splitlines() if ln.startswith("| S1 |"))
+    assert f"tuanquang1811/paper1-nvidia-harness@{digest}" in s1 and "`67d562f3…`" in s1
+    assert "# T9 on the v4 image (release 67d562f3…), <date>" in sheet

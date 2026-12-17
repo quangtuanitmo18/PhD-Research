@@ -1,0 +1,5 @@
+$ /opt/paper1-harness-venv/bin/paper1ctl qualify --campaign nvidia-campaign-v4-dev --root /workspace/r2/campaigns --authorization /workspace/r2/campaigns/nvidia-campaign-v4-dev/manifest/qualify-authorization.json
+rc=0
+--- stdout
+
+--- stderr

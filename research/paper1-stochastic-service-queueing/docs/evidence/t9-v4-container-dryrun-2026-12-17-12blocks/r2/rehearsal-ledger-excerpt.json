@@ -1,0 +1,40 @@
+{
+  "rehearsal_selection": {
+    "l7_applied": true,
+    "run_ids": [
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed11",
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11",
+      "nvidia-campaign-v4-dev-main7b-E1-P03-FIXED_LENGTH-seed11",
+      "nvidia-campaign-v4-dev-main7b-E1-P05-FIXED_LENGTH-seed11",
+      "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO020-NATURAL_EOS-seed11",
+      "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-S-NATURAL_EOS-seed47"
+    ]
+  },
+  "runs": {
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-S-NATURAL_EOS-seed47": {
+      "reason": "OK",
+      "status": "COMPLETE"
+    },
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K16-NATURAL_EOS-seed11": {
+      "reason": "OK",
+      "status": "COMPLETE"
+    },
+    "nvidia-campaign-v4-dev-main7b-E1-P03-FIXED_LENGTH-seed11": {
+      "reason": "OK",
+      "status": "COMPLETE"
+    },
+    "nvidia-campaign-v4-dev-main7b-E1-P05-FIXED_LENGTH-seed11": {
+      "reason": "OK",
+      "status": "COMPLETE"
+    },
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO020-NATURAL_EOS-seed11": {
+      "reason": "OK",
+      "status": "COMPLETE"
+    },
+    "nvidia-campaign-v4-dev-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11": {
+      "reason": "OK",
+      "status": "COMPLETE"
+    }
+  },
+  "stop_reason": null
+}
