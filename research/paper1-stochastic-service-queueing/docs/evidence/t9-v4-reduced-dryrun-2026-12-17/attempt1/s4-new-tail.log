@@ -1,0 +1,12 @@
+    def _require_prerequisites() -> None:
+        missing = chain.missing_prerequisites()
+        if missing:
+            message = "T3 chain prerequisites missing: " + "; ".join(missing)
+            if gate_mode():
+>               pytest.fail(message + " (a gate run may not skip T3)")
+E               Failed: T3 chain prerequisites missing: prepared assets receipt for release 67d562f3 at /Users/quangtuan/paper1-builds/assets-67d562f3/prepared-assets-receipt.json; run: HF_HUB_OFFLINE=1 /opt/paper1-harness-venv/bin/paper1ctl prepare-assets --release /opt/paper1/environment/nvidia/release.json --asset-root /Users/quangtuan/paper1-builds/assets-67d562f3 --hf-cache /workspace/hf-weights --require-full-weights (a gate run may not skip T3)
+
+tests/test_t3_final_qualify_v4.py:31: Failed
+=========================== short test summary info ============================
+FAILED tests/test_t3_final_qualify_v4.py::test_final_qualify_on_the_fake_engine_with_the_init_campaign_manifest
+1 failed, 16 passed in 1.59s

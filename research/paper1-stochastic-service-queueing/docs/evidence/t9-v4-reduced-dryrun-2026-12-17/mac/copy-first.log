@@ -1,0 +1,11 @@
+cde62c363ca556527cb3b411a6f2d8905d8db0e1b5b73d9ad00ebb850c88efa7  /workspace/t9-evidence.tgz
+85cea451eec057fa7e734548ca3ba6d779ed5836a3f9de14b8394575ef0d7d8e  /workspace/t9-traces.tgz
+68e214f09bb74b285926a6e6ac806b8f0f3464f5242bc7ffdaa4f91059b71721  /workspace/rehearsal/exports/dev-rehearsal-001/nvidia-campaign-v4-dev-REHEARSAL.tar
+61b694f780742c8ab0104e86ed1b3227ac8866d674abb41db58cf4f5b601fdbb  /workspace/rehearsal/exports/dev-rehearsal-001/nvidia-campaign-v4-dev-REHEARSAL.SHA256SUMS
+== copied files
+-rw-r--r--@ 1 quangtuan  staff        103 Dec 17 18:58 /Users/quangtuan/paper1-builds/t9-v4-reduced-dryrun-2026-12-17/mac/mac-home/paper1-results/rehearsal/dev-rehearsal-001/nvidia-campaign-v4-dev-REHEARSAL.SHA256SUMS
+-rw-r--r--@ 1 quangtuan  staff  126085120 Dec 17 18:58 /Users/quangtuan/paper1-builds/t9-v4-reduced-dryrun-2026-12-17/mac/mac-home/paper1-results/rehearsal/dev-rehearsal-001/nvidia-campaign-v4-dev-REHEARSAL.tar
+-rw-r--r--@ 1 quangtuan  staff    2282172 Dec 17 18:58 /Users/quangtuan/paper1-builds/t9-v4-reduced-dryrun-2026-12-17/mac/t9-evidence.tgz
+-rw-r--r--@ 1 quangtuan  staff         45 Dec 17 18:58 /Users/quangtuan/paper1-builds/t9-v4-reduced-dryrun-2026-12-17/mac/t9-traces.tgz
+STOP: SHA mismatch, COPIED not touched
+copy rc=0 2026-12-17T15:58:10Z

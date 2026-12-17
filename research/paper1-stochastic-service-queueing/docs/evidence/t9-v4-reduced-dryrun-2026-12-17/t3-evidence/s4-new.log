@@ -1,0 +1,6 @@
+basetemp /workspace/t3-tmp-s4 (tests/test_t3_final_qualify_v4.py tests/test_q44_replacement_installed_layout.py tests/test_v4_final_collect_model_freeze.py)
+TARGET     SOURCE                                                                            FSTYPE
+/workspace /run/host_mark/Users[/quangtuan/paper1-builds/t9-v4-reduced-dryrun-2026-12-17/ws] fakeowner
+/run/host_mark/Users  461G  433G   28G  94% /workspace
+.................                                                        [100%]
+17 passed in 2717.41s (0:45:17)

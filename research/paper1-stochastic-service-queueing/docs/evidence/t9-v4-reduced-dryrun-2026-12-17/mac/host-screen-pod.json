@@ -1,0 +1,40 @@
+{
+  "cells": [
+    {
+      "model_id": "external3b",
+      "n_blocks": 12,
+      "noisy": false,
+      "regime_id": "burst32",
+      "sd_log_ba_latency": 0.00583070379185401,
+      "sd_log_ba_makespan": 0.0063893412177430725
+    },
+    {
+      "model_id": "external3b",
+      "n_blocks": 12,
+      "noisy": false,
+      "regime_id": "burst4",
+      "sd_log_ba_latency": 0.006951211612922165,
+      "sd_log_ba_makespan": 0.006982723485519385
+    },
+    {
+      "model_id": "main7b",
+      "n_blocks": 12,
+      "noisy": false,
+      "regime_id": "burst32",
+      "sd_log_ba_latency": 0.005002753674266029,
+      "sd_log_ba_makespan": 0.005860714006079435
+    },
+    {
+      "model_id": "main7b",
+      "n_blocks": 12,
+      "noisy": false,
+      "regime_id": "burst4",
+      "sd_log_ba_latency": 0.010957444081109552,
+      "sd_log_ba_makespan": 0.011077420640541633
+    }
+  ],
+  "problems": [],
+  "report_sha256": "f3f874a1a68fd7607e10d8269d48e3e002452d1af031c18748b1767d841a32c6",
+  "threshold": 0.025,
+  "verdict": "HOST_OK"
+}

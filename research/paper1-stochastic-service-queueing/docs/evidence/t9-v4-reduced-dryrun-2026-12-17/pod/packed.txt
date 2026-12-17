@@ -1,0 +1,15 @@
+cde62c363ca556527cb3b411a6f2d8905d8db0e1b5b73d9ad00ebb850c88efa7  /workspace/t9-evidence.tgz
+85cea451eec057fa7e734548ca3ba6d779ed5836a3f9de14b8394575ef0d7d8e  /workspace/t9-traces.tgz
+2026-12-17T13:51:02Z started; hard cap 2026-12-17T22:51:01Z
+2026-12-17T15:57:42Z run finished: rc-s3-probe rc=0 rc-s3-vllm rc=0 rc-s3-unit rc=0 rc-d4 rc=1 rc-s4-new rc=0 rc-s5-dev rc=0 rc-qualify-check rc=0 rc-rehearsal-check rc=0 
+2026-12-17T15:57:43Z packed evidence files=341 trace files=0
+rc-s3-probe rc=0
+rc-s3-vllm rc=0
+rc-s3-unit rc=0
+rc-d4 rc=1
+rc-s4-new rc=0
+rc-s5-dev rc=0
+rc-qualify-check rc=0
+rc-rehearsal-check rc=0
+61b694f780742c8ab0104e86ed1b3227ac8866d674abb41db58cf4f5b601fdbb  /workspace/rehearsal/exports/dev-rehearsal-001/nvidia-campaign-v4-dev-REHEARSAL.SHA256SUMS
+68e214f09bb74b285926a6e6ac806b8f0f3464f5242bc7ffdaa4f91059b71721  /workspace/rehearsal/exports/dev-rehearsal-001/nvidia-campaign-v4-dev-REHEARSAL.tar

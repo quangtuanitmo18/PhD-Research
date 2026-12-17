@@ -109,7 +109,7 @@ copy)
     (cd "$RC" && shasum -a 256 nvidia-campaign-v4-dev-REHEARSAL.tar nvidia-campaign-v4-dev-REHEARSAL.SHA256SUMS | sed "s#  #  $RX/#"); } \
     | tee "$T9_DIR/sha256-mac.txt"
   ok=1; while read -r line; do grep -qxF "$line" "$T9_DIR/pod/packed.txt" || ok=0; done < "$T9_DIR/sha256-mac.txt"
-  [ "$(wc -l < "$T9_DIR/sha256-mac.txt")" = 4 ] || ok=0
+  [ "$(awk 'END {print NR}' "$T9_DIR/sha256-mac.txt")" = 4 ] || ok=0  # awk: macOS wc pads the count (dry run 2026-12-17)
   { echo "== copied files"; ls -l "$T9_DIR"/t9-evidence.tgz "$T9_DIR"/t9-traces.tgz "$RC"/*; } | tee "$T9_DIR/copied-files.txt"
   if [ "$ok" = 1 ]; then ssh_pod 'touch /workspace/COPIED' && echo "SHA MATCH; COPIED touched" | tee "$T9_DIR/copy-sha-match.txt"
   else echo "STOP: SHA mismatch, COPIED not touched"; fi
@@ -117,7 +117,9 @@ copy)
 mac-steps)
   O=$T9_DIR/mac-steps.txt
   cd "$P1" || exit 2
-  X="$T9_DIR/extract"; E="$T9_DIR/evidence"
+  # report and diagnostics refuse rehearsal output outside ~/paper1-results/rehearsal/ (REHEARSAL_OUTPUT_OUTSIDE_RESULTS):
+  # extract and outputs under the T9 Mac HOME, as guide C8R7 ($R/extract, $R/report.json)
+  R="$MH/paper1-results/rehearsal"; X="$R/extract"; E="$T9_DIR/evidence"
   C0_RELEASE=$(cat "$T9_DIR/release-sha256.txt"); N=$(PYTHONPATH=src "$PY_MAC" -c 'from paper1.nvidia_release import REQUIRED_RELEASE_SOURCE_FILES as r; print(len(r))' 2>/dev/null)
   {
   shasum -a 256 environment/nvidia/release.json | grep -q "^${C0_RELEASE} " && echo RELEASE-OK || echo "STOP: the Mac's release.json is not the rented release"
@@ -126,9 +128,9 @@ mac-steps)
   echo "verify-copy dev-rehearsal-001 rc=$?"
   grep -E '^REHEARSAL archive|"state": "COPY_VERIFIED"|"rehearsal": true' "$T9_DIR/verify-copy.log"
   rm -rf "$X" "$E"; mkdir -p "$X" "$E" && tar -xf "$RC/nvidia-campaign-v4-dev-REHEARSAL.tar" -C "$X" && tar -xzf "$T9_DIR/t9-evidence.tgz" -C "$E" t3-evidence
-  PYTHONPATH=src:. "$PY_MAC" -m analysis.preregistered.measurement_report_v4 --campaign-dir "$X" --asset-root "$X/workload" --out "$T9_DIR/report-noflag.json" > "$T9_DIR/report-noflag.log" 2>&1; echo "report no-flag rc=$? (must be 2)"
-  PYTHONPATH=src:. "$PY_MAC" -m analysis.preregistered.measurement_report_v4 --campaign-dir "$X" --asset-root "$X/workload" --out "$T9_DIR/report.json" --rehearsal > "$T9_DIR/report.log" 2>&1; echo "report --rehearsal rc=$?"
-  PYTHONPATH=src:. "$PY_MAC" -m analysis.preregistered.diagnostics_v4 --campaign-dir "$X" --asset-root "$X/workload" --out "$T9_DIR/diagnostics.json" --rehearsal > "$T9_DIR/diagnostics.log" 2>&1; echo "diagnostics --rehearsal rc=$?"
+  HOME="$MH" PYTHONPATH=src:. "$PY_MAC" -m analysis.preregistered.measurement_report_v4 --campaign-dir "$X" --asset-root "$X/workload" --out "$R/report-noflag.json" > "$T9_DIR/report-noflag.log" 2>&1; echo "report no-flag rc=$? (must be 2)"
+  HOME="$MH" PYTHONPATH=src:. "$PY_MAC" -m analysis.preregistered.measurement_report_v4 --campaign-dir "$X" --asset-root "$X/workload" --out "$R/report.json" --rehearsal > "$T9_DIR/report.log" 2>&1; echo "report --rehearsal rc=$?"
+  HOME="$MH" PYTHONPATH=src:. "$PY_MAC" -m analysis.preregistered.diagnostics_v4 --campaign-dir "$X" --asset-root "$X/workload" --out "$R/diagnostics.json" --rehearsal > "$T9_DIR/diagnostics.log" 2>&1; echo "diagnostics --rehearsal rc=$?"
   for src in export:"$X/qualification/qualification-report.json" pod:"$E/t3-evidence/r2/dev-qualification-report.json"; do
     HOME="$T9_DIR/hs-home" MR_DIR="$T9_DIR/hs-${src%%:*}" MR_CAMPAIGN_ID=nvidia-campaign-v4-dev bash "$MR" host-screen "${src#*:}"
     echo "host-screen ${src%%:*} rc=$?"

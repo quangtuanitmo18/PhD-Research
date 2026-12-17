@@ -841,3 +841,18 @@ def test_the_sheet_has_the_reduced_section_with_the_drivers_figures() -> None:
     sec = sec[:sec.index("\n## ")]
     assert f"**{float(v['EXPECTED_H']):.2f} h**" in sec and f"**{int(float(v['CAP_H']))} h from pod RUNNING**" in sec
     assert "docs/plans/2026-12-17-paper1-t9-v4-reduced-scripts/" in sec and "S9 is not rerun" in sec
+
+
+def test_the_reduced_copy_and_mac_steps_carry_the_dry_run_fixes() -> None:
+    """Container dry run 2026-12-17 (docs/evidence/t9-v4-reduced-dryrun-2026-12-17/): macOS ``wc -l`` pads its count, so
+    the four-line check never matched (STOP although every SHA-256 was equal); report and diagnostics refuse rehearsal
+    output outside ``~/paper1-results/rehearsal/`` (REHEARSAL_OUTPUT_OUTSIDE_RESULTS), so they run with the T9 Mac HOME
+    and write there (guide C8R7)."""
+    text = _rtext("t9-mac-reduced.sh")
+    copy = text[text.index("\ncopy)"):text.index("\nmac-steps)")]
+    assert "wc -l" not in copy and "awk 'END {print NR}' \"$T9_DIR/sha256-mac.txt\")\" = 4 ]" in copy
+    ms = text[text.index("\nmac-steps)"):text.index("\ndelete-check)")]
+    assert 'R="$MH/paper1-results/rehearsal"; X="$R/extract"' in ms
+    for mod in ("measurement_report_v4", "diagnostics_v4"):
+        lines = [ln for ln in ms.splitlines() if f"-m analysis.preregistered.{mod}" in ln]
+        assert lines and all(ln.lstrip().startswith('HOME="$MH" ') and '--out "$R/' in ln for ln in lines), mod

@@ -112,8 +112,8 @@ researcher's "go", with the price and balance read at that moment (`t9-mac-reduc
 | R2 | P3 copy + SHA + venv; P4 weights + `prepare-assets --require-full-weights`; P5 lag probe | `p3`, `p4`, `p5` (= full) | 0.3 h |
 | R3 | S3 (as the full run) | `p6` starts `run-t9-reduced.sh` + round-26 `after-t9.sh <cap UTC>` | 0.1 h |
 | R4 | S4: D4/D3 (11 files) + the three below-marker files incl. `test_t3_final_qualify_v4.py --gate` (12 blocks), lines verbatim from `run-t9.sh` | in `run-t9-reduced.sh` | 1.12 h (S4 row) |
-| R5 | DEV chain: init → preflight → qualify (12 blocks) → estimate → `candidate-main` + `freeze` with the pilot-2 timing prior | `t9_reduced_dev.py` with the full S5's options | **0.98 h** (3 158.3 s × 1.12, container 2026-12-17-12blocks; re-measured in the reduced dry run) |
-| R5r | S5r: rehearsal init → collect (6-run set) → stop-owned → verify → export → verify-copy → `rehearsal-check` | same driver | **0.34 h** (1 095.2 s × 1.12) |
+| R5 | DEV chain: init → preflight → qualify (12 blocks) → estimate → `candidate-main` + `freeze` with the pilot-2 timing prior | `t9_reduced_dev.py` with the full S5's options | **0.98 h** (container: 3 158.3 s in 2026-12-17-12blocks, **3 154.5 s** in the reduced dry run; × 1.12) |
+| R5r | S5r: rehearsal init → collect (6-run set) → stop-owned → verify → export → verify-copy → `rehearsal-check` | same driver | **0.34 h** (container: 1 095.2 s, **1 093.4 s** in the reduced dry run; × 1.12) |
 | R6 | pod checks: `t9_reduced_checks.py qualify` (QUALIFIED, 144 rows, 72 per model, 36 per cell, blocks 0–11, 134 server starts in the qualify window, qualify wall time and per-model time from the launch-log names) and `rehearsal` (every S5r step PASS, `rehearsal-check` PASS with every fact as required); `rc` last | in `run-t9-reduced.sh` | in R5 |
 | R7 | pack (round-26 `after-t9.sh`, unchanged) → `PACKED` | — | 0.2 h (S10) |
 | R8 | Mac: `copy` (two archives + the DEV rehearsal export through `ssh cat`, SHA-256 against the pod's sums, copied-file list, `COPIED`); `mac-steps` (RELEASE-OK, descriptor, `verify-copy` of the rehearsal export, report and diagnostics `--rehearsal` (and the report without the flag must refuse, rc 2), `mr-mac.sh host-screen` on the export's and on the pod's DEV qualify report, `t9_reduced_checks.py export`); `delete-check` | `t9-mac-reduced.sh copy`, `mac-steps`, `delete-check` | 0.2 h (S11) |
@@ -124,7 +124,14 @@ container dry run × 1.12 (the round-24 D factor; T9 attempt 2 on the pod was fa
 DEV qualify 896.7 s vs 959.6 s, rehearsal collect 1 060.3 s vs 1 088.3 s). Expected **3.34 h**; hard cap =
 1.5 × expected rounded up to the hour = **6 h from pod RUNNING** (the reviewer accepts at most 6 h). At the cap
 `after-t9.sh` packs and stops the container; never restart over the cap (INCONCLUSIVE). go-check prints expected, cap,
-price and balance and stops (rc 3) when the balance is below the cap.
+price and balance and stops (rc 3) when the balance is below the cap. Reduced dry run in the image container
+(2026-12-17, amd64 emulated, `docs/evidence/t9-v4-reduced-dryrun-2026-12-17/`): S3 8 s; S4 3 305 s (D4/D3 586 s,
+below-marker files 2 717 s, of which `test_t3_final_qualify_v4` 2 715 s); DEV init → freeze 3 154.5 s (qualify
+1 877.1 s: probes 50 s, main7b 913 s, external3b 914 s; estimate 1 026.3 s); S5r 1 093.4 s; pack 2 s. On the Mac
+`wc -l` pads its count (copy check fixed to `awk`), and report/diagnostics write only under
+`~/paper1-results/rehearsal/` (mac-steps fixed); both found by the dry run. D4 `test_slow_write_does_not_delay_sends`
+failed under emulation (send-lag p99 1.26–1.47 ms against the 1.0 ms Linux limit; passed on the pod in T9 attempt 2):
+on the pod this is the pass condition "S4 only the results of T9 attempt 2", and a failure there is a finding (no rerun).
 
 **Pass (round 35 A).** S3 and S4 give only the results of T9 attempt 2 (S3 probe 9, vLLM 2, unit 5 passed; D4/D3 112
 passed; below-marker 17 passed); `qualify-check` PASS (QUALIFIED, 144 rows, 134 server starts); `rehearsal-check` PASS

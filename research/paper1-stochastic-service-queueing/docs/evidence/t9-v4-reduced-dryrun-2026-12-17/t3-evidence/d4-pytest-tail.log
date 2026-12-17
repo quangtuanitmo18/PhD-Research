@@ -1,0 +1,40 @@
+        _slow_the_write(monkeypatch)
+        campaign_dir, chosen, _engine, collect = _collect_three_runs(tmp_path, attempts=110)
+        assert collect() == 0
+        report = {}
+        diagnostics: dict[str, dict[str, float | None]] = {}
+        for run_id in chosen:
+            outcome = _outcome(campaign_dir, run_id)
+            lags = _lags_ms(outcome)
+            assert len(lags) == 110
+            report[run_id] = (outcome["send_pacing"]["late_at_gate"], quantile_higher(lags, 0.99))
+            writes = _write_intervals(campaign_dir, run_id)
+            assert len(writes) >= 3, run_id  # the writer wrote during the run: the check below is not empty
+            origin = outcome["measurement_origin_ns"]
+            sends = [(int(o["request_index"]), origin + round(o["scheduled_offset_s"] * 1e9), int(o["client_send_ns"]))
+                     for o in outcome["observations"]]
+            diagnostics[run_id] = _lag_during_vs_outside_writes(sends, writes)
+            # non-vacuity: at least one send was due while a write was in progress, so the check had a case
+            assert any(start <= due <= end for _i, due, _s in sends for start, end in writes), run_id
+            blocked = _write_blocked_sends(sends, writes)
+            assert not blocked, (run_id, blocked)
+        print(f"T-D4.1 (late_at_gate, lag p99 ms) per run: {report}")  # recorded on every platform
+        print(f"T-D4.1 lag during vs outside writes (diagnostic only): {diagnostics}")
+        assert all(late == 0 for late, _p99 in report.values()), report
+        if LAG_P99_LIMIT_MS is not None:
+>           assert all(p99 < LAG_P99_LIMIT_MS for _late, p99 in report.values()), report
+E           AssertionError: {'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11': (0, 1.471002000000226), 'nvidia-campaign-v4-pil...(0, 1.2607970000008208), 'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11': (0, 1.3646699999999328)}
+E           assert False
+E            +  where False = all(<generator object test_slow_write_does_not_delay_sends.<locals>.<genexpr> at 0x7ffff4511be0>)
+
+tests/test_d4_send_path.py:264: AssertionError
+----------------------------- Captured stdout call -----------------------------
+T-D4.1 (late_at_gate, lag p99 ms) per run: {'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11': (0, 1.471002000000226), 'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47': (0, 1.2607970000008208), 'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11': (0, 1.3646699999999328)}
+T-D4.1 lag during vs outside writes (diagnostic only): {'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11': {'max_lag_ms_during_writes': 1.471002, 'sends_during_writes': 12, 'max_lag_ms_outside_writes': 2.121342}, 'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47': {'max_lag_ms_during_writes': 1.137593, 'sends_during_writes': 9, 'max_lag_ms_outside_writes': 1.356176}, 'nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11': {'max_lag_ms_during_writes': 1.18809, 'sends_during_writes': 12, 'max_lag_ms_outside_writes': 1.54484}}
+----------------------------- Captured stderr call -----------------------------
+NO_ESTIMATE
+NO_TIMING_PRIOR
+NO_ESTIMATE
+=========================== short test summary info ============================
+FAILED tests/test_d4_send_path.py::test_slow_write_does_not_delay_sends - Ass...
+1 failed, 111 passed in 586.27s (0:09:46)

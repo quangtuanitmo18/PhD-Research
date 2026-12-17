@@ -1,0 +1,26 @@
+{
+  "export_report_sha256": "f3f874a1a68fd7607e10d8269d48e3e002452d1af031c18748b1767d841a32c6",
+  "pass": true,
+  "pod_report_sha256": "f3f874a1a68fd7607e10d8269d48e3e002452d1af031c18748b1767d841a32c6",
+  "rows": 144,
+  "wp5_attest_g1c": {
+    "external3b": {
+      "conditions_measured": [
+        "A",
+        "B",
+        "C"
+      ],
+      "passed": true,
+      "status": "QUALIFIED"
+    },
+    "main7b": {
+      "conditions_measured": [
+        "A",
+        "B",
+        "C"
+      ],
+      "passed": true,
+      "status": "QUALIFIED"
+    }
+  }
+}
