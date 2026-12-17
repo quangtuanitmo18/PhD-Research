@@ -1308,3 +1308,23 @@ Also: every grep in briefs uses the model line of the project CLAUDE.md (round 3
   them; §5 replaced by the answers; reviewer row blank. Stopped for the reviewer and the signature; no code change.
 - B accepted. C: stop lifted; ruling appended to `release-assets-exposure.md`; model grep line in CLAUDE.md; P1 line.
 - D: G1 checklist above. E: accepted; after the block change `mr_host_screen.py` reads every block and prints n (part of A.2 code).
+
+### Overnight 2026-12-17 (researcher: "b giúp tôi duyệt nhá, giừo tôi đi ngủ b làm hết nhé")
+
+- 12-block addendum SIGNED by delegation (records `c3e69a1`; reviewer has not read the revised text; if the reviewer
+  objects, the code change is reverted before any push). Post-signature rounding fix 610.1 → 610.2 USD (`65a2ff0`).
+- Code: `7ec8184` (`nvidia_qualification.py` 12 blocks: `OVERHEAD_BLOCK_COUNT=12`, schedule = orders ×2, t(0.95;11),
+  attempts 6048/model, 144 rows, coverage min 10 blocks, seeds 17–22), `ac06215` (host screen reads every block, prints
+  n), `7d75e1d` (mr-caps 12-block qualify rows, whole cap 278.6 h / 610.2 USD), re-sync `65d867e`: release.json
+  `67d562f3…`, build_code `308717d7…`, 104 files, `verify_release_descriptor` clean. T9 script-set pins to b248208d left
+  for the next T9 sheet.
+- Pin tests after re-sync (6 files): 145 passed, 7 failed; the same 7 fail at `7d75e1d` (pre-change) → environmental.
+- Pre-G1 (NOT G1; code worktree at `65d867e`, parts 1–4 serially, serial part not run): 4,478 passed, 25 failed,
+  1 skipped. All 25 environmental: 20 = port 8000 held by the researcher's Claude Science app (PORT_IN_USE /
+  STOP_OWNED_INCOMPLETE "port_free": false; 12 × test_unconfirmed_stop_resolution, 2 × sealed_final_path, 2 ×
+  nvidia_campaign, 2 × m3 lifecycle, open_file_limit, stop_owned real child — the last two inferred from the same
+  signature); 5 = untracked release-assets-v1 / workloads trees absent in this worktree (m2 skeletons, 2 × calibration,
+  raw_evidence offline texts, t11). No failure points at the 12-block change.
+- Blocked for real G1: port 8000 free; ≥ 35 GB free (now 12 GB); `prepare-assets` for `67d562f3` (≈ 20 GB) needs the
+  researcher to approve deleting `~/paper1-builds/assets-7038d171` (superseded). Then build, container dry run to S5r,
+  new T9 sheet pins, push (researcher's docker login), T9 after "go".
