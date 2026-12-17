@@ -1366,3 +1366,18 @@ Also: every grep in briefs uses the model line of the project CLAUDE.md (round 3
   12 blocks; margins < 2×: operator qualify caps 1.5× (by rule), whole-rental cap ≈ 1.7×, test driver qualify timeout
   3 600 s ≈ 2.1×, T9 sheet 12 h cap still sized for 6 blocks (C.3); vLLM logs worst case 33.5 GiB vs 100 GB preflight floor.
 - Running: container dry run to S5r with C.1–C.3 (agent), C.4 driver/sheet qualify caps (agent).
+
+### Round 34/35 (2026-12-17): reduced T9 for image 084c5cc5
+
+- Round 34 A–D accepted (signature "kí 12 block", B.1/B.2, container run, push + template `mtqg07i5m1`); B.2 audit moved into
+  `docs/evidence/t9-v4-container-dryrun-2026-12-17-12blocks/r33-b2-qualify-limits.md` (`f071686`). Round 35 replaces 34 E
+  with a REDUCED T9 (S2–S4 + DEV chain to S5r + host-screen + copy/verify-copy; no DEV collect, DEV-3B, top-up, FINAL; cap ≤ 6 h).
+- B.3: the diff `833f431..dd90185` of `nvidia_qualification.py` has no seed line. Block seeds come from
+  `nvidia_commands.py:2564` `seed = 11 + block_index` (file unchanged), so blocks 6–11 get seeds 17–22 by that rule.
+- B.4: P1 §8 item 21 (records `ad86f78`). B.1, B.2, B.5 and the reduced mode: agent, container dry run first.
+- Price/balance read 2026-12-17 (Runpod live): cpu3g 0.04 USD/vCPU/h → 1.28 USD/h for 32 vCPU, stock HIGH in EU-RO-1,
+  EUR-IS-1, US-CA-2, US-GA-2, US-MO-1; balance 27.63 USD. Estimate ≈ 3.7 h (≈ 4.8 USD), cap 6 h (≈ 7.9 USD).
+- **Researcher's "go" (chat, 2026-12-17):** "cho go chạy hthuwr luôn khi đạt nhé" — run the real reduced T9 as soon as the
+  container dry run passes; conditions stated back: price re-read just before, stop and ask if it differs from 1.28 USD/h or the
+  balance does not cover the 6 h cap. **Auto-delete** of pod and volume when the three conditions hold (evidence on the Mac,
+  SHA-256 match, verify-copy PASS): "đúng r cho phép chứ".
