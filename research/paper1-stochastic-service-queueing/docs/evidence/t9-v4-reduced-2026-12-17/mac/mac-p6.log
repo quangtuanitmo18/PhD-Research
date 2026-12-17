@@ -1,0 +1,8 @@
+dfe603ab4fa58c42caef57ef72a0890a374d6ff4914b4931950ef26b7ba0fa17  /workspace/t3/docs/plans/2026-12-17-paper1-t9-v4-reduced-scripts/run-t9-reduced.sh
+be11eb842e052a7f1658d3a80e726918fe2414e191af1963d68777bf3c317978  /workspace/t3/docs/plans/2026-12-17-paper1-t9-v4-reduced-scripts/t9_reduced_dev.py
+db95186deba534e44d05a790dd053dc33ba9a4b6f32fcb78494c46e6b13276c1  /workspace/t3/docs/plans/2026-12-17-paper1-t9-v4-reduced-scripts/t9_reduced_checks.py
+e1d00a22db6d5709f9f02e4fa967ed7596ab7be84f4193d1df465576d0d5319b  /workspace/t3/docs/plans/2026-12-16-paper1-t9-v4-r26-scripts/after-t9.sh
+712ff87d10def80e57e22f44e433b322eff6a3ae68939aaf2f6e3491f7383efd  /workspace/t3/tests/t9/fake_nvidia_smi/nvidia-smi
+t3: 1 windows (created Thu Dec 17 16:14:15 2026)
+wrap: 1 windows (created Thu Dec 17 16:14:15 2026)
+2026-12-17T16:14:15Z

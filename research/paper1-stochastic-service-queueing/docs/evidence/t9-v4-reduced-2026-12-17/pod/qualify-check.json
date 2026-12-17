@@ -1,0 +1,116 @@
+{
+  "blocks_per_cell": {
+    "external3b/burst32": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "external3b/burst4": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "main7b/burst32": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "main7b/burst4": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ]
+  },
+  "event_integrity_ok_all": true,
+  "launch_logs_in_qualify": 134,
+  "launches_in_qualify": 134,
+  "main_allowed": true,
+  "pass": true,
+  "per_model_note": "from the launch-log names (UTC start, 1 s): the longest contiguous run of a model's launches up to the next model's first launch (or the qualify end); E0/state probes before it",
+  "per_model_s": {
+    "external3b": 916.0,
+    "main7b": 910.0
+  },
+  "probe_phase_s": 28.1,
+  "qualify_ended_utc": "2026-12-17T17:44:55Z",
+  "qualify_wall_s": 1854.1,
+  "reasons": [],
+  "report_sha256": "d36a3a6224f7c17990ef18677825ddf1c9ee551c7152d39f00d26e38264021f8",
+  "rows": 144,
+  "rows_per_cell": {
+    "external3b/burst32": 36,
+    "external3b/burst4": 36,
+    "main7b/burst32": 36,
+    "main7b/burst4": 36
+  },
+  "rows_per_condition": {
+    "A": 48,
+    "B": 48,
+    "C": 48
+  },
+  "rows_per_model": {
+    "external3b": 72,
+    "main7b": 72
+  },
+  "status": "QUALIFIED",
+  "step_wall_s": {
+    "candidate-main": 84.4,
+    "estimate": 1010.5,
+    "freeze": 117.1,
+    "init": 8.7,
+    "install-estimate": 1.0,
+    "install-qualify": 1.0,
+    "preflight": 43.5,
+    "qualify": 1854.1,
+    "rehearsal-check": 0.0,
+    "rehearsal-collect": 1062.9,
+    "rehearsal-export": 4.1,
+    "rehearsal-hash-before": 2.5,
+    "rehearsal-init": 3.6,
+    "rehearsal-stop-owned": 0.8,
+    "rehearsal-verify": 0.8,
+    "rehearsal-verify-copy": 1.2,
+    "sign-approvals": 0.1,
+    "sign-estimate": 0.1,
+    "sign-main": 0.1,
+    "sign-qualify": 0.1,
+    "stage-estimate": 1.4,
+    "stage-qualify": 1.4
+  }
+}

@@ -1,0 +1,5 @@
+== copied files
+-rw-r--r--@ 1 quangtuan  staff        103 Dec 17 21:25 /Users/quangtuan/paper1-builds/t9-v4-reduced-2026-12-17/mac-home/paper1-results/rehearsal/dev-rehearsal-001/nvidia-campaign-v4-dev-REHEARSAL.SHA256SUMS
+-rw-r--r--@ 1 quangtuan  staff  124446720 Dec 17 21:25 /Users/quangtuan/paper1-builds/t9-v4-reduced-2026-12-17/mac-home/paper1-results/rehearsal/dev-rehearsal-001/nvidia-campaign-v4-dev-REHEARSAL.tar
+-rw-r--r--@ 1 quangtuan  staff    2219501 Dec 17 21:24 /Users/quangtuan/paper1-builds/t9-v4-reduced-2026-12-17/t9-evidence.tgz
+-rw-r--r--@ 1 quangtuan  staff         45 Dec 17 21:24 /Users/quangtuan/paper1-builds/t9-v4-reduced-2026-12-17/t9-traces.tgz

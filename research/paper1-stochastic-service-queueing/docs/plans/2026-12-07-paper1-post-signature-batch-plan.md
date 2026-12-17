@@ -1381,3 +1381,13 @@ Also: every grep in briefs uses the model line of the project CLAUDE.md (round 3
   container dry run passes; conditions stated back: price re-read just before, stop and ask if it differs from 1.28 USD/h or the
   balance does not cover the 6 h cap. **Auto-delete** of pod and volume when the three conditions hold (evidence on the Mac,
   SHA-256 match, verify-copy PASS): "đúng r cho phép chứ".
+
+### Reduced T9 result (2026-12-17, round 35)
+
+PASS. Pod `nl9zxcr6wwvrfs` (`cpu3g` 32/128, EU-RO-1, template `mtqg07i5m1`, image `084c5cc5…`), RUNNING 16:03:47Z →
+deleted 18:25Z (2.36 h, about 3.10 USD; balance 27.63 → 24.53). S3 9/2/5 passed; S4 D4/D3 112 passed (the emulation-only
+D4 failure passed on the pod), below-marker 17 passed (incl. `test_t3_final_qualify_v4` at 12 blocks); qualify QUALIFIED,
+144 rows, 134 launches, 1 854.1 s (main7b 910 s, external3b 916 s); estimate 1 010.5 s; freeze FEASIBLE path rc 0;
+S5r collect 1 062.9 s, rehearsal-check PASS; host-screen HOST_OK, n_blocks 12, sd ≤ 0.0030; verify-copy COPY_VERIFIED;
+delete conditions met; pod 404, volume list empty. Evidence `docs/evidence/t9-v4-reduced-2026-12-17/`.
+Next (round 35 C): report to the reviewer → Task 16 → P1 final → P1 signature (named). No A100 before that.

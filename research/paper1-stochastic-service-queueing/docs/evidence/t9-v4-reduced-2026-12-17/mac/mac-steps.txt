@@ -1,0 +1,20 @@
+RELEASE-OK
+  "descriptor_verified": true,
+  "verified_file_count": 104,
+verify-copy dev-rehearsal-001 rc=0
+REHEARSAL archive: not evidence; never cited or used for any decision
+  "rehearsal": true,
+  "state": "COPY_VERIFIED"
+report no-flag rc=2 (must be 2)
+report --rehearsal rc=0
+diagnostics --rehearsal rc=0
+host-screen verdict HOST_OK (description only; blocks no step): /Users/quangtuan/paper1-builds/t9-v4-reduced-2026-12-17/hs-export/host-screen/nvidia-campaign-v4-dev-20261217T182512Z-98243.json
+host-screen export rc=0
+host-screen export HOST_OK n_blocks [12] report d36a3a6224f7
+host-screen verdict HOST_OK (description only; blocks no step): /Users/quangtuan/paper1-builds/t9-v4-reduced-2026-12-17/hs-pod/host-screen/nvidia-campaign-v4-dev-20261217T182512Z-98254.json
+host-screen pod rc=0
+host-screen pod HOST_OK n_blocks [12] report d36a3a6224f7
+export PASS
+pod rc: rc-s3-probe rc=0 rc-s3-vllm rc=0 rc-s3-unit rc=0 rc-d4 rc=0 rc-s4-new rc=0 rc-s5-dev rc=0 rc-qualify-check rc=0 rc-rehearsal-check rc=0 
+qualify PASS
+rehearsal PASS

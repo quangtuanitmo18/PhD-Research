@@ -1,0 +1,37 @@
+{
+  "check_status": "PASS",
+  "facts": {
+    "archive": true,
+    "cap_stop": false,
+    "collect": true,
+    "copy_verified": true,
+    "dev_unchanged": true,
+    "export": true,
+    "init": true,
+    "marker": true,
+    "stop_owned": true,
+    "unsafe_unconfirmed_stop": false,
+    "verify": true,
+    "verify_copy": true
+  },
+  "pass": true,
+  "steps": {
+    "collect": "PASS",
+    "export": "PASS",
+    "hash-before": "PASS",
+    "init": "PASS",
+    "stop-owned": "PASS",
+    "verify": "PASS",
+    "verify-copy": "PASS"
+  },
+  "verdict": "PASS",
+  "wall_s": {
+    "collect": 1062.9,
+    "export": 4.1,
+    "hash-before": 2.5,
+    "init": 3.6,
+    "stop-owned": 0.8,
+    "verify": 0.8,
+    "verify-copy": 1.2
+  }
+}
