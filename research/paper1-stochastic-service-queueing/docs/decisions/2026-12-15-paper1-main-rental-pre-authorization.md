@@ -446,6 +446,13 @@ Position of the WP5 re-sign record: **after the WP5 decision (R24) and before th
 | `$MR_WP5_RESIGN_RECORD` | the researcher only (signed re-sign values record) | R25 |
 | `$MR_FINAL_ARCHIVE`, `$MR_FINAL_COPY_RECEIPT` | copy step: FINAL export, Mac copy, `verify-copy` | R20 |
 
+**Re-qualify (12-block addendum §1 item 2; round 33 C.4).** When a qualify of R4 (DEV), R9 (DEV-3B), R14 (top-up), R16
+(FINAL) or a replacement campaign is refused with `BA_FIDELITY_OUT_OF_BOUNDS_*`, the operator runs
+`mr-mac.sh requalify <reason>` once for that campaign: it records the attempt, stages `--scope qualify` with that campaign's
+qualify cap from `mr-caps.env` (re-qualify rows of §3.3b), then the full 12-block qualify runs again and `host-screen` is
+recorded (description only). The decision rests on the re-run alone; both reports are kept. A second refusal in the same
+campaign: `mr-mac.sh requalify` exits 3 and the operator stops and asks the researcher (code branch `10aa46f`, sheet section H).
+
 ## 10a. Timed spool-pull loop on the Mac (round 20, C.2 (1)(i); proposed script, not yet on the code branch)
 
 Purpose: the 2-hourly spool pull (§4.17) keeps running when the operator session stops. The loop is **outside the release** and belongs next to `mr-mac.sh` on the code branch (`docs/plans/2026-12-05-paper1-main-rental-scripts/mr-spool-pull-loop.sh`), with a dry-run test (`MR_DRYRUN=1`) like the other `mr-*` scripts (dry-run-before-pod rule). **Flagged for the code branch**; this record only proposes its text. It never writes on the pod, never runs the floor action, never reads or acts on the balance and never signs; it only calls `mr-mac.sh spool-pull` for the campaign named in `$MR_DIR/current-campaign` (written by the session at each campaign change) and logs the result. `mr-mac.sh spool-pull` already logs each pull, checks unit SHA-256, and prints the floor-action text when no unit was pulled for 12 h (`mr-mac.sh:52-73`); the loop leaves an `ATTENTION-*` file for the session or the researcher, who act on it.
