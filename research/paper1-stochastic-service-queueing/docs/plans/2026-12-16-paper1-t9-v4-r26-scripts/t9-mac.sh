@@ -88,7 +88,7 @@ bundle)
   git -C "$P1" show "$C:research/paper1-stochastic-service-queueing/$T9_BUILD_RECEIPT" > "$T9_DIR/release-build-receipt.json" \
     || { echo "STOP: no build receipt at $T9_BUILD_RECEIPT"; exit 3; }
   git -C "$P1" show "$C:research/paper1-stochastic-service-queueing/environment/nvidia/release.json" | shasum -a 256 | cut -c1-64 > "$T9_DIR/release-sha256.txt"
-  grep -q '^b248208d' "$T9_DIR/release-sha256.txt" || echo "STOP: release.json at $C is not b248208d..."
+  grep -q '^67d562f3' "$T9_DIR/release-sha256.txt" || echo "STOP: release.json at $C is not 67d562f3..."
   (cd "$T9_DIR" && shasum -a 256 t3-tests.tgz release-build-receipt.json | tee bundle.sha256)
   tar -tzf "$T9_DIR/t3-tests.tgz" | awk -F/ '{print $1}' | sort -u
   tar -tvzf "$T9_DIR/t3-tests.tgz" tests/t9/fake_nvidia_smi/nvidia-smi
