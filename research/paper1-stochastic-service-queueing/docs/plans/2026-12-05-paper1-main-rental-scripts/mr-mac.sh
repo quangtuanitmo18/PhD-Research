@@ -13,6 +13,8 @@
 #   mr-mac.sh stop-after-run [reason]  write STOP_AFTER_RUN (token line + reason) on the pod spool path
 #   mr-mac.sh set-campaign             write MR_CAMPAIGN_ID to $MR_DIR/current-campaign (atomic): the campaign that
 #                                      mr-spool-pull-loop.sh pulls (P1 §10a); run at each campaign change
+#   mr-mac.sh push-scripts             copy the pod-side scripts (mr-lib.sh, mr-error.sh, mr_checks.py) to $S on the pod (read-only),
+#                                      SHA-256 checked against the Mac files (operator sheet G.1; round 36 C.9): the pod has no repo copy
 #   mr-mac.sh push-prior [file]        copy the pilot-2 timing prior to the pod ($MR_TIMING_PRIOR_POD, read-only); SHA-256
 #                                      checked on the Mac before and on the pod after (operator sheet G.1; round-24 B.1)
 #   mr-mac.sh handover key=value ...   rewrite $MR_DIR/HANDOVER.md (atomic; fields of P1 §10b, mr_checks.py
@@ -41,7 +43,8 @@ CHK="$MR_PY $HERE/mr_checks.py"
 MR_SPOOL_REMOTE="/workspace/spool/$MR_CAMPAIGN_ID"
 MR_SPOOL_LOCAL="$HOME/paper1-results/spool/$MR_CAMPAIGN_ID"  # outside every results folder that the C12 cp -R backs up
 SUB=docs/plans/2026-12-05-paper1-main-rental-scripts
-S=/workspace/t3/$SUB
+S=/workspace/mr-scripts  # pod copy of the pod-side scripts, made by push-scripts (round 36 C.9; was the T9 layout /workspace/t3/$SUB)
+MR_POD_SCRIPTS=(mr-lib.sh mr-error.sh mr_checks.py)
 # Reviewer round-24 ruling B.1: the pilot-2 timing prior (run-limits operator addendum 2026-11-25 §3), never edited
 MR_TIMING_PRIOR_SHA256=e5a7d6b65e993cd1fbaa17cd4328def198ea6808a95f74b78d18c200cd616ad7
 MR_TIMING_PRIOR_SRC=${MR_TIMING_PRIOR_SRC:-$HOME/paper1-results/nvidia-campaign-v4-pilot-pilot2/timing-prior-001.json}
@@ -116,6 +119,18 @@ stop-after-run)
 set-campaign)
   printf '%s\n' "$MR_CAMPAIGN_ID" > "$MR_DIR/.current-campaign.tmp.$$" && mv "$MR_DIR/.current-campaign.tmp.$$" "$MR_DIR/current-campaign" \
     && echo "current-campaign: $(cat "$MR_DIR/current-campaign")" ;;
+push-scripts)
+  sums=$(cd "$HERE" && shasum -a 256 "${MR_POD_SCRIPTS[@]}") || { echo "STOP: a pod-side script is missing in $HERE"; exit 3; }
+  printf '%s\n' "$sums"
+  if [ "${MR_DRYRUN:-0}" = 1 ]; then
+    echo "DRYRUN rsync ${MR_POD_SCRIPTS[*]} root@HOST:$S/"
+    echo "DRYRUN ssh_pod chmod 444 + sha256sum in $S"; exit 0
+  fi
+  ssh_pod "mkdir -p $S" || { echo "STOP: pod not ready"; exit 3; }
+  (cd "$HERE" && rsync -a --no-perms -e "$(RSYNC_SSH)" "${MR_POD_SCRIPTS[@]}" "root@${MR_HOST:?}:$S/") || { echo "STOP: copy failed"; exit 3; }
+  pod=$(ssh_pod "cd $S && chmod 444 ${MR_POD_SCRIPTS[*]} && sha256sum ${MR_POD_SCRIPTS[*]}")
+  [ "$pod" = "$sums" ] || { echo "STOP: pod-side scripts on the pod differ: $pod"; exit 3; }
+  echo "MR SCRIPTS ON POD: SHA MATCH ($S)" ;;
 push-prior)
   src=${1:-$MR_TIMING_PRIOR_SRC}
   [ -f "$src" ] && [ ! -L "$src" ] || { echo "STOP: timing prior $src is not a regular file"; exit 3; }

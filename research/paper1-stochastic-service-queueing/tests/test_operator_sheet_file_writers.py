@@ -194,23 +194,10 @@ def hits(text: str) -> list[tuple[str, str, str | None, str, str]]:
 
 
 # Hits P1 is to write. Round 36 C.9 (gap S1) wrote out the stage authorizations, cost approvals, main approvals and
-# signatures of DEV and DEV-3B (section I with G.2) and of FINAL (section C); the replacement and the top-up follow
-# the same lines with their own campaign id and caps (Conventions), which are not written out yet.
+# signatures of every campaign (DEV and DEV-3B in section I with G.2, replacement A.3, top-up B.3, FINAL C), so no
+# authorization, approval or cost approval stays here.
 _R = "$PAPER1_REMOTE_CAMPAIGN_ROOT"
-_P1_POD = ("P1 (Conventions: the replacement and top-up stage, install_active_stage_manifest, p1_sign_auth, cost "
-           "approval, p1_sign_approvals and main p1_sign_auth follow the section I lines with their own campaign id "
-           "and caps; not written out yet)")
-_POD_HITS = [
-    ("paper1ctl", "qualify", "authorization", "qualify-authorization.json"),
-    ("paper1ctl", "freeze", "approvals", "human-approvals.json"),
-    ("paper1ctl", "collect", "manifest", "main-authorization.json"),
-]
 KNOWN_UNWRITTEN: dict[tuple[str, str, str | None, str, str], str] = {
-    **{("MISSING_WRITER", kind, sub, param, f"{_R}/{cid}/manifest/{name}"): _P1_POD
-       for cid in ("nvidia-campaign-v4-dev-replacement", "nvidia-campaign-v4-dev-topup")
-       for kind, sub, param, name in _POD_HITS},
-    **{("MISSING_WRITER", "prep", "candidate-main", "cost_approval", f"{_R}/{cid}/manifest/operator-cost-approval.json"):
-       _P1_POD for cid in ("nvidia-campaign-v4-dev-replacement", "nvidia-campaign-v4-dev-topup")},
     ("MISSING_WRITER", "prep", "init-campaign", "receipt", "$PAPER1_MODEL_ASSET_ROOT/prepared-assets-receipt.json"):
         "P1: prepare-assets writes the receipt once per pod, before any init-campaign",
     ("MISSING_WRITER", "pipeline_v4", "wp5-contract", "resign_record", "$MR_WP5_RESIGN_RECORD"):

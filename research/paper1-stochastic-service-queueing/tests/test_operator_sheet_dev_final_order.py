@@ -1,10 +1,11 @@
-"""Reviewer round 36 C.9 (P1 §10 gap S1): every DEV, DEV-3B and FINAL pod command of the main-rental operator sheet, in
-order, equal to the argv of the three-campaign rehearsal driver that ran it end to end.
+"""Reviewer round 36 C.9 (P1 §10 gap S1): every DEV, DEV-3B, replacement, top-up and FINAL pod command of the main-rental
+operator sheet, in order, equal to the argv of the three-campaign rehearsal driver that ran it end to end.
 
 Driver: ``tests/t3_fake_vllm/rehearsal_three_campaigns.py`` (default path, step order pinned by
 ``tests/test_rehearsal_contingent_stages.py`` ``DEFAULT_ORDER``; R2 run 4, the full T9 on image 2k, and the DEV part
 from ``init`` to ``freeze`` in the reduced T9 on the pod, 2026-12-17, ``t9_reduced_dev.py``). The driver's steps are
-recorded with ``_Recorder`` (nothing runs) and mapped to the sheet's form by the bindings below, each one a documented
+recorded with ``_Recorder`` (nothing runs) with the loss and top-up switches of R2 run 4 (one replaceable DEV loss, a
+top-up of both models), so the replacement and the top-up run between the DEV exports and FINAL, and mapped to the sheet's form by the bindings below, each one a documented
 variable of the sheet (Conventions, Variable bindings, section I) or a seam the driver uses on the fake engine:
 
 - paths: driver campaign root -> ``${PAPER1_REMOTE_CAMPAIGN_ROOT}``, ``PREPARE`` -> ``${PAPER1_PREPARE_INPUTS_SCRIPT}``,
@@ -19,6 +20,10 @@ variable of the sheet (Conventions, Variable bindings, section I) or a seam the 
   ``p1_sign_*`` line; the install snippet takes (stage manifest, scope) in the other order.
 
 Argv are compared as the command head plus the multiset of (flag, value) pairs (argparse does not see the order).
+Pod paths: every absolute pod path a sheet command line names exists in the image (``/opt/paper1/<release file>``,
+the harness venv) or is made by an earlier sheet step (``mr-mac.sh push-scripts``, a ``>`` redirect, the code-fixed
+rehearsal root); the main-rental pod has no ``/workspace/t3`` (round 36 C.9 follow-up).
+
 Sheet-only steps (no driver argv): the L6 cap and the cost approval (the driver writes a fixed cost approval in
 Python); they are checked against ``mr_checks.py`` and the driver's cost-approval keys instead.
 """
@@ -39,22 +44,34 @@ import pytest
 from tests.t3_fake_vllm import rehearsal_three_campaigns as drv
 from tests.test_main_rental_operator_sections import DOC, _command_lines
 from tests.test_operator_sheet_file_writers import sheet_commands
-from tests.test_rehearsal_contingent_stages import DEFAULT_ORDER, _Recorder
+from tests.test_rehearsal_contingent_stages import (
+    DEFAULT_ORDER,
+    TOPUP_CELLS,
+    _dev_ledger,
+    _entry,
+    _Recorder,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / "docs" / "plans" / "2026-12-05-paper1-main-rental-scripts"
 CAPS = SCRIPTS / "mr-caps.env"
 DEV, DEV_3B, FINAL = drv.DEV, drv.DEV_3B, drv.FINAL
-CAMPAIGNS = (DEV, DEV_3B, FINAL)
+REPL, TOPUP = drv.REPLACEMENT, drv.TOPUP
+CAMPAIGNS = (DEV, DEV_3B, FINAL, REPL, TOPUP)
 R = "${PAPER1_REMOTE_CAMPAIGN_ROOT}"
-CAP_PREFIX = {DEV: "MR_DEV", DEV_3B: "MR_DEV3B", FINAL: "MR_FINAL"}
+CAP_PREFIX = {DEV: "MR_DEV", DEV_3B: "MR_DEV3B", FINAL: "MR_FINAL", REPL: "MR_REPL", TOPUP: "MR_TOPUP"}
 SIGN_FUNCS = ("p1_sign_auth", "p1_sign_approvals")
 
 
 # ---- the driver side ---------------------------------------------------------------------------------------------
 
 def _driver(tmp: Path) -> tuple[_Recorder, list[tuple[str, list[str]]]]:
-    r = _Recorder(tmp)
+    """The driver with R2 run 4's switches: one replaceable DEV loss (replacement) and a top-up of both models."""
+    from paper1 import nvidia_commands as cmds
+
+    r = _Recorder(tmp, lose_open_dev_selection_run=True, topup_cells=TOPUP_CELLS)
+    _dev_ledger(r.root, {drv.first_replaceable_dev_run(): _entry("PARTIAL", cmds.REPLACEMENT_LOSS_REASON),
+                         f"{DEV}-tiny-OPEN-DEV-None": _entry("COMPLETE"), f"{DEV}-tiny-CL-MIX1-K04": _entry("COMPLETE")})
     r.all()
     return r, [(step, argv) for step, argv, _env in r.calls]
 
@@ -136,6 +153,8 @@ def _canonical(argv: list[str]) -> tuple[tuple[str, ...], list[tuple[str, str | 
 # ---- the sheet side ----------------------------------------------------------------------------------------------
 
 def _campaign_of(argv: list[str]) -> str | None:
+    if len(argv) > 2 and argv[2] in ("name-replacement", "replacement-report"):
+        return REPL  # the tool takes --root only
     if "--campaign" in argv:
         return argv[argv.index("--campaign") + 1]
     for a in argv[1:]:
@@ -158,6 +177,8 @@ def _step_of(argv: list[str]) -> str | None:
             return f"{cid}.qualify-{model}"
         if sub == "collect" and cid == FINAL:
             return f"{cid}.collect-sealed-{model}"
+        if sub == "collect" and model:
+            return f"{cid}.collect-{model}"
         return f"{cid}.{sub}"
     if argv[:2] == ["python3", "${PAPER1_PREPARE_INPUTS_SCRIPT}"]:
         sub = argv[2]
@@ -168,6 +189,8 @@ def _step_of(argv: list[str]) -> str | None:
         if sub == "copy-calibration":
             src = argv[argv.index("--source") + 1].rsplit("/", 1)[-1]
             return f"{cid}.copy-calibration-from-{src.rsplit('-v4-', 1)[-1]}"
+        if sub == "name-replacement":
+            return f"{cid}.name-replacement-" + ("lost-run" if "--lost-run" in argv else "1")
         if sub == "install-e3-sizes":
             return f"{cid}.copy-e3-sizes-record"
         return f"{cid}.{sub}"
@@ -201,21 +224,26 @@ def _order_table() -> list[tuple[str, str, str]]:
     return re.findall(r"^\| (\d+|—) \| `([^`]+)` \| ([A-I](?:\.\d)?) \|", text, flags=re.MULTILINE)
 
 
-SHEET_ONLY = [f"{cid}.{s}" for cid in (DEV, DEV_3B) for s in ("l6-cap", "cost-approval")] + [f"{FINAL}.cost-approval"]
+SHEET_ONLY = ([f"{cid}.{s}" for cid in (DEV, DEV_3B) for s in ("l6-cap", "cost-approval")]
+              + [f"{cid}.cost-approval" for cid in (FINAL, REPL, TOPUP)] + [f"{REPL}.name-replacement-lost-run"])
 
 
 # ---- tests -------------------------------------------------------------------------------------------------------
 
-def test_the_driver_default_path_is_the_pinned_one(tmp_path: Path) -> None:
+def test_the_driver_path_is_the_pinned_default_plus_replacement_and_topup(tmp_path: Path) -> None:
     _r, calls = _driver(tmp_path)
-    assert [s for s, _a in calls] == DEFAULT_ORDER
+    steps = [s for s, _a in calls]
+    assert [s for s in steps if not s.startswith((f"{REPL}.", f"{TOPUP}."))] == DEFAULT_ORDER
+    assert steps.index(f"{DEV_3B}.export") < steps.index(f"{REPL}.name-replacement-1") < steps.index(f"{TOPUP}.init")
+    assert steps.index(f"{TOPUP}.export") < steps.index(f"{FINAL}.init")
 
 
 def test_the_order_table_lists_the_driver_steps_in_the_driver_order(tmp_path: Path) -> None:
+    _r, calls = _driver(tmp_path)
     rows = _order_table()
     numbered = [(int(n), step, sec) for n, step, sec in rows if n != "—"]
     assert [n for n, _s, _sec in numbered] == list(range(1, len(numbered) + 1))
-    assert [s for _n, s, _sec in numbered] == DEFAULT_ORDER
+    assert [s for _n, s, _sec in numbered] == [s for s, _a in calls]
     sheet_only = [step for n, step, _sec in rows if n == "—"]
     assert set(SHEET_ONLY) <= set(sheet_only)
     order = [step for _n, step, _sec in rows]
@@ -225,6 +253,9 @@ def test_the_order_table_lists_the_driver_steps_in_the_driver_order(tmp_path: Pa
                 < order.index(f"{cid}.cost-approval") < order.index(f"{cid}.candidate-main"))
     assert order.index(f"{FINAL}.copy-e3-sizes-record") < order.index(f"{FINAL}.cost-approval") < order.index(
         f"{FINAL}.candidate-main")
+    for cid in (REPL, TOPUP):
+        assert (order.index(f"{cid}.name-dev-scenario-freezes") < order.index(f"{cid}.cost-approval")
+                < order.index(f"{cid}.candidate-main"))
 
 
 def test_every_driver_step_is_one_sheet_line_with_the_drivers_argv(tmp_path: Path) -> None:
@@ -272,11 +303,9 @@ def test_the_l6_cap_lines_take_the_table_cap_and_the_ceiling_and_parse(tmp_path:
     caps = _caps()
     lines = _l6_lines()
     assert set(lines) == {DEV, DEV_3B}
-    mac = (SCRIPTS / "mr-mac.sh").read_text(encoding="utf-8")
-    pod_scripts = re.search(r"^SUB=(\S+)\nS=/workspace/t3/\$SUB$", mac, flags=re.MULTILINE).group(1)
     pod_py = re.search(r"MR_PY=\$\{MR_PY:-(\S+)\}", (SCRIPTS / "mr-error.sh").read_text(encoding="utf-8")).group(1)
     for cid, argv in lines.items():
-        assert argv[0] == pod_py and argv[1] == f"/workspace/t3/{pod_scripts}/mr_checks.py", argv[:2]
+        assert argv[0] == pod_py and argv[1] == f"{_pod_scripts_dir()}/mr_checks.py", argv[:2]
         estimate, table_h, ceiling_h = argv[3:6]
         assert estimate == f"{R}/{cid}/estimate.json"
         prefix = CAP_PREFIX[cid]
@@ -314,16 +343,17 @@ def test_the_cost_approval_lines_write_the_drivers_cost_approval(tmp_path: Path)
     l6_dev.write_text(json.dumps({"estimate": f"/workspace/campaigns/{DEV}/estimate.json", "cap_h": 61.2,
                                   "max_seconds": 220320, "max_usd": 134.1, "rate_usd_per_h": 2.19, "verdict": "OK"}))
     caps = _caps()
-    for cid in (DEV, DEV_3B, FINAL):
+    for cid in (DEV, DEV_3B, FINAL, REPL, TOPUP):
         argv = _cost_line(cid)
         out = tmp_path / f"{cid}-cost.json"
         assert argv[3:6] == [f"{R}/{cid}/manifest/operator-cost-approval.json", cid, "${MR_OPERATOR}"]
         values = {argv[3]: str(out), "${MR_OPERATOR}": "op"}
-        if cid == FINAL:
-            assert argv[6:] == ["${MR_FINAL_COST_S}", "${MR_FINAL_COST_USD}", "${MR_RATE}"]
-            values |= {"${MR_FINAL_COST_S}": caps["MR_FINAL_COST_S"], "${MR_FINAL_COST_USD}": caps["MR_FINAL_COST_USD"],
+        if cid in (FINAL, REPL, TOPUP):  # the cap-table value (FINAL, replacement), the C4 ceiling (top-up)
+            pfx = CAP_PREFIX[cid]
+            assert argv[6:] == [f"${{{pfx}_COST_S}}", f"${{{pfx}_COST_USD}}", "${MR_RATE}"]
+            values |= {f"${{{pfx}_COST_S}}": caps[f"{pfx}_COST_S"], f"${{{pfx}_COST_USD}}": caps[f"{pfx}_COST_USD"],
                        "${MR_RATE}": caps["MR_RATE"]}
-            want = (float(caps["MR_FINAL_COST_S"]), float(caps["MR_FINAL_COST_USD"]))
+            want = (float(caps[f"{pfx}_COST_S"]), float(caps[f"{pfx}_COST_USD"]))
         else:
             assert argv[6:] == [f"${{MR_RECEIPTS}}/{cid}.l6-cap.json"]
             body = json.loads(l6_dev.read_text())
@@ -363,6 +393,9 @@ def test_every_dev_and_dev3b_cap_variable_reaches_a_sheet_line() -> None:
     missing = sorted(n for n in names if n not in used and "_COST_" not in n)
     assert not missing
     assert {DEV, DEV_3B} == set(_l6_lines())
+    # every other cap variable of the file reaches a sheet line too (replacement, top-up, FINAL)
+    others = [k for k in _caps() if k not in names and k not in ("MR_RENTAL_CAP_H", "MR_RENTAL_CAP_USD")]
+    assert not sorted(n for n in others if n not in used)
 
 
 def test_the_conventions_point_at_section_i_not_at_a_p1_dev_section() -> None:
@@ -370,3 +403,99 @@ def test_the_conventions_point_at_section_i_not_at_a_p1_dev_section() -> None:
     conventions = next(p for p in text.split("\n\n") if p.startswith("**Conventions.**"))
     assert "P1's DEV section" not in text and "section I" in conventions
     assert "\n## I. " in text and "# ... copies, candidate-main, signatures, freeze (P1) ..." not in text
+
+
+# ---- pod paths (round 36 C.9 follow-up: the main-rental pod has no /workspace/t3) -----------------------------------
+
+POD_PATH = re.compile(r"(?<![\w}$/.])(/(?:opt|workspace|root|tmp|etc|home|srv|data)(?:/[^\s\"';|)]*)?)")
+
+
+def _pod_scripts_dir() -> str:
+    """``S`` of mr-mac.sh: the pod folder ``push-scripts`` fills."""
+    return re.search(r"^S=(/\S+)", (SCRIPTS / "mr-mac.sh").read_text(encoding="utf-8"), flags=re.MULTILINE).group(1)
+
+
+def _pushed_files() -> list[str]:
+    mac = (SCRIPTS / "mr-mac.sh").read_text(encoding="utf-8")
+    names = re.search(r"^MR_POD_SCRIPTS=\(([^)]*)\)", mac, flags=re.MULTILINE).group(1).split()
+    return [f"{_pod_scripts_dir()}/{n}" for n in names]
+
+
+def _sheet_shell_lines() -> list[str]:
+    text = DOC.read_text(encoding="utf-8")
+    out = []
+    for block in re.findall(r"```(?:bash|sh)\n(.*?)```", text, flags=re.DOTALL):  # document order
+        out += [ln.strip() for ln in block.replace("\\\n", " ").splitlines()
+                if ln.strip() and not ln.strip().startswith("#")]
+    return out
+
+
+def unmade_pod_paths(lines: list[str], order_rows: list[tuple[str, str, str]]) -> list[str]:
+    """Absolute pod paths of ``lines`` that neither the image nor an earlier sheet step makes."""
+    import json as _json
+
+    release = set(_json.loads((REPO / "environment" / "nvidia" / "release.json").read_text())["file_digests"])
+    dockerfile = (REPO / "environment" / "nvidia" / "Dockerfile").read_text(encoding="utf-8")
+    venv = re.search(r"PAPER1_HARNESS_VENV=(\S+)", dockerfile).group(1)
+    from paper1 import nvidia_rehearsal as reh
+
+    rehearsal_root = str(reh.REHEARSAL_ROOT)
+    order = [step for _n, step, _sec in order_rows]
+    pushed = set(_pushed_files())
+    redirected: set[str] = set()
+    bad = []
+    for line in lines:
+        made_here = {m.rstrip(";") for m in re.findall(r">\s*(/\S+)", line)}
+        for path in POD_PATH.findall(line):
+            path = path.rstrip(";")
+            if path.startswith("/opt/paper1/") and path.removeprefix("/opt/paper1/") in release:
+                continue
+            if path == f"{venv}/bin/python":
+                continue
+            if path == rehearsal_root or path.startswith(rehearsal_root + "/"):
+                continue  # made by init-campaign --rehearsal (code-fixed root)
+            if path in redirected or path in made_here:
+                continue
+            if path in pushed and "mac.push-scripts" in order:
+                users = [s for s in order if s.endswith(".l6-cap")]
+                if all(order.index("mac.push-scripts") < order.index(u) for u in users):
+                    continue
+            bad.append(path)
+        redirected |= made_here
+    return bad
+
+
+def test_every_pod_path_of_the_sheet_is_made_by_the_image_or_an_earlier_step() -> None:
+    assert not unmade_pod_paths(_sheet_shell_lines(), _order_table())
+    # the l6-cap lines use the pushed copy, and push-scripts comes before the first H re-qualify (mr-mac.sh runs $S there)
+    assert all(argv[1] in _pushed_files() for argv in _l6_lines().values())
+    order = [(step, sec) for _n, step, sec in _order_table()]
+    first_h = min(k for k, (_s, sec) in enumerate(order) if sec == "H")
+    assert order.index(("mac.push-scripts", "G.1")) < first_h
+    assert not _pod_scripts_dir().startswith("/workspace/t3")  # the T9 bundle layout is not on the main-rental pod
+
+
+def test_the_path_check_flags_a_t9_layout_path_and_a_late_push() -> None:
+    rows = [("—", "mac.push-scripts", "G.1"), ("—", f"{DEV}.l6-cap", "I.2")]
+    t9 = "/opt/paper1-harness-venv/bin/python /workspace/t3/docs/plans/x/mr_checks.py l6-cap a 1 2"
+    assert unmade_pod_paths([t9], rows) == ["/workspace/t3/docs/plans/x/mr_checks.py"]
+    pushed = f"/opt/paper1-harness-venv/bin/python {_pod_scripts_dir()}/mr_checks.py l6-cap a 1 2"
+    assert unmade_pod_paths([pushed], rows) == []
+    assert unmade_pod_paths([pushed], rows[::-1]) == [f"{_pod_scripts_dir()}/mr_checks.py"]
+    assert unmade_pod_paths(["sha256sum /workspace/x > /workspace/y", "diff /workspace/y -"], rows) == ["/workspace/x"]
+
+
+def test_push_scripts_copies_the_pod_side_scripts_with_their_sha(tmp_path: Path) -> None:
+    import os
+
+    env = {**os.environ, "MR_DIR": str(tmp_path / "mr"), "MR_CAMPAIGN_ID": DEV, "MR_DRYRUN": "1"}
+    done = subprocess.run(["bash", str(SCRIPTS / "mr-mac.sh"), "push-scripts"], capture_output=True, text=True,
+                          env=env, timeout=60, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    import hashlib
+
+    for path in _pushed_files():
+        name = path.rsplit("/", 1)[1]
+        assert f"{hashlib.sha256((SCRIPTS / name).read_bytes()).hexdigest()}  {name}" in done.stdout
+    assert f"root@HOST:{_pod_scripts_dir()}/" in done.stdout
+    assert {"mr-lib.sh", "mr-error.sh", "mr_checks.py"} <= {p.rsplit("/", 1)[1] for p in _pushed_files()}
