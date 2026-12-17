@@ -1391,3 +1391,11 @@ D4 failure passed on the pod), below-marker 17 passed (incl. `test_t3_final_qual
 S5r collect 1 062.9 s, rehearsal-check PASS; host-screen HOST_OK, n_blocks 12, sd ≤ 0.0030; verify-copy COPY_VERIFIED;
 delete conditions met; pod 404, volume list empty. Evidence `docs/evidence/t9-v4-reduced-2026-12-17/`.
 Next (round 35 C): report to the reviewer → Task 16 → P1 final → P1 signature (named). No A100 before that.
+
+### Round 36 (2026-12-17) — recorded
+
+A: T9 (rounds 26–35) ACCEPTED as done; B.1–B.5 accepted; three gaps (DEV-3B freeze with prior on no image; hard-cap
+kill path; no real GPU/vLLM) go to P1 §8. B: Task 16 now (full suite, pin analysis code hash, list analysis files
+changed since the last pin, confirm release.json 67d562f3…; a needed release change = stop). C: P1 final for the
+reviewer with C.1–C.9 and a change list since b7f98fe. D: B -> C -> reviewer reads P1 -> researcher signs P1 (named) ->
+"go" with price and balance -> A100. Status: Task 16 agent and P1 agent started 2026-12-17.
