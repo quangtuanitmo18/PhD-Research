@@ -31,6 +31,11 @@ from pathlib import Path
 
 import pytest
 
+from paper1.nvidia_qualification import (
+    OVERHEAD_BLOCK_ORDERS,
+    OVERHEAD_BLOCK_SCHEDULE,
+    OVERHEAD_REGIMES,
+)
 from paper1.nvidia_runtime import canonicalize_serving_config_from_command
 from tests.conftest import gate_mode
 from tests.t3_fake_vllm import chain
@@ -114,7 +119,21 @@ def _check_launches(state: dict, *, expected_count: int | None = None,
 def test_production_qualify_on_the_fake_engine(tmp_path: Path) -> None:
     _require_prerequisites()
     state = _qualified_chain(tmp_path)
-    _check_launches(state, expected_count=70)  # 2 models x (C 14 + A/B 21)
+    _check_launches(state, expected_count=_expected_qualify_launches(OVERHEAD_BLOCK_SCHEDULE))
+
+
+def _expected_qualify_launches(schedule) -> int:
+    """Server starts of one qualify: per model, one start per run of equal consecutive conditions over
+    both regimes, plus one extra C start per regime. Pinned against the 6-block design (70 = 2 x (C 14 +
+    A/B 21)); the signed 12-block addendum (2026-12-17) doubles the schedule, so the count follows it."""
+    seq = [c for _ in OVERHEAD_REGIMES for block in schedule for c in block]
+    runs = sum(1 for i, c in enumerate(seq) if i == 0 or seq[i - 1] != c)
+    return 2 * (runs + len(OVERHEAD_REGIMES))
+
+
+def test_expected_qualify_launches_matches_the_six_block_pin() -> None:
+    assert _expected_qualify_launches(OVERHEAD_BLOCK_ORDERS) == 70
+    assert _expected_qualify_launches(OVERHEAD_BLOCK_SCHEDULE) == 134
 
 
 def _bundle_texts(campaign_dir: Path) -> dict[str, str]:
