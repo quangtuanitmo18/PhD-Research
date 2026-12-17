@@ -24,6 +24,10 @@
 #                                      and the verify-copy log (default $MR_DIR/verify-copy.log); exit 0 pass, 3 fail. R22 only on 0
 #   mr-mac.sh host-screen <qualification-report.json>  round-30 B.2 host-noise screen (mr_host_screen.py): sd of the per-block
 #                                      log(B/A) per cell, latency and makespan; JSON to $MR_DIR/host-screen/; DESCRIPTION ONLY (round 31 A): exit 0 for every verdict
+#   mr-mac.sh requalify <BA_FIDELITY_OUT_OF_BOUNDS_...>  the ONE re-qualify of this campaign (signed 12-block addendum 2026-12-17 §1
+#                                      item 2; P1 §3.3b "re-qualify" rows): only after that refusal reason; stages `--scope qualify` on the
+#                                      pod with the campaign's qualify caps from mr-caps.env (MR_<CAMPAIGN>_QUALIFY_S / _USD, same as the
+#                                      qualify row); a second call for the same campaign is refused, exit 3: stop and ask the researcher
 # A FINAL spool's member names and sizes are never printed: counts and pass/fail only. A leftover SEAL_FAILED session
 # blocks qualify for the life of that campaign. MR_DRYRUN=1 prints the remote commands instead of running them.
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -142,6 +146,30 @@ host-screen)
   [ "$rc" = 0 ] || [ "$rc" = 3 ] || { echo "STOP: host screen usage error rc=$rc"; exit 2; }
   v=$("$MR_PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["verdict"])' "$out")
   echo "host-screen verdict $v (description only; blocks no step): $out"; exit 0 ;;
+requalify)
+  # addendum 2026-12-17 §1 item 2 + P1 §3.3b: at most one re-qualify per campaign, after BA_FIDELITY_OUT_OF_BOUNDS_*; cap = the
+  # campaign's qualify cap (mr-caps.env). The operator signs the new authorization (P1 §6) and re-runs the plain qualify line.
+  why="${1:?the refusal reason (BA_FIDELITY_OUT_OF_BOUNDS_<model>_<regime>)}"
+  [[ "$why" =~ ^BA_FIDELITY_OUT_OF_BOUNDS_[A-Za-z0-9_]+$ ]] || { echo "STOP: a re-qualify follows only a BA_FIDELITY_OUT_OF_BOUNDS_* refusal (got '$why'): stop and ask the researcher"; exit 3; }
+  case "$MR_CAMPAIGN_ID" in
+    nvidia-campaign-v4-dev) pfx=MR_DEV_QUALIFY ;;
+    nvidia-campaign-v4-dev-3b) pfx=MR_DEV3B_QUALIFY ;;
+    nvidia-campaign-v4-final) pfx=MR_FINAL_QUALIFY ;;
+    nvidia-campaign-v4-dev-replacement) pfx=MR_REPL_QUALIFY ;;
+    nvidia-campaign-v4-dev-topup) pfx=MR_TOPUP_QUALIFY ;;
+    *) echo "STOP: no re-qualify row for $MR_CAMPAIGN_ID"; exit 3 ;;
+  esac
+  caps=$(set -a; . "$HERE/mr-caps.env"; set +a; eval "echo \"\${${pfx}_S:?} \${${pfx}_USD:?} \${MR_RATE:?}\"") || { echo "STOP: mr-caps.env has no $pfx"; exit 3; }
+  read -r cap_s cap_usd rate <<< "$caps"
+  mkdir -p "$MR_DIR/requalify"
+  mark="$MR_DIR/requalify/$MR_CAMPAIGN_ID"
+  if [ -e "$mark" ]; then
+    echo "STOP: $MR_CAMPAIGN_ID already used its one re-qualify ($(head -1 "$mark")); a second refusal means: stop and ask the researcher"; exit 3
+  fi
+  printf '%s %s\n' "$(utc)" "$why" > "$mark.tmp.$$" && mv "$mark.tmp.$$" "$mark"
+  ssh_pod "MR_CAMPAIGN_ID=$MR_CAMPAIGN_ID bash -c 'source $S/mr-lib.sh; mr_start requalify-stage; mr_session; mr_run python3 \"\$PAPER1_PREPARE_INPUTS_SCRIPT\" stage --campaign \"\$PAPER1_CAMPAIGN_ID\" --root \"\$PAPER1_REMOTE_CAMPAIGN_ROOT\" --scope qualify --release \"\$PAPER1_RELEASE_MANIFEST\" --max-seconds $cap_s --max-usd $cap_usd --hourly-rate-usd $rate --output-dir \"\$PAPER1_CAMPAIGN_DIR/manifest/prepared-qualify-requalify\"'" \
+    || { echo "STOP: re-qualify stage failed (the re-qualify is counted)"; exit 3; }
+  echo "re-qualify of $MR_CAMPAIGN_ID staged: --max-seconds $cap_s --max-usd $cap_usd (the campaign's qualify cap). Next: sign the authorization (P1 §6), run the plain qualify line again, then mr-mac.sh host-screen." ;;
 handover) $CHK handover "$MR_DIR" "$@" ;;
 *) echo "unknown subcommand $cmd (see the header)"; exit 2 ;;
 esac

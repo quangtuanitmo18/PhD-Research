@@ -160,6 +160,7 @@ paper1ctl export --campaign nvidia-campaign-v4-dev-topup --root "${PAPER1_REMOTE
 4. S6: `stage --scope closing` → `install_active_stage_manifest` → `p1_sign_auth` (P1 sets `MR_FINAL_CLOSING_S` / `MR_FINAL_CLOSING_USD`), then `closing-check --authorization …/closing-authorization.json`, then `stop-owned`, export, verify-copy (P1). Without the install and the signature `closing-check` refuses `AUTH_IS_NONE` (R2 runs 2–3; reviewer round-17 ruling item 62).
 
 ```bash
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds "${MR_FINAL_QUALIFY_S}" --max-usd "${MR_FINAL_QUALIFY_USD}" --hourly-rate-usd "${MR_RATE}" --output-dir "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/prepared-qualify"
 paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json"
 # ... copies, candidate-main, signatures, freeze (P1) ...
 paper1ctl qualify --campaign nvidia-campaign-v4-final --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_REMOTE_CAMPAIGN_ROOT}/nvidia-campaign-v4-final/manifest/qualify-authorization.json" --model main7b --release "${PAPER1_RELEASE_MANIFEST}"
@@ -408,3 +409,17 @@ paper1ctl freeze --campaign nvidia-campaign-v4-dev-3b --root "${PAPER1_REMOTE_CA
 ### G.3 The other campaigns (round-24 ruling B.2; not changed here)
 
 FINAL, replacement and top-up keep their lines as they are (sections A.3, B.3, C, without `--timing-prior`): the code then prints `NO_TIMING_PRIOR`, keeps the nominal warm-up timeouts and checks only L6's total, which is the ETA alone. Whether they take the prior is open for the reviewer (batch plan, round-24 report). On the Mac with the pilot-2 prior and caps every run of these configs has a source; FINAL and replacement are all open-loop (`OPEN_LOOP_SCHEDULE`, no prior cell used), the top-up config uses prior cells.
+
+## H. Re-qualify (at most one per campaign; signed addendum 2026-12-17 §1 item 2; P1 §3.3b "re-qualify" rows)
+
+Only after a `BA_FIDELITY_OUT_OF_BOUNDS_*` refusal of the campaign's own qualify (DEV before any data are collected counts the same). The cap is the campaign's qualify cap, nothing else: DEV and DEV-3B 7.7 h (`MR_DEV_QUALIFY_*`, `MR_DEV3B_QUALIFY_*`), FINAL 9.7 h (`MR_FINAL_QUALIFY_*`), top-up 9.7 h (`MR_TOPUP_QUALIFY_*`), replacement 7.4 h (`MR_REPL_QUALIFY_*`); the whole-rental cap 278.6 h already holds the three planned rows. A re-qualify is the whole 12-block procedure, decided on the re-run alone, not pooled with the refused attempt.
+
+```sh
+MR_CAMPAIGN_ID=nvidia-campaign-v4-dev docs/plans/2026-12-05-paper1-main-rental-scripts/mr-mac.sh requalify "${MR_REFUSAL_REASON}"
+MR_CAMPAIGN_ID=nvidia-campaign-v4-dev-3b docs/plans/2026-12-05-paper1-main-rental-scripts/mr-mac.sh requalify "${MR_REFUSAL_REASON}"
+MR_CAMPAIGN_ID=nvidia-campaign-v4-final docs/plans/2026-12-05-paper1-main-rental-scripts/mr-mac.sh requalify "${MR_REFUSAL_REASON}"
+MR_CAMPAIGN_ID=nvidia-campaign-v4-dev-topup docs/plans/2026-12-05-paper1-main-rental-scripts/mr-mac.sh requalify "${MR_REFUSAL_REASON}"
+MR_CAMPAIGN_ID=nvidia-campaign-v4-dev-replacement docs/plans/2026-12-05-paper1-main-rental-scripts/mr-mac.sh requalify "${MR_REFUSAL_REASON}"
+```
+
+`MR_REFUSAL_REASON` is the printed `BA_FIDELITY_OUT_OF_BOUNDS_<model>_<regime>`; any other text is refused. The driver counts the re-qualify in `$MR_DIR/requalify/<campaign>` before it stages, stages `--scope qualify` on the pod with the caps above into `manifest/prepared-qualify-requalify`, and a **second call for the same campaign exits 3: stop and ask the researcher** (nothing is staged). Then: the operator signs the new authorization under P1 §6 (`p1_sign_auth`, as for the first qualify), runs the same plain `paper1ctl qualify` line of that campaign again (and the per-model `qualify --model` lines as in that campaign's section), and runs `mr-mac.sh host-screen` on the new report. Every attempt, passed and refused, is kept and listed.
