@@ -1,0 +1,157 @@
+{
+ "design": "reference",
+ "fit_exit_code": 0,
+ "isotonic_changed": true,
+ "levels": [
+  {
+   "c": 1,
+   "completions": 4494,
+   "interpolated": false,
+   "raw": 0.4565435308049823,
+   "rel_se": 0.014917067879033704,
+   "true": 0.4492910475153447,
+   "used": 0.4565435308049823
+  },
+  {
+   "c": 2,
+   "completions": 3108,
+   "interpolated": false,
+   "raw": 0.8599253493303946,
+   "rel_se": 0.01793740008335438,
+   "true": 0.8695955758361509,
+   "used": 0.8599253493303946
+  },
+  {
+   "c": 3,
+   "completions": 1485,
+   "interpolated": false,
+   "raw": 1.334294924487576,
+   "rel_se": 0.025949964805384102,
+   "true": 1.263631071136907,
+   "used": 1.334294924487576
+  },
+  {
+   "c": 4,
+   "completions": 3366,
+   "interpolated": false,
+   "raw": 1.5843892371320416,
+   "rel_se": 0.017236256333167305,
+   "true": 1.6337856273285258,
+   "used": 1.5843892371320416
+  },
+  {
+   "c": 5,
+   "completions": 1288,
+   "interpolated": false,
+   "raw": 1.9415188213832286,
+   "rel_se": 0.02786391062876764,
+   "true": 1.982166386097109,
+   "used": 1.9415188213832286
+  },
+  {
+   "c": 6,
+   "completions": 1114,
+   "interpolated": false,
+   "raw": 2.38638645294771,
+   "rel_se": 0.029961075885598987,
+   "true": 2.310639672936058,
+   "used": 2.38638645294771
+  },
+  {
+   "c": 7,
+   "completions": 885,
+   "interpolated": false,
+   "raw": 2.6326731135492385,
+   "rel_se": 0.033614632272640714,
+   "true": 2.620864443839511,
+   "used": 2.6326731135492385
+  },
+  {
+   "c": 8,
+   "completions": 2688,
+   "interpolated": false,
+   "raw": 2.8413695485297046,
+   "rel_se": 0.01928791874526149,
+   "true": 2.9143203082076408,
+   "used": 2.8413695485297046
+  },
+  {
+   "c": 9,
+   "completions": 775,
+   "interpolated": false,
+   "raw": 3.2328790280733695,
+   "rel_se": 0.03592106040535498,
+   "true": 3.1923311270827126,
+   "used": 3.2328790280733695
+  },
+  {
+   "c": 10,
+   "completions": 774,
+   "interpolated": false,
+   "raw": 3.4562482125429907,
+   "rel_se": 0.03594425773447947,
+   "true": 3.4560849808872662,
+   "used": 3.4562482125429907
+  },
+  {
+   "c": 11,
+   "completions": 804,
+   "interpolated": false,
+   "raw": 3.9157730416264998,
+   "rel_se": 0.035267280792929914,
+   "true": 3.706651142001594,
+   "used": 3.9157730416264998
+  },
+  {
+   "c": 12,
+   "completions": 2640,
+   "interpolated": false,
+   "raw": 3.9887018991012866,
+   "rel_se": 0.019462473604038074,
+   "true": 3.9449945635493675,
+   "used": 3.9887018991012866
+  },
+  {
+   "c": 13,
+   "completions": 651,
+   "interpolated": false,
+   "raw": 4.55950117438594,
+   "rel_se": 0.03919309008348103,
+   "true": 4.171988298356772,
+   "used": 4.538226084039279
+  },
+  {
+   "c": 14,
+   "completions": 542,
+   "interpolated": false,
+   "raw": 4.586578906337877,
+   "rel_se": 0.04295367795875577,
+   "true": 4.3884241850336,
+   "used": 4.538226084039279
+  },
+  {
+   "c": 15,
+   "completions": 531,
+   "interpolated": false,
+   "raw": 4.464643328372679,
+   "rel_se": 0.04339630366027462,
+   "true": 4.595022076861479,
+   "used": 4.538226084039279
+  },
+  {
+   "c": 16,
+   "completions": 4855,
+   "interpolated": false,
+   "raw": 4.9787617999816325,
+   "rel_se": 0.014351767259851572,
+   "true": 4.792437840163676,
+   "used": 4.9787617999816325
+  }
+ ],
+ "mu_hat_status": "QUALIFIED",
+ "seconds_fit": 128.4,
+ "seconds_tree": 4.2,
+ "seeds_override": null,
+ "study_seed": "config",
+ "world": "W1"
+}
