@@ -1,11 +1,13 @@
 # Paper 1 pre-authorization of 2026-12-15: the main rental (caps, continue/stop rules, balance, pre-authorized decisions, deviations, rental-day sheet)
 
-- **Status:** FINAL DRAFT for the reviewer (round 36 C, 2026-12-17); **not signed**. Every number is quoted from a source with
-  file and line, or is arithmetic on such numbers and marked **derived**. Two values are placeholders filled from the Task 16
-  report: `<<TASK16_ANALYSIS_CODE_HASH>>` and `<<TASK16_COMMIT>>` (§1, §3.4 item 8). P1 is not signed while either is blank.
-- **Order (round 36 D, batch plan `:1395-1401` on the code branch at `4cd02ee`):** Task 16 → this final draft → the reviewer
-  reads it → the researcher signs **naming this document** (§6, signing rule) → the researcher's "go" with the price and the
-  balance read then (§5.5) → A100 rental. No pod before the signature.
+- **Status:** FINAL DRAFT for the reviewer (round 36 C, 2026-12-17; Task 16 values and round-37 items filled 2026-12-18);
+  **not signed**. Every number is quoted from a source with file and line, or is arithmetic on such numbers and marked
+  **derived**. The Task 16 analysis code hash and commit are filled (§1, §3.6 item 8). One slot stays empty: **S11 result**
+  (§1, §3.6 item 8), filled after S11 runs and the reviewer reads it (reviewer round 37 item 5); P1 is not signed while it is
+  blank.
+- **Order (round 36 D, batch plan `:1395-1401` on the code branch at `4cd02ee`; round 37 item 5):** Task 16 → this final
+  draft → S11 runs → the reviewer reads S11 and this record → the researcher signs **naming this document** (§6, signing rule)
+  → the researcher's "go" with the price and the balance read then (§5.5) → A100 rental. No pod before the signature.
 - **Plan task:** P1 of the post-signature batch plan (`docs/plans/2026-12-07-paper1-post-signature-batch-plan.md`, code branch
   `feature/paper1-main-campaign-code`, `:138-144`, ruling 4c). Appendix: the rental-day sheet (§10).
 - **What a signature authorizes:** the cap table of §3 as the authorization ceilings of the main rental, the continue/stop rules
@@ -39,15 +41,25 @@ brackets). None was edited by this record.
 | rehearsal-cap record (SIGNED 2026-12-15, option (b)) | `docs/decisions/2026-12-15-paper1-dev-rehearsal-cap-record.md` [c37b3b54] |
 | **12-block addendum (SIGNED 2026-12-17, "kí 12 block")** | `docs/decisions/2026-12-17-paper1-qualify-overhead-gate-12-blocks-addendum.md` [87a9a3c9] |
 
-Code branch `feature/paper1-main-campaign-code` at `4cd02ee` (= `bdacd38` plus the round-36 entry of the batch plan, the only
-file changed, `:1395-1402`):
+Code branch `feature/paper1-main-campaign-code` at `0c7124a` (= `4cd02ee` plus the operator-sheet gap-S1 commits `a3eb1ce`,
+`0c7124a`: sheet, `mr-mac.sh`, `mr_checks.py` (one comment line), `mr-caps.env` (comments only) and their tests; `4cd02ee` =
+`bdacd38` plus the round-36 entry of the batch plan `:1395-1402`). Later commits `3b177e6`, `e23b37e` add only the Task 16
+evidence folder. SHA-256 re-computed on 2026-12-18 at `e23b37e` (equal to `0c7124a` for every file below):
 
 | Short name | File |
 |---|---|
 | plan | `docs/plans/2026-12-07-paper1-post-signature-batch-plan.md` [484781e5] (rounds 20–36 at `:676-1402`) |
-| operator sheet ("sheet A–H") | `docs/plans/2026-12-09-paper1-main-rental-operator-sections-plan.md` [7dcf07c0] |
+| operator sheet ("sheet A–I") | `docs/plans/2026-12-09-paper1-main-rental-operator-sections-plan.md` [ca9fd659] (was [7dcf07c0] at `4cd02ee`) |
 | pilot operator guide | `docs/plans/2026-11-18-paper1-pilot-v4-rental1-operator-guide-plan.md` (steps C0–C13) |
-| main-rental scripts | `docs/plans/2026-12-05-paper1-main-rental-scripts/`: `mr-mac.sh` [ec30d50d], `mr_checks.py` [afaf8583], `mr-caps.env` [be563f0d], `mr-spool-pull-loop.sh` [bb156b32], `mr_host_screen.py`, `mr-lib.sh`, `mr-error.sh` |
+| main-rental scripts | `docs/plans/2026-12-05-paper1-main-rental-scripts/`: `mr-mac.sh` [85757efd], `mr_checks.py` [19d7976e], `mr-caps.env` [c8fdf6bb], `mr-spool-pull-loop.sh` [bb156b32], `mr_host_screen.py`, `mr-lib.sh`, `mr-error.sh`; full SHA-256 below |
+| Task 16 evidence | `docs/evidence/task16-hash-s11-2026-12-18/` (`task16-report.md`, `round-36-task16-answer.md`, `scratch/`), commits `3b177e6`, `e23b37e` |
+
+Full SHA-256 of the three re-pinned scripts (`shasum -a 256` at `e23b37e`, equal at `0c7124a`):
+`mr-caps.env` `c8fdf6bb6672d1d2a31bb0715cda6f71c3208601a9210b8b0402130f0258604d`;
+`mr_checks.py` `19d7976e2c7e5d76329acfd03f1ecb08f086b637d24be17d7c9f535baf7be6f3`;
+`mr-mac.sh` `85757efdecc4bd3e920a5b9e8552c86b112b4961936775030439da6a95e23ad2`.
+Line references to `mr-mac.sh` below are at `0c7124a` (the header gained the `push-scripts` lines, so they moved from the
+`4cd02ee` numbers); `mr_checks.py` line numbers are unchanged.
 | T9 evidence | `docs/evidence/t9-v4-reduced-2026-12-17/README.md` [b219fb5e], `round-35-answer.md` |
 | push evidence | `docs/evidence/pass-v4-push-2026-12-17-12blocks/PUSH.md` [2ea7a84d] |
 
@@ -59,7 +71,8 @@ file changed, `:1395-1402`):
 | image | `tuanquang1811/paper1-nvidia-harness@sha256:084c5cc57e1126cb8370f0d1006257ff0186e1f0dadeffbd75ba96f1e81d4c01` (registry digest = build manifest digest; private repository) | PUSH.md `:16`, `:20`; plan `:1356-1358` |
 | Runpod template | `mtqg07i5m1` (`paper1-harness-v4-12blk`, image by digest, read back equal) | PUSH.md `:18` |
 | T9 result | **reduced T9 PASS** on 2026-12-17, pod `nl9zxcr6wwvrfs` (CPU `cpu3g`, fake engine), 2.36 h RUNNING → deleted; qualify 1 854.1 s (main7b 910 s, external3b 916 s), estimate 1 010.5 s, S5r rehearsal collect 1 062.9 s, rehearsal-check PASS, host-screen HOST_OK; evidence `docs/evidence/t9-v4-reduced-2026-12-17/`. **Accepted by the reviewer, round 36 A** (T9 rounds 26–35 done) | T9 README `:6`, `:17-18`, `:35-40`; plan `:1385-1392`, `:1397` |
-| analysis code hash (Task 16) | `<<TASK16_ANALYSIS_CODE_HASH>>` at commit `<<TASK16_COMMIT>>` | Task 16 report (round 36 B) |
+| analysis code hash (Task 16) | `178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c` at commit `bdacd38`; the same value at `dd90185` (release cut), `bdacd38` and `0c7124a` (unchanged since `b849cf9`) | Task 16 report `docs/evidence/task16-hash-s11-2026-12-18/task16-report.md:18`, `:98-101` (code branch, `3b177e6`, `e23b37e`) |
+| S11 result | S11 result: ______ (pending, reviewer round 37 item 5) | S11 at the reference design (round 37 items 3–4); filled after the run and the reviewer's reading |
 
 ## 2. Lapsed items, stated (plan `:144`)
 
@@ -163,16 +176,20 @@ draft) → **75.0 / 27.5 h**. Top-up pre-authorization 11.9 h → rows C3 + C4.
 
 ### 3.6 TO BE MEASURED (no source figure exists)
 
-1. **S11 at the full reference design** (Plan D Task 16): from the Task 16 report (TO BE CONFIRMED).
+1. **S11 at the full reference design** (Plan D Task 16): not yet run in full; the Task 16 report gives timings only. Accepted
+   to run on the Mac (round 37 item 4): W1 (`gates`), W2, W3 at the reference design, WP at the signed design, A3, the
+   `source_inventory_sha256` check, bundle `s11-frozen-chain-2026-12`. Result: the slot in item 8.
 2. **Gap 1/6B TRAIN-only report, §1.4 TOST at B = 2 000, on the main DEV rows:** projection 8–11 h with `--workers 8`, not
-   measured (sheet E.3 `:319`). Comes from the real run on the Mac during FINAL.
+   measured (sheet E.3 `:352`). Comes from the real run on the Mac during FINAL.
 3. **Server start and preflight time per campaign** (not priced, plan `:290`): from the DEV, DEV-3B and FINAL ledgers.
 4. **Top-up run time** for the named cells: from the cost model once the selection file exists (R14).
 5. **The estimator ETA and the L6 share** per campaign: from each `estimate.json` (§3.3) and `freeze`.
 6. **The Runpod balance before the rental and the A100 SXM price of the day:** read just before "go" (§5.5).
-7. **Mac-side `wp5-attest` G3/G6 and `fit-dev` times at main size:** world tree only (62 s, 64 s, 230 s; sheet E.3 `:313-316`).
-8. **Analysis code hash:** `<<TASK16_ANALYSIS_CODE_HASH>>` at `<<TASK16_COMMIT>>` (Task 16). The image digest, template, release
-   and T9 result are filled (§1).
+7. **Mac-side `wp5-attest` G3/G6 and `fit-dev` times at main size:** world tree only (62 s, 64 s, 230 s; sheet E.3 `:346-349`).
+8. **Analysis code hash:** `178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c` at `bdacd38` (Task 16; equal at
+   `dd90185`, `bdacd38`, `0c7124a`; evidence `docs/evidence/task16-hash-s11-2026-12-18/`, commits `3b177e6`, `e23b37e`). The
+   image digest, template, release and T9 result are filled (§1).
+   S11 result: ______ (pending, reviewer round 37 item 5)
 9. **DEV rehearsal on the A100:** expected 7 144.9 s, worst 12 336.9 s (rehearsal-cap record §1; cost model). Measured only on
    the CPU pod with the fake engine (S5r collect 1 062.9 s, T9 README `:37`).
 10. **12-block qualify on an A100:** measured only on the CPU pod (fake engine): main7b 910 s, external3b 916 s (T9 README `:36`).
@@ -182,10 +199,10 @@ draft) → **75.0 / 27.5 h**. Top-up pre-authorization 11.9 h → rows C3 + C4.
 
 | # | Event | Rule | Who decides | Source |
 |---|---|---|---|---|
-| 4.1 | capacity replicates differ, d > 0.05 (`CAPACITY_REPLICATES_DISAGREE`), at the DEV opening or at FINAL start | the report stops before DEADLINE-CAL (DEV) or that model's FINAL block is not collected (FINAL); reported | DEV: researcher (stop and ask); FINAL: rule (go on with the other model) | R1 §2 `:18`; sheet C `:180` |
+| 4.1 | capacity replicates differ, d > 0.05 (`CAPACITY_REPLICATES_DISAGREE`), at the DEV opening or at FINAL start | the report stops before DEADLINE-CAL (DEV) or that model's FINAL block is not collected (FINAL); reported | DEV: researcher (stop and ask); FINAL: rule (go on with the other model) | R1 §2 `:18`; sheet C `:213` |
 | 4.2 | d > 0.03 | the next qualification size is 3 200 instead of 1 600 | rule (code) | R1 §2 `:18` |
-| 4.3 | FINAL-start / DEV-opening capacity ratio outside 1 ± 0.05 | stop before that model's FINAL block; report; go on with the other model | rule | R1 §9 item 4 `:158`; sheet C `:180` |
-| 4.4 | top-up or replacement start ratio outside 1 ± 0.05 | that model's top-up / the replacement is not collected; reported | rule | clarification note line 7 `:45`; sheet A.4 `:90`, B.4 `:151` |
+| 4.3 | FINAL-start / DEV-opening capacity ratio outside 1 ± 0.05 | stop before that model's FINAL block; report; go on with the other model | rule | R1 §9 item 4 `:158`; sheet C `:213` |
+| 4.4 | top-up or replacement start ratio outside 1 ± 0.05 | that model's top-up / the replacement is not collected; reported | rule | clarification note line 7 `:45`; sheet A.4 `:95`, B.4 `:165` |
 | 4.5 | unsealed admission receipt at the first server stop at qualify | the campaign stops before DEV | researcher | sample-size 6D.12 item 3 `:841` |
 | 4.6 | a run fails with a class B or C reason | the harness runs the L4 checks itself; all pass → continue; any fails → campaign PARTIAL | rule (code); PARTIAL → researcher | run-limits L4 `:89-101` |
 | 4.7 | 3 consecutive failed runs | campaign PARTIAL (circuit breaker) | researcher | run-limits `:101` |
@@ -199,12 +216,12 @@ draft) → **75.0 / 27.5 h**. Top-up pre-authorization 11.9 h → rows C3 + C4.
 | 4.15 | host change (pod lost) | requalification within 5 % of the DEV λ̂_cap; affected verdicts marked (S7); **a host change always needs a new "go"** with the price | researcher | sample-size 6D.9 `:757-760`; round 20 C.1 item 11 |
 | 4.16 | FINAL progress | every 3 h one line from the spool listing only; no FINAL vLLM log, drain file or bundle content is opened | rule | 6D.12 item 5 `:851-852` |
 | 4.17 | spool | pull about every 2 h by the timed loop (§10a); **no unit pulled for 12 h of collection → floor action** | rule | 6D.12 item 1 `:821-830`; `mr_checks.py:26` |
-| 4.18 | `MU_HAT_USED_HAS_NULL` at the 7B `fit-dev` | **7B:** stop before FINAL `init-campaign` and ask one question: collect FINAL anyway (L1 / L1-const `NOT_EVALUATED_NO_MU_HAT`, H1 / H4 `NOT_EVALUATED`) or return the pod. **3B:** reported only (its `fit-dev` runs after FINAL) | researcher (7B only) | plan Q33 (f) `:255`; sheet C.1 `:185-195` |
-| 4.19 | admission-evidence defects after an export | `stop-owned`, export once more to a new destination, check again; still defects → stop and ask before the pod is returned | rule, then researcher | plan item 54 `:399`; sheet E.1 item 6 `:270-278` |
-| 4.20 | Gap 1/6B §1.5 `STOP_AND_ASK_BEFORE_FREEZE` | ask before `freeze` | researcher | sheet E.2 `:302` |
-| 4.21 | any `wp5-contract` refusal; a μ̂ check at freeze that disagrees with fit-dev | stop and report; nothing edited by hand | researcher | sheet C.2 `:210`, C.3 `:220` |
-| 4.22 | `QUALIFY_NOT_AFTER_LATEST_RESTART` at a FINAL, top-up or replacement collect | run that model's `qualify --model` again, then collect | rule | sheet C `:179`, A.4 `:91`, B.4 `:152` |
-| 4.23 | `BA_FIDELITY_OUT_OF_BOUNDS_*` at a qualify (DEV before any data included) | one re-qualify (whole 12-block procedure, not pooled); a second refusal in the same campaign: stop and ask | operator once (§6 item 20), then researcher | 12-block addendum §1 item 2 `:25-30`; sheet H `:413-425` |
+| 4.18 | `MU_HAT_USED_HAS_NULL` at the 7B `fit-dev` | **7B:** stop before FINAL `init-campaign` and ask one question: collect FINAL anyway (L1 / L1-const `NOT_EVALUATED_NO_MU_HAT`, H1 / H4 `NOT_EVALUATED`) or return the pod. **3B:** reported only (its `fit-dev` runs after FINAL) | researcher (7B only) | plan Q33 (f) `:255`; sheet C.1 `:218-228` |
+| 4.19 | admission-evidence defects after an export | `stop-owned`, export once more to a new destination, check again; still defects → stop and ask before the pod is returned | rule, then researcher | plan item 54 `:399`; sheet E.1 item 6 `:303-311` |
+| 4.20 | Gap 1/6B §1.5 `STOP_AND_ASK_BEFORE_FREEZE` | ask before `freeze` | researcher | sheet E.2 `:335` |
+| 4.21 | any `wp5-contract` refusal; a μ̂ check at freeze that disagrees with fit-dev | stop and report; nothing edited by hand | researcher | sheet C.2 `:243`, C.3 `:253` |
+| 4.22 | `QUALIFY_NOT_AFTER_LATEST_RESTART` at a FINAL, top-up or replacement collect | run that model's `qualify --model` again, then collect | rule | sheet C `:212`, A.4 `:96`, B.4 `:166` |
+| 4.23 | `BA_FIDELITY_OUT_OF_BOUNDS_*` at a qualify (DEV before any data included) | one re-qualify (whole 12-block procedure, not pooled); a second refusal in the same campaign: stop and ask | operator once (§6 item 20), then researcher | 12-block addendum §1 item 2 `:25-30`; sheet H `:453-465` |
 | 4.24 | `l6-cap` verdict `ABOVE_CEILING_ASK` | stop before `candidate-main` and ask | researcher | §3.3; `mr_checks.py:325-335` |
 | 4.25 | post-DEV cost checkpoint: actual / expected > 1.3 for DEV or DEV-3B | stop before FINAL `init-campaign` and ask | researcher | §5.4 (round 20 C.2 (2)) |
 | 4.26 | projected whole rental would pass 278.6 h | stop and ask | researcher | §3.1; `mr-caps.env:55-57` |
@@ -290,9 +307,9 @@ words in chat; a general delegation ("duyệt giúp tôi", "làm hết") is reco
 2. **Rerun once a `WARMUP_TIMEOUT` failure** at the end of the same campaign (L5; automatic, no other reason). Run-limits L5
    `:107-113`.
 3. **Unconfirmed stop, self-resolve once per campaign** (FINAL included, round 20 C.1 item 1) when every U2 check passes
-   (U2 `:51-71`) and the campaign has no resolution record yet. Plan round 12 `:378`, `:380`, round 13 `:384`; sheet F `:330-344`.
+   (U2 `:51-71`) and the campaign has no resolution record yet. Plan round 12 `:378`, `:380`, round 13 `:384`; sheet F `:363-377`.
 4. **"Once per campaign" by counting records** (`manifest/unconfirmed-stop-resolutions/*.json` and
-   `manifest/unconfirmed-stop-resolution.json`): 0 → item 3; ≥ 1 → stop and wait. Plan item 53 (1) `:398`; sheet F `:335-339`.
+   `manifest/unconfirmed-stop-resolution.json`): 0 → item 3; ≥ 1 → stop and wait. Plan item 53 (1) `:398`; sheet F `:368-372`.
 5. **Immediate notice** of every unconfirmed stop and self-resolve, with reason, run id and the record's SHA-256. Plan `:378`.
 6. **Stop and wait** (no self-resolve) when the resolve refuses, the reason is not `CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_REQUEST`,
    or a second unconfirmed stop occurs in the same campaign. A cut FINAL run stays PARTIAL, never replaced (R1 §6.1 (c)).
@@ -303,13 +320,13 @@ words in chat; a general delegation ("duyệt giúp tôi", "làm hết") is reco
    cells, within rows C3–C4 (qualify ≤ 9.7 h; cost approval = max(1.5 × named runs, 4.6 h with the prior) ≤ 6.0 h). Above
    that: ask. R1 §6.1 (b) `:116`; clarification note lines 2, 7.
 10. **Per-model FINAL blocks** without the researcher present: `qualify --model` then `collect --model`, 7B then 3B; a stopped
-    model's block is skipped. Plan Q19 `:204`; sheet C `:155-183`.
-11. **Re-qualify after a restart** (`QUALIFY_NOT_AFTER_LATEST_RESTART`). Sheet C `:179`.
-12. **Admission defects:** one `stop-owned` + re-export per campaign, then check again. Sheet E.1 item 6 `:276-278`.
+    model's block is skipped. Plan Q19 `:204`; sheet C `:169-216`.
+11. **Re-qualify after a restart** (`QUALIFY_NOT_AFTER_LATEST_RESTART`). Sheet C `:212`.
+12. **Admission defects:** one `stop-owned` + re-export per campaign, then check again. Sheet E.1 item 6 `:309-311`.
 13. **Floor action** at the first read ≤ about 33 USD, under the missed-read formula, or after 12 h without a pulled unit:
     `mr-mac.sh stop-after-run "<reason>"`, let the run end, `stop-owned`, export, copy, verify. 6D.9 `:755`, `:781`.
 14. **Gap 1/6B TRAIN-only report** started in the background on the Mac when the 7B TRAIN set is final; the 7B `freeze` waits
-    for its §1.5 line; `evaluate` waits for the report (round 20 C.1 item 10). Sheet E.1 item 5 `:262-268`.
+    for its §1.5 line; `evaluate` waits for the report (round 20 C.1 item 10). Sheet E.1 item 5 `:295-301`.
 15. **G5 is a diagnostic:** no extra collection, no pod wait (§2).
 16. **Signing within the cap table** (round 20 C.1 item 3): stage authorizations (`p1_sign_auth`), cost approvals
     (`operator-cost-approval.json` `approved_by`), `human-approvals.json` (`p1_sign_approvals`) and closing authorizations, each
@@ -320,7 +337,7 @@ words in chat; a general delegation ("duyệt giúp tôi", "làm hết") is reco
     Round 22 B (6): the researcher's signature of P1 decides this item (he signs it as written, or strikes it and keeps deletion
     as his own step).
 18. **DEV rehearsal** (round 20 C.0): DEV (7B) only, the round-20 set, code cap 18 600 s / 11.5 USD; pass → continue without
-    asking; fail → stop and ask. Sheet D.1 `:350-378`.
+    asking; fail → stop and ask. Sheet D.1 `:383-411`.
 19. **Cost checkpoint after DEV** (§5.4): continue only if both collect ratios are ≤ 1.3.
 20. **One re-qualify per campaign** after `BA_FIDELITY_OUT_OF_BOUNDS_*` (DEV before any data included): `mr-mac.sh requalify
     <reason>`, sign the new qualify authorization with the campaign's qualify cap (§3.2 rows 14–16, C5–C6), run the whole 12-block
@@ -329,11 +346,11 @@ words in chat; a general delegation ("duyệt giúp tôi", "làm hết") is reco
 21. **Sign the DEV / DEV-3B collect cost approval at the `l6-cap` value** when the verdict is `OK` (≤ 75.0 h / 27.5 h); above:
     stop and ask. Source: round 30 C, round 31 B.2 (plan `:1193-1199`, `:1240`); **rule of P1**.
 22. **Run `mr-mac.sh host-screen` after every qualify and record its verdict as description only**; no verdict stops a step.
-    Source: signed 12-block addendum §1 item 3 (`:31-32`); `mr-mac.sh:139-148`.
+    Source: signed 12-block addendum §1 item 3 (`:31-32`); `mr-mac.sh:154-163`.
 23. **Copy the timing prior** with `mr-mac.sh push-prior` (SHA-256 `e5a7d6b65e993cd1fbaa17cd4328def198ea6808a95f74b78d18c200cd616ad7`
     checked on the Mac and on the pod; any other line is a stop) and use it for DEV and DEV-3B `candidate-main` and `freeze`.
     Source: run-limits operator addendum 2026-11-25 §3 (signed run-limits procedure); round 24 B.1 (plan `:796`, `:804`);
-    `mr-mac.sh:46`, `:119-133`; **rule of P1** for the copy step.
+    `mr-mac.sh:49`, `:134-148`; **rule of P1** for the copy step.
 
 ### 6.2 What is not delegated (the researcher only)
 
@@ -402,7 +419,7 @@ SHA-256 (§6.1 item 16).
     are inspected" (`docs/specs/2026-09-27-mac-engine-event-overhead-design.md:127`); post-hoc, stated and signed in the 12-block
     addendum §2 (`:62-65`). Thresholds and confidence level unchanged.
 
-## 8. Risks and gaps (rounds 20–36; one line each: consequence → operator action)
+## 8. Risks and gaps (rounds 20–37; one line each: consequence → operator action)
 
 1. **ELIGIBLE branch on pod-format data first runs on the real DEV** (plan Q47 (4) `:338`) → a `wp5-contract`/`freeze` defect
    shows after the pod is returned, before FINAL is opened → stop and report; fixable as Category A.
@@ -456,18 +473,39 @@ SHA-256 (§6.1 item 16).
     per campaign; both reports listed.
 29. **USD caps in `mr-caps.env` are at 2.19 USD/h only** (`mr-caps.env:7`, `:13`) → at another price the operator recomputes and
     prints the USD values before the first stage call (§5.5).
-30. **FINAL, replacement and top-up run without `--timing-prior`** (sheet G.3 `:409-411`; open for the reviewer since round 24):
+30. **FINAL, replacement and top-up run without `--timing-prior`** (sheet G.3 `:449-451`; open for the reviewer since round 24):
     the freeze prints `NO_TIMING_PRIOR`, keeps the nominal warm-up timeouts and checks only L6's total → expected and allowed for
     these three campaigns (not a stop); a `NO_TIMING_PRIOR` for DEV or DEV-3B is a stop.
 31. **The spool loop sees its stop file only once per pull interval (up to 2 h)** (plan `:712`) → to stop it at once, kill the PID
     in `$MR_DIR/spool-pull-loop.lock/pid` (never `pkill -f`).
-32. **DEV rehearsal Mac rows C8R6–C8R8 are not automated** (plan `:711`) → the operator runs them by sheet D.1 `:376`.
+32. **DEV rehearsal Mac rows C8R6–C8R8 are not automated** (plan `:711`) → the operator runs them by sheet D.1 `:409`.
 33. **vLLM logs worst case about 33.5 GiB against the 100 GB preflight floor** (round 33 B.2, plan `:1366-1367`) → margin noted; disk
     is checked at every preflight.
 34. **The worst-case signed spend is 610.2 USD** against an expected 308–321 USD (§3.2, §3.4) → top-ups follow expected hours;
     §5.4 and §4.26 stop before an overrun is signed.
-35. **The operator sheet has no command lines for the DEV and DEV-3B main path and the FINAL front** (§10, gap S1) → TO BE ADDED on
-    the code branch with a sheet-vs-driver test before the signature.
+35. **Gap S1 (closed 2026-12-18):** the operator sheet had no command lines for the DEV and DEV-3B main path and the FINAL front;
+    sheet section I (`a3eb1ce`, `0c7124a`) now gives every pod command in driver order, pinned by
+    `tests/test_operator_sheet_dev_final_order.py` (§10) → none beyond §10.
+36. **The `l6-cap` and cost-approval lines have never run on a pod** (sheet-only lines; the driver writes a fixed cost approval in
+    Python, sheet I `:471`; `l6-cap` ran only in Mac tests) → their first run is on the A100 at R5 / R9 (and the cost line at
+    R11, R14, R16) → read the `l6-cap` verdict and the written `operator-cost-approval.json` before `candidate-main`; a refusal,
+    exit 2 or 3, or a line that names another campaign: stop and ask.
+37. **`mr-mac.sh push-scripts` is tested as a dry run only** (`MR_DRYRUN=1`; no real copy to a pod yet) → its first real copy is
+    on the billed A100 at R3a → any line other than `MR SCRIPTS ON POD: SHA MATCH` (exit 3) is a stop before the DEV
+    `init-campaign`; report and ask; without the copy the `l6-cap`, `stop-owned`, `error-stop` and `requalify` pod commands have
+    no scripts.
+38. **Task 16: G1 at `dd90185` had 3 non-baseline test failures** (`tests/test_slow_test_policy.py`; caused by the test-only commit
+    `dd90185`; test files only, image `084c5cc5…` and release files unchanged; G1 had rerun only part of the suite) → the G1
+    PASS of §1 needs the correction line and the rerun counts → fix and rerun in progress (reviewer round 37 item 1); P1 is not
+    signed before the counts are reported.
+39. **S11 world W1 at the reference design** (Task 16 report `:191-200`): no eligible kernel (gamma ratio 0.992, CI [0.952; 1.032]
+    against the band [0.97; 1.03]; drift with load) → W1 runs with `wp5="gates"`, its M3 cells `NOT_COMPARABLE_NO_ELIGIBLE_KERNEL`
+    (round 37 item 2 (a)); μ̂ check over 3 % at c = 4 (3.02 %) and c = 16 (3.89 %), **under study** (round 37 item 2 (b): 30
+    world seeds) → if the mean bias at a c exceeds 2 SE of the mean: stop and report (an estimator question); P1 is not signed
+    before S11 is read.
+40. **Mac-side steps between DEV export (R10) and FINAL `init-campaign` (R16) while the A100 bills** (R12, R13, R14 if any, R15a;
+    §10): time at the signed size ______ (pending the S11 measurement, reviewer round 37 item 4 (b)) → the pod idles at the day's
+    rate for that time → the operator runs R12–R13 at once after R10 and reports the elapsed time at R15a.
 
 ## 8a. Tool behaviour (edge cases pinned by tests, code branch `feature/paper1-main-campaign-code`)
 
@@ -494,65 +532,77 @@ SHA-256 (§6.1 item 16).
 12. Schedule-hashes digest from the FINAL inventory entry (round 20 B.1).
 13. **Open for the reviewer:** (a) the timing prior for FINAL, replacement and top-up (§8 item 30; sheet G.3); (b) whether the
     interim estimate caps 4.9 h stand (§8 item 25); (c) the expected lower bound (§3.4 observation); (d) the command-line gap of §10
-    (gap S1).
+    (gap S1): closed on the code branch at `0c7124a` (§8 item 35), for the reviewer to confirm; (e) the top-up cost-approval
+    line and the FINAL `stop-owned` order (§12 item 8).
 
 ## 10. Rental-day sheet (appendix; every step in order, from the operator sheet)
 
 **Where the command text lives.** The full command lines are in the operator sheet (`docs/plans/2026-12-09-paper1-main-rental-
-operator-sections-plan.md` at `4cd02ee`, "sheet" below, line numbers given) and in `mr-mac.sh` (header `:3-30`); this table gives
-their order and does not copy them, so that one tested text exists. **Tests green at code commit `4cd02ee`** (= `bdacd38` for
-every tested file), run 2026-12-17 with the main `.venv` Python 3.12:
-`PYTHONPATH=src:. python -m pytest -q -p no:cacheprovider tests/test_main_rental_spool_loop.py tests/test_main_rental_checks.py
-tests/test_main_rental_caps.py tests/test_main_rental_operator_sections.py tests/test_main_rental_timing_prior.py
-tests/test_main_rental_delete_check_wiring.py tests/test_main_rental_host_screen.py tests/test_operator_sheet_file_writers.py
-tests/test_operator_sheet_campaign_set.py tests/test_rehearsal_contingent_stages.py` → **133 passed** (12 / 47 / 9 / 18 / 8 / 3 /
-14 / 3 / 4 / 15). The pinned driver step order is `tests/test_rehearsal_contingent_stages.py:89-104` (`DEFAULT_ORDER`).
+operator-sections-plan.md` at `0c7124a` [ca9fd659], "sheet" below, line numbers at that commit) and in `mr-mac.sh` (header
+`:3-32`); this table gives their order and does not copy them, so that one tested text exists. Sections of the sheet at `0c7124a`:
+A.3 `:55`, B.3 `:132`, C `:169`, E `:279`, F `:363`, D.1 `:383`, G.1 `:417`, G.2 `:434`, G.3 `:449`, H `:453`, **I `:467`** (I.1
+order table `:482-607`; I.2 `:609`, I.3 `:630`, I.4 `:640`, I.5 `:663`). Section I gives every DEV, DEV-3B, replacement, top-up and
+FINAL pod command in the driver's order, each one sheet line equal to the driver's argv (sheet `:469`).
 
-**Gap S1 (not filled here; code branch).** The sheet has no command lines for: DEV and DEV-3B `init-campaign`, `preflight`,
-`stage/install/sign` qualify and estimate, `qualify`, `estimate`, cost approval, `p1_sign_approvals`, main `p1_sign_auth`,
-`collect`, `stop-owned`, `verify`, `export`; DEV-3B `copy-calibration` / `source-preflights`; FINAL `init-campaign`, `preflight`,
-copies, `candidate-main`, `freeze` (sheet `:7` says "the ones of P1's DEV section", which does not exist; sheet `:165` "...
-copies, candidate-main, signatures, freeze (P1) ..."). `MR_DEV_QUALIFY_*`, `MR_DEV_ESTIMATE_*`, `MR_DEV_COST_*` and the DEV-3B
-variables appear in no command line (only in `mr-mac.sh requalify` by prefix). For these steps the order below is the driver's
-pinned order; the command text must be added to the sheet with a sheet-vs-driver test before P1 is signed.
+**Tests green at code commit `0c7124a`** (sheet-vs-driver and main-rental tests; the tested files are equal at `e23b37e`), run
+2026-12-18 with the main `.venv` Python 3.12 at `e23b37e`: `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:. python -m pytest -q
+-p no:cacheprovider tests/test_main_rental_*.py tests/test_operator_sheet_*.py tests/test_rehearsal_contingent_stages.py
+tests/test_t9_v4_scripts.py` → **220 passed**, 0 failed. The set includes `tests/test_operator_sheet_dev_final_order.py` (new at
+`a3eb1ce`): the I.1 table lists the driver's steps in the driver's order (default path pinned in
+`tests/test_rehearsal_contingent_stages.py`, with the replacement and top-up switches) and each step is exactly one sheet line
+whose argv equals the driver's. The earlier figure (133 passed at `4cd02ee`, a smaller test set) is history.
 
-"Decides" = who decides at that step's stop point (op = operator session under §6.1; R = the researcher).
+**Gap S1: filled on the code branch** (`a3eb1ce`, `0c7124a`; sheet I). The DEV and DEV-3B main path, the FINAL front and the
+replacement (A.3) and top-up (B.3) lines are now in the driver's order. Sheet-only lines (no driver argv): `mac.push-scripts`,
+`mac.push-prior`, `host-screen`, `l6-cap`, the cost approval of every campaign, the DEV rehearsal, the pre-FINAL gate, the
+top-up selection file (the "—" rows of I.1; for the Mac pushes and DEV: `:488-489`, `:496`, `:501-502`, `:507`; gate and
+selection: `:558-559`).
+
+"Decides" = who decides at that step's stop point (op = operator session under §6.1; R = the researcher). "I.1 #n" = the row
+number of the driver step in sheet I.1.
 
 | # | Step and commands, in order | Source | Decides | Cap / time |
 |---|---|---|---|---|
-| R0 | **Before the rental (Mac, no pod).** P1 signed (named). Shell: `set -a; . mr-caps.env; set +a`; `MR_DIR`, `MR_COPIES`, `MR_OPERATOR` set. `mr-mac.sh free-space` (≥ 5 × export); balance and price read (§5.5); `mr-mac.sh creation <usd>` (≥ 79 USD); low-balance e-mail at 53 USD set | sheet `:7`; `mr-mac.sh:8-9`; §5.1, §5.5 | **R** ("go" with price and balance; top-up) | — |
+| R0 | **Before the rental (Mac, no pod).** P1 signed (named). Shell: `set -a; . mr-caps.env; set +a`; `MR_DIR`, `MR_COPIES`, `MR_OPERATOR`, `MR_RESEARCHER_STATEMENT`, `MR_SUPERVISOR_STATEMENT`, `MR_RECEIPTS`, `MR_EXPORTS` set (sheet I `:473-480`). `mr-mac.sh free-space` (≥ 5 × export); balance and price read (§5.5); `mr-mac.sh creation <usd>` (≥ 79 USD); low-balance e-mail at 53 USD set | sheet `:7`; `mr-mac.sh:8-9`; §5.1, §5.5 | **R** ("go" with price and balance; top-up) | — |
 | R1 | **Create the pod** after "go": template `mtqg07i5m1` (image `…@sha256:084c5cc5…`), Secure A100 SXM 80 GB, `minVcpuCountPerGpu` 20, no network volume | pilot guide C1 `:230-237`; PUSH.md `:18` | **R** | billing starts; setup row 1 |
 | R2 | Machine checks (GPU name, `probe_vcpu` ≥ 16, RAM ≥ 64 GB, disk, `nofile` hard ≥ 2304); fail → terminate | guide C2–C3 `:241-257` | op (terminate a failing pod) | row 1 |
 | R3 | Assets, weights, `REVISION`, signing helpers, `prepare-assets` (receipt); storage-type condition N7 | guide C4, C4b `:259-279` | R if the storage type differs | row 1 |
-| R4 | **DEV front** (driver `DEV.init, .preflight, .stage-qualify, .install-qualify, .sign-qualify, .qualify`; gap S1); then `mr-mac.sh host-screen <qualification-report.json>` (description only); refusal `BA_FIDELITY_OUT_OF_BOUNDS_*` → `MR_CAMPAIGN_ID=nvidia-campaign-v4-dev mr-mac.sh requalify <reason>` (sheet H `:418`), sign, qualify again, host-screen; **first server stop: unsealed receipt → stop** | driver `:89-95`; `mr-mac.sh:25-30`; sheet H | op (one re-qualify); R (second refusal, unsealed receipt) | row 2 (7.7 h), row 14 |
-| R5 | **DEV estimate** (driver `DEV.stage-estimate, .install-estimate, .sign-estimate, .estimate`; gap S1); then `mr_checks.py l6-cap <estimate.json> 56.0 75.0 --timing-prior … --campaign-config …` → DEV cost-approval cap | driver `:94`; §3.3 | R on `CAPACITY_REPLICATES_DISAGREE` or `ABOVE_CEILING_ASK` | row 3 (4.9 h) |
-| R6 | **Timing prior and DEV freeze:** `mr-mac.sh push-prior` (sheet G.1 `:387`; `TIMING PRIOR ON POD: SHA MATCH`); on the pod `sha256sum -c` (`:393`); preflight `gpu_name` = `NVIDIA A100-SXM4-80GB` (`:396`); write and sign the cost approval at the `l6-cap` value; `candidate-main --timing-prior` (`:403`); `p1_sign_approvals`, main `p1_sign_auth` (gap S1); `freeze --timing-prior` (`:404`); read `feasibility-report.json` (`timing` = `TIMING_PRIOR`, ratios ≥ 1.5, shares ≤ 0.70; `:400`) | sheet G.1–G.2 | op signs (§6.1 items 16, 21, 23); R on any refusal or prior mismatch | row 5 |
-| R7 | **DEV rehearsal:** print the day's rate with the record's line; hash DEV (`:357`); `init-campaign --rehearsal`, `collect`, `stop-owned`, `verify`, `export` (`:363-367`); `DEV-UNCHANGED` (`:373`); Mac C8R6–C8R8 (`:376`); pass criterion `:378` | sheet D.1 `:350-378` | op on pass; **R** on fail | row 4 (18 600 s) |
-| R8 | **DEV collect:** `mr-mac.sh set-campaign` (`MR_CAMPAIGN_ID=nvidia-campaign-v4-dev`); start the spool loop (§10a); `mr-mac.sh collect-start`; driver `DEV.collect` with `--spool-dir` (gap S1); every 3 h `mr-mac.sh balance <usd>` + `progress` + §5.2 line; `mr-mac.sh handover …` after each step; unconfirmed stop → sheet F (`:335`, `:342-343`); then `DEV.stop-owned`, `DEV.verify` | `mr-mac.sh:3-7`, `:14-15`, `:18-19`; sheet F | op under §6.1 items 3–6; else R | row 5; expected 37.33 h |
-| R9 | **DEV-3B:** `set-campaign`; driver `DEV_3B.init … .qualify` + `host-screen` (+ one `requalify`, sheet H `:419`); `.stage-estimate … .estimate`; `l6-cap … 19.3 27.5`; `.copy-calibration-from-dev`, `.source-preflights`; prior `sha256sum -c` (`:393`); `candidate-main --timing-prior` (`:405`); signatures; `freeze --timing-prior` (`:406`); feasibility read; `collect`, `stop-owned`, `verify` | driver `:96-98`; sheet G.2, H | as R4–R8 (no rehearsal) | rows 6–8, 15; expected 12.82 h collect |
-| R10 | **DEV and DEV-3B export** (driver `DEV.export`, `DEV_3B.export`); admission-defect check per campaign (`:273`; on rc 1: `:281-282`, check again); Mac copy, `verify-copy`, then `mr-mac.sh verify-copy-log <campaign> <rc>` | sheet E.1 items 1, 6 `:252`, `:270-285`; `mr-mac.sh:20-21` | op (one re-export), then R | row 9 |
-| R11 | **Replacement**, only on a `CLIENT_TIMEOUT_CONFIRMED_STOP` loss: `name-replacement` (`:59-60`), `init-campaign`, `preflight`, `stage` qualify, `qualify` (`:62-65`), copies (`:67-69`), cost approval, `candidate-main`, `freeze` (`:70-71`), `qualify --model main7b`, `collect` (`:73-74`), `stop-owned`, `verify`, `replacement-report`, `export` (`:76-79`); host-screen; one `requalify` (`:422`); export check, copy, `verify-copy`, `verify-copy-log` | sheet A.3 `:57-80`, A.4 | rule; R on stops | rows C1–C2, C5 |
-| R12 | **Mac: pre-FINAL gate** — `coverage_gates_v4` (`:257`), `h1b_scv1` (`:259`) (writes `MR_PRE_FINAL_GATE`) | sheet E.1 item 3 | rule (top-up if a cell fails) | row 9 |
-| R13 | **Mac: 7B `fit-dev`** (`:192` / A.6 `:104`); read `mu_hat_check`; **`MU_HAT_USED_HAS_NULL` → stop before FINAL init** | sheet C.1 | **R** | — |
-| R14 | **Top-up** if R12 names a failed cell: write `topup-selection.json` (B.2 `:119-125`); `init-campaign`, `preflight`, `stage` qualify, `qualify`, copies, cost approval, `candidate-main`, `freeze`, per model `qualify --model` + `collect --model`, `stop-owned`, `verify`, `export` (`:130-146`); host-screen; one `requalify` (`:421`); defect check, copy, `verify-copy`, `verify-copy-log`; Mac: coverage again (`:258`), `fit-dev` again with top-up flags | sheet B.3, B.4; E.1 item 3 | rule; R above rows C3–C4 | rows C3–C4, C6 |
-| R15 | **Mac: TRAIN-only report** in the background (`:265`, detached, PID noted) | sheet E.1 item 5 | none (not a gate) | §3.6 item 2 |
+| R3a | **Mac → pod, once, before the DEV `init-campaign` (sheet G.1 `:417-432`, I.1 first two rows `:488-489`):** `mr-mac.sh push-scripts` (`:420`) copies `mr-lib.sh`, `mr-error.sh`, `mr_checks.py` to `/workspace/mr-scripts/` on the pod (read-only) and checks their SHA-256 there against the Mac files: `MR SCRIPTS ON POD: SHA MATCH`; a mismatch, a missing file, a failed copy or a pod not ready → `STOP`, exit 3 (`mr-mac.sh:122-133`). Then `mr-mac.sh push-prior` (`:421`; `TIMING PRIOR ON POD: SHA MATCH`, else stop, `mr-mac.sh:134-148`) | sheet G.1 `:424`, `:426` | op; any STOP → R | row 1 |
+| R4 | **DEV front** (I.1 #1–6, I.2 `:614-619`: `init-campaign`, `preflight`, `stage`/install/`p1_sign_auth` qualify, `qualify`); then `mr-mac.sh host-screen <qualification-report.json>` (description only; I.2 `:611`); refusal `BA_FIDELITY_OUT_OF_BOUNDS_*` → `MR_CAMPAIGN_ID=nvidia-campaign-v4-dev mr-mac.sh requalify <reason>` (sheet H `:458`), sign, qualify again, host-screen; **first server stop: unsealed receipt → stop** | sheet I.1, I.2; `mr-mac.sh:27-32`; sheet H | op (one re-qualify); R (second refusal, unsealed receipt) | row 2 (7.7 h), row 14 |
+| R5 | **DEV estimate** (I.1 #7–10, I.2 `:620-623`); before `l6-cap`: the pod `sha256sum -c` line of the prior (G.1 `:429`) and the preflight `gpu_name` = `NVIDIA A100-SXM4-80GB` (G.1 `:432`; I.2 `:611`); then on the pod `/opt/paper1-harness-venv/bin/python /workspace/mr-scripts/mr_checks.py l6-cap <estimate.json> 56.0 75.0 --timing-prior … --campaign-config …` (`:624`) → the cost-approval line writes the `l6-cap` value (`:625`) | sheet I.2; §3.3 | R on `CAPACITY_REPLICATES_DISAGREE` or `ABOVE_CEILING_ASK` (exit 3) or exit 2 | row 3 (4.9 h) |
+| R6 | **DEV freeze** (I.1 #11–14, G.2 `:439-442`): `candidate-main --timing-prior`, `p1_sign_approvals`, main `p1_sign_auth`, `freeze --timing-prior`; read `feasibility-report.json` (`timing` = `TIMING_PRIOR`, ratios ≥ 1.5, shares ≤ 0.70; G.2 `:436`) | sheet G.2 | op signs (§6.1 items 16, 21, 23); R on any refusal or prior mismatch | row 5 |
+| R7 | **DEV rehearsal** (I.1 sheet-only row `:507`): print the day's rate with the record's line; hash DEV (`:390`); `init-campaign --rehearsal`, `collect`, `stop-owned`, `verify`, `export` (`:396-400`); `DEV-UNCHANGED` (`:406`); Mac C8R6–C8R8 (`:409`); pass criterion `:411` | sheet D.1 `:383-411` | op on pass; **R** on fail | row 4 (18 600 s) |
+| R8 | **DEV collect:** `mr-mac.sh set-campaign` (`MR_CAMPAIGN_ID=nvidia-campaign-v4-dev`); start the spool loop (§10a); `mr-mac.sh collect-start` (I.3 `:632`); I.1 #15–17, I.3 `:635-637`: `collect` with `--spool-dir`, `stop-owned`, `verify`; every 3 h `mr-mac.sh balance <usd>` + `progress` + §5.2 line; `mr-mac.sh handover …` after each step; unconfirmed stop → sheet F (`:368`, `:375-376`) | sheet I.3; `mr-mac.sh:3-7`, `:14-15`, `:20-21`; sheet F | op under §6.1 items 3–6; else R | row 5; expected 37.33 h |
+| R9 | **DEV-3B** (I.1 #18–36): `set-campaign`; I.4 `:645-650` front + `host-screen` (+ one `requalify`, sheet H `:459`); `:651-654` estimate; `:655-656` `copy-calibration` from DEV, `source-preflights`; `l6-cap … 19.3 27.5` (`:657`) and the cost-approval line (`:658`); G.2 `:443-446` `candidate-main --timing-prior`, signatures, `freeze --timing-prior`; feasibility read; I.5 `:668-670` `collect`, `stop-owned`, `verify` | sheet I.4, G.2, I.5, H | as R4–R8 (no rehearsal) | rows 6–8, 15; expected 12.82 h collect |
+| R10 | **DEV and DEV-3B export** (I.1 #37–38, I.5 `:671-672`); admission-defect check per campaign (E.1 item 6 `:306`; on rc 1: `:314-315`, check again); Mac copy, `verify-copy`, then `mr-mac.sh verify-copy-log <campaign> <rc>` (I.5 `:665`) | sheet I.5; E.1 items 1, 6 `:285`, `:303-318`; `mr-mac.sh:22-23` | op (one re-export), then R | row 9 |
+| R11 | **Replacement**, only on a `CLIENT_TIMEOUT_CONFIRMED_STOP` loss, in driver order (I.1 #39–58): `name-replacement` (`:59`; optional `--lost-run` cross-check `:60`), `init-campaign`, `preflight`, `stage`/install/sign qualify, `qualify` (`:62-67`); host-screen, one `requalify` (H `:462`); `copy-calibration` from DEV-3B, `source-preflights`, `name-dev-scenario-freezes` (`:69-71`); cost approval at `MR_REPL_COST_*` (`:72`); `candidate-main`, `p1_sign_approvals`, main `p1_sign_auth`, `freeze` (`:73-76`); `qualify --model main7b`, `collect` (`:78-79`); `stop-owned`, `verify`, `replacement-report`, `export` (`:81-84`); export check, copy, `verify-copy`, `verify-copy-log` | sheet A.3 `:55-87`, A.4 | rule; R on stops | rows C1–C2, C5 |
+| R12 | **Mac: pre-FINAL gate** — `coverage_gates_v4` (`:290`), `h1b_scv1` (`:292`) (writes `MR_PRE_FINAL_GATE`; I.1 sheet-only row `:558`) | sheet E.1 item 3 | rule (top-up if a cell fails) | row 9 |
+| R13 | **Mac: 7B `fit-dev`** (`:225` / A.6 `:109`); read `mu_hat_check`; **`MU_HAT_USED_HAS_NULL` → stop before FINAL init** | sheet C.1 `:218-228` | **R** | — |
+| R14 | **Top-up** if R12 names a failed cell, in driver order (I.1 #59–78): write `topup-selection.json` (B.2 `:124`; I.1 `:559`); `init-campaign`, `preflight`, `stage`/install/sign qualify, `qualify` (`:136-141`); host-screen, one `requalify` (H `:461`); `copy-calibration` from DEV-3B, `source-preflights`, `name-dev-scenario-freezes` (`:143-145`); cost approval (`:146`, writes the 6.0 h ceiling `MR_TOPUP_COST_*`, `:161`, open for the reviewer, §12); `candidate-main`, signatures, `freeze` (`:147-150`); `qualify --model main7b`, `collect`, `qualify --model external3b`, `collect` (`:152-155`; a model with no cell is skipped); `stop-owned`, `verify`, `export` (`:156-158`); defect check, copy, `verify-copy`, `verify-copy-log`; Mac: coverage again (`:291`), `fit-dev` again with top-up flags | sheet B.3 `:132-161`, B.4; E.1 item 3 | rule; R above rows C3–C4 | rows C3–C4, C6 |
+| R15 | **Mac: TRAIN-only report** in the background (`:298`, detached, PID noted, `:301`) | sheet E.1 item 5 | none (not a gate) | §3.6 item 2 |
 | R15a | **Cost checkpoint after DEV** (§5.4): report actual / expected; > 1.3 → stop and ask | §5.4 | **R** if > 1.3 | §5.4 |
-| R16 | **FINAL front:** `set-campaign`; FINAL `init-campaign`, `preflight` (gap S1); `stage` qualify (`:163`); plain `qualify` (`:164`); `host-screen`; one `requalify` (`:420`); copies, `candidate-main`, signatures, `freeze` (gap S1; sheet `:157`, `:165`) | sheet C item 1 | R on any refusal | rows 10, 16 |
-| R17 | **7B block:** `qualify --model main7b` (`:166`) → at once `collect --model main7b` (`:167`); ratio or d stop → skip block | sheet C item 2, `:177-183` | rule (§6.1 item 10) | row 11 |
-| R18 | **3B block:** `qualify --model external3b` (`:168`) → at once `collect --model external3b` (`:169`) | sheet C item 3 | rule | row 11 |
-| R19 | **S6:** `stage --scope closing` (`:171`), `install_active_stage_manifest` (`:172`), `p1_sign_auth` (`:173`), `closing-check` (`:174`) | sheet C item 4 | R on refusal | row 12 |
-| R20 | **FINAL** `stop-owned`, `export`; defect check; Mac copy, `verify-copy`, `verify-copy-log`; FINAL inventory never printed | driver `FINAL.stop-owned`, `FINAL.export`; sheet E.1 item 6 | op (one re-export), then R | row 13 |
-| R21 | **Last check before the pod is returned:** every campaign exported, defect check rc 0, every copy `verify-copy` PASS, spool verified (`mr-mac.sh verify-spool`); the pod log bundle copied to the Mac with matching SHA-256; `mr-mac.sh delete-check` exits 0 (expected campaigns from the ledgers: dev, dev-3b, final required, plus replacement and top-up when they have a ledger; each exactly one `verify-copy` rc 0 line), and R22 only if it exits 0 | `mr-mac.sh:12`, `:22-24`; sheet E | R if any fails | row 13 |
+| R16 | **FINAL front** (I.1 #79–92): `set-campaign`; `init-campaign`, `preflight`, `stage`/install/sign qualify, plain `qualify` (`:178-183`); `host-screen`; one `requalify` (H `:460`); `copy-calibration` from DEV-3B, `source-preflights`, `name-dev-scenario-freezes`, `install-e3-sizes` (`:185-188`); cost approval at `MR_FINAL_COST_*` (`:189`; no `estimate`, so no `l6-cap`); `candidate-main`, signatures, `freeze` (`:190-193`) | sheet C item 1 `:171` | R on any refusal | rows 10, 16 |
+| R17 | **7B block** (I.1 #93–94): `qualify --model main7b` (`:195`) → at once `collect --model main7b` (`:196`); ratio or d stop → skip block | sheet C item 2 `:172`, `:210-214` | rule (§6.1 item 10) | row 11 |
+| R18 | **3B block** (I.1 #95–96): `qualify --model external3b` (`:197`) → at once `collect --model external3b` (`:198`) | sheet C item 3 `:173` | rule | row 11 |
+| R19 | **FINAL `stop-owned`, then S6** (I.1 #97–101; driver order, sheet C item 4 `:174`): `stop-owned` (`:200`); `stage --scope closing` (`:202`), `install_active_stage_manifest` (`:203`), `p1_sign_auth` (`:204`), `closing-check` (`:205`). FINAL has no `verify` step | sheet C item 4 | R on refusal | row 12 |
+| R20 | **FINAL `export`** (I.1 #102, `:207`); defect check; Mac copy, `verify-copy`, `verify-copy-log`; FINAL inventory never printed | sheet C `:206-207`; E.1 item 6 | op (one re-export), then R | row 13 |
+| R21 | **Last check before the pod is returned:** every campaign exported, defect check rc 0, every copy `verify-copy` PASS, spool verified (`mr-mac.sh verify-spool`); the pod log bundle copied to the Mac with matching SHA-256; `mr-mac.sh delete-check` exits 0 (expected campaigns from the ledgers: dev, dev-3b, final required, plus replacement and top-up when they have a ledger; each exactly one `verify-copy` rc 0 line), and R22 only if it exits 0 | `mr-mac.sh:12`, `:24-26`; sheet E | R if any fails | row 13 |
 | R22 | **Delete (terminate) the pod**; stop the spool loop (`touch "$MR_DIR/spool-pull-loop.stop"` or kill its PID); read billing later (the first read lags) | guide C13 `:702` | op if R21 passes in full and the log-bundle SHA-256 match **and** the researcher kept §6.1 item 17 at signing; else **R** | pod no longer bills |
 | R22a | **Second copy** of every campaign copy to a second physical disk within 24 h; not a pod gate | plan `:695` | R | — |
-| R23 | **Mac: wp5-attest group 1 (7B):** G1, G3 dry run, G6, G4, G7 (`:292-296`) | sheet E.2 | R on any refusal | E.3 `:313-318` |
-| R24 | **Mac: WP5 decision** `wp5_gates` (`:297`) | sheet E.2 | rule | — |
-| R25 | **Mac: `wp5-contract`:** ELIGIBLE → dry run (`:206`) → **WP5 re-sign record (researcher only)** → write (`:207`); else UNSUPPORTED branch (`:215`) | sheet C.2 `:197-216` | **R signs the re-sign record** | — |
-| R26 | **Mac:** wait for the TRAIN-only report's §1.5 line (`STOP_AND_ASK_BEFORE_FREEZE` → ask); `MR_FINAL_WORKLOAD_MANIFEST_SHA256` from the FINAL inventory (`:227`); `sealed_final digest` (`:231`); `schedule-hashes` (`:232`) | sheet C.3; E.2 `:302` | R | — |
-| R27 | **Mac: 7B `freeze`** (`:233`); μ̂ check must agree with R13 | sheet C.3 | R on refusal or disagreement | — |
-| R28 | **Mac: 3B** `fit-dev` (`:241`) → `wp5_attest --gate G1-3B` (`:242`) → `freeze-3b` (`:243`); no eligible 7B kernel → `--external3b-not-frozen` | sheet C.4 | rule; R on refusal | — |
-| R29 | **Mac:** wait until the TRAIN-only report exists and is not empty (`test -s …`) | sheet E.4 `:324` | none | — |
-| R30 | **Mac: `evaluate`** (the single FINAL opening) (`:327`) | sheet E.4 | R on refusal | — |
+| R23 | **Mac: wp5-attest group 1 (7B):** G1, G3 dry run, G6, G4, G7 (`:325-329`) | sheet E.2 | R on any refusal | E.3 `:346-351` |
+| R24 | **Mac: WP5 decision** `wp5_gates` (`:330`) | sheet E.2 | rule | — |
+| R25 | **Mac: `wp5-contract`:** ELIGIBLE → dry run (`:239`) → **WP5 re-sign record (researcher only)** → write (`:240`); else UNSUPPORTED branch (`:248`) | sheet C.2 `:230-249` | **R signs the re-sign record** | — |
+| R26 | **Mac:** wait for the TRAIN-only report's §1.5 line (`STOP_AND_ASK_BEFORE_FREEZE` → ask); `MR_FINAL_WORKLOAD_MANIFEST_SHA256` from the FINAL inventory (`:260`); `sealed_final digest` (`:264`); `schedule-hashes` (`:265`) | sheet C.3; E.2 `:335` | R | — |
+| R27 | **Mac: 7B `freeze`** (`:266`); μ̂ check must agree with R13 | sheet C.3 | R on refusal or disagreement | — |
+| R28 | **Mac: 3B** `fit-dev` (`:274`) → `wp5_attest --gate G1-3B` (`:275`) → `freeze-3b` (`:276`); no eligible 7B kernel → `--external3b-not-frozen` | sheet C.4 | rule; R on refusal | — |
+| R29 | **Mac:** wait until the TRAIN-only report exists and is not empty (`test -s …`) | sheet E.4 `:357` | none | — |
+| R30 | **Mac: `evaluate`** (the single FINAL opening) (`:360`) | sheet E.4 | R on refusal | — |
+
+**Mac-side steps between DEV export (R10) and FINAL `init-campaign` (R16) while the A100 bills:** R12 pre-FINAL gate, R13 7B
+`fit-dev` (230 s at world-tree size, sheet E.3 `:346`), R14 (only if a cell fails), R15a. Read from the order of this table (not measured): the 7B `freeze` (R27) runs after the pod
+is returned and the TOST (R15, TRAIN-only report) runs in the background, so neither is on this path; where G5 falls is to be
+stated in the round-37 4(b) answer. Time at the signed size: ______ (pending the S11
+measurement, reviewer round 37 item 4 (b)); §8 item 40.
 
 **Inputs no command writes** (reviewer round-19 item 68.3; `tests/test_operator_sheet_file_writers.py` `KNOWN_UNWRITTEN`):
 `qualify-authorization.json`, `human-approvals.json`, `main-authorization.json` of the replacement, top-up and FINAL campaigns
@@ -569,7 +619,7 @@ text leave `ATTENTION-*` files; no campaign → no pull; the stop file ends it; 
 loop in place with the real `mr-mac.sh` under `MR_DRYRUN=1`; `set-campaign` refuses a bad id.
 
 What it does: every `MR_PULL_EVERY_S` (default 7 200 s) it runs `mr-mac.sh spool-pull` for the campaign named in
-`$MR_DIR/current-campaign` (written by `mr-mac.sh set-campaign`, `mr-mac.sh:116-118`) and appends the result to
+`$MR_DIR/current-campaign` (written by `mr-mac.sh set-campaign`, `mr-mac.sh:119-121`) and appends the result to
 `$MR_DIR/spool-pull-loop.log`. It never writes on the pod, never runs the floor action, never reads the balance and never signs.
 
 Start: `caffeinate -ims nohup ./mr-spool-pull-loop.sh >/dev/null 2>&1 &` (on mains power). Stop: `touch
@@ -578,7 +628,7 @@ session does not call `spool-pull` itself. The session checks it at each 3-hourl
 
 ## 10b. Hand-over note `$MR_DIR/HANDOVER.md` (round 20 C.2 (1)(ii))
 
-**On the code branch:** `mr-mac.sh handover key=value …` (`mr-mac.sh:18-19`, `:173`) → `mr_checks.py` `HANDOVER_FIELDS`
+**On the code branch:** `mr-mac.sh handover key=value …` (`mr-mac.sh:20-21`, `:188`) → `mr_checks.py` `HANDOVER_FIELDS`
 (`:240-258`), commit `2d6afc0`; atomic rewrite of `HANDOVER.md` and `handover.json`. Tests: `tests/test_main_rental_spool_loop.py`
 `test_handover_writes_every_p1_field_and_merges_updates`, `test_handover_refuses_unknown_fields_and_writes_nothing` (in the 12
 above). The session runs it after every step. Fields (key: label):
@@ -634,9 +684,33 @@ line of §6.3 is his to write.
    = sum of stage caps; reading (iii); F1.
 6. Rounds 32–35 (`a1cc454`, `65a2ff0`, `fc169a0`, `c1ac2ce`, `ad86f78`): grep note; 12-block qualify and re-qualify rows (whole
    278.6 h); signing rule; re-qualify step; item 21.
-7. **Round 36 (this commit):** final cut filled (release `67d562f3…`, image `084c5cc5…`, template `mtqg07i5m1`, T9 accepted;
+7. **Round 36 (`3f88a25`):** final cut filled (release `67d562f3…`, image `084c5cc5…`, template `mtqg07i5m1`, T9 accepted;
    Task 16 hash placeholder); §3.3/§3.3a/§3.3b merged into one cap table §3.2 with superseded figures as history (§3.5); money
    section §5.3–§5.5 (minimum balance, price re-read) and worked example on 140.5 / 146.4 h; FINAL re-projection 76.35 h;
    pre-authorizations split into may / may not (§6.1–§6.2) with items 20–23; §8 rewritten as one line per risk (items 22–35 new);
    §9 condensed; §10 ordered from the sheet with line numbers, sheet-vs-driver tests 133 passed at `4cd02ee`, gap S1 stated;
    §10a/§10b point at the code (`2d6afc0`) instead of proposed text.
+8. **Round 37 (this commit, 2026-12-18; not signed):**
+   - Task 16 values filled: analysis code hash `178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c` at `bdacd38`
+     (equal at `dd90185`, `bdacd38`, `0c7124a`; evidence `docs/evidence/task16-hash-s11-2026-12-18/`, `3b177e6`, `e23b37e`);
+     empty slot "S11 result: ______ (pending, reviewer round 37 item 5)" in §1 and §3.6 item 8; order line updated (S11 and the
+     reviewer's reading come before the signature).
+   - Code-branch sources moved from `4cd02ee` to `0c7124a`; SHA-256 re-pinned (computed with `shasum -a 256`, equal to the
+     values given): `mr-caps.env` `c8fdf6bb…604d`, `mr_checks.py` `19d7976e…e6f3`, `mr-mac.sh` `85757efd…3ad2`; operator sheet
+     `ca9fd659…` (was `7dcf07c0…`). Cap values in `mr-caps.env` unchanged (comments only). `mr-mac.sh` line references moved with
+     the new header lines; sheet line references in §3.6, §4, §6.1, §8 and §10 moved to `0c7124a`.
+   - §10 aligned with the sheet at `0c7124a`: new step R3a (`mr-mac.sh push-scripts`: `mr-lib.sh`, `mr-error.sh`, `mr_checks.py`
+     to `/workspace/mr-scripts/`, SHA-256 checked, mismatch exit 3; then `push-prior`) before the DEV `init-campaign` (the prior
+     was pushed at R6 before); `l6-cap` runs on the pod from `/workspace/mr-scripts/`; sheet sections C `:169`, G.1 `:417`, G.2
+     `:434`, I `:467` (**note:** the line numbers C `:155`, G.2 `:417`, I `:450` are those of `a3eb1ce`, not of `0c7124a`);
+     replacement (A.3, I.1 #39–58) and top-up (B.3, I.1 #59–78) commands listed in driver order; gap S1 closed (§8 item 35);
+     sheet-vs-driver and main-rental tests green at `0c7124a`: 220 passed (test set in §10; the 133 of round 36 is history).
+   - §8 items 36–40 added (`l6-cap` / cost-approval lines never run on a pod; `push-scripts` dry run only; Task 16 G1 at `dd90185`
+     with 3 non-baseline test failures, round 37 item 1; S11 W1 no eligible kernel and μ̂ check, round 37 item 2; Mac-side
+     wait between DEV export and FINAL init, ______, round 37 item 4 (b)).
+   - **Flagged for the reviewer:** sheet C item 4 (`:174`): FINAL `stop-owned` now runs **before** the closing scope (driver
+     order, I.1 #97 before #98–101); the earlier sheet text and P1 R19–R20 had it after `closing-check`. §10 R19–R20 follow the
+     driver.
+   - **Open question for the reviewer:** the top-up cost-approval line (sheet B.3 `:146`, `:161`) writes the 6.0 h ceiling of
+     row C4, because no tool on the pod or the Mac computes F1's "1.5 × the named runs' cost-model time" and the top-up takes no
+     `--timing-prior` (G.3); P1's rule of row C4 and §6.1 item 9 is unchanged: ceiling, or a computed value written by hand?
