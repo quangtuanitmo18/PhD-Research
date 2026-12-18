@@ -1409,3 +1409,10 @@ kill path; no real GPU/vLLM) go to P1 §8. B: Task 16 now (full suite, pin analy
 changed since the last pin, confirm release.json 67d562f3…; a needed release change = stop). C: P1 final for the
 reviewer with C.1–C.9 and a change list since b7f98fe. D: B -> C -> reviewer reads P1 -> researcher signs P1 (named) ->
 "go" with price and balance -> A100. Status: Task 16 agent and P1 agent started 2026-12-17.
+
+## Round 37 (2026-12-18) — answered
+
+Answer `docs/evidence/s11-frozen-chain-2026-12/round-37-answer.md` (`df4f2f5`), sent to the reviewer by the researcher
+2026-12-18. Work: tests `b787406`; mu seed study `6ace716` (2-SE stop fired); S11 `687c502` (H1 of W1 INCONCLUSIVE,
+A3 on WP = STOP); P1 `d2a5dde` on the records branch (unsigned). Waiting for the reviewer's ruling; no signature, no
+"go", no rental before it.
