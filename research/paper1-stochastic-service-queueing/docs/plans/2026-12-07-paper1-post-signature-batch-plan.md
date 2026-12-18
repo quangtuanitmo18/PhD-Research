@@ -1299,6 +1299,11 @@ Check and record each before starting G1 on a new release cut; a G1 started with
 2. `prepare-assets` has run for the **new** descriptor into `~/paper1-builds/assets-<sha8>`, with its receipt digest equal to
    the new release.json (otherwise the chain tests skip, and fail under `--gate`).
 3. Port 8000 is free (the Claude Science app holds it when open).
+4. (Added round 37, 2026-12-18.) Every tracked `tests/**/test_*.py` file is in exactly one part: the parts are
+   `tests/g1_parts.txt`, checked by `tests/test_g1_parts.py` against `git ls-files`.
+5. (Added round 37.) After a test-only fix, rerun every part containing a changed file, plus the policy tests
+   (`tests/test_slow_test_policy.py`, `tests/test_g1_parts.py`, `tests/test_in_image_suite.py`); rerunning only the
+   changed file is not enough.
 Also: every grep in briefs uses the model line of the project CLAUDE.md (round 32 C).
 
 ### Round-32 status (2026-12-17)
@@ -1347,6 +1352,11 @@ Also: every grep in briefs uses the model line of the project CLAUDE.md (round 3
   file). Pins: none changed this time (file count still 104).
 - Next: image build (needs the researcher's "đồng ý" for this release), container run to S5r, new T9 sheet pins, push
   (researcher's docker login), T9 after "go".
+- Correction (round 37, 2026-12-18): G1 at `dd90185` had 3 red tests outside the baseline
+  (`tests/test_slow_test_policy.py`: the non-slow unit test `dd90185` added to the chain file broke its 2-slow-test
+  pins); test-only files, image `084c5cc5` unchanged. Found in Task 16 (`docs/evidence/task16-hash-s11-2026-12-18/`);
+  G1 also missed 11 tracked test files (part 5 there). Fixed by moving the unit test to
+  `tests/test_qualify_launch_count.py`; part lists now in `tests/g1_parts.txt`.
 
 ### Image build on dd90185 (researcher: "Đồng ý build", 2026-12-17)
 
