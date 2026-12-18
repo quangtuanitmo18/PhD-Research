@@ -1,0 +1,2236 @@
+{
+ "analysis_code_hash": "178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c",
+ "b4_fallback_rows_by_family": {
+  "final": {},
+  "flagged": false,
+  "record": "b4 record 2026-12-04 \u00a78 point 4",
+  "selection": {}
+ },
+ "compare_reference": {
+  "accepted": false,
+  "cells": [
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.0017765759961374495,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.002483454956284232,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0035990885089771155,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0005013407175208869,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "EQUAL"
+   },
+   {
+    "got": "FAIL",
+    "key_cell": true,
+    "mc_se": 0.0022569110671024533,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0032393925890837907,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004755902774754455,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "FAIL",
+    "key_cell": false,
+    "mc_se": 0.0006249306990551052,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "EQUAL"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": true,
+    "mc_se": 0.0019353795572805363,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.002591310979627333,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0037416478646375914,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0005647601864335058,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "FAIL",
+    "key_cell": true,
+    "mc_se": 0.002169650381812665,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003028627178156495,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.00436609645012333,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0006344837267739138,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": true,
+    "mc_se": 0.00208954551393192,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.002803375937268888,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003507328452711247,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0006379141327186043,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.001978346610772728,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0028500408814810083,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003824251830925477,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0006169880413178415,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.002410230664233531,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.002840890159168222,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003753074938965676,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0007422901015694742,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.002345937583485126,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.75,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.002652442451846895,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003977245539092896,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.000721214534519228,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0031616719093867864,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0026507721889257444,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003391361171369587,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0010634259603617981,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0031649760334006138,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0026741966964038905,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0034259937160767908,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.001053149844193976,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004084472254362299,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0030872719104269625,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.0034136049628489817,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0020258421495053486,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004005387326219237,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003041063498681165,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0035085553638796296,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.002074929585241441,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   }
+  ],
+  "mismatches": [
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.0017765759961374495,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.002483454956284232,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0035990885089771155,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0032393925890837907,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004755902774754455,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0037416478646375914,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003028627178156495,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003507328452711247,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.001978346610772728,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0006169880413178415,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.002410230664233531,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003753074938965676,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.002652442451846895,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003977245539092896,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.000721214534519228,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0031616719093867864,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003391361171369587,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0010634259603617981,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0026741966964038905,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0034259937160767908,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.001053149844193976,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004084472254362299,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0030872719104269625,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.0034136049628489817,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0020258421495053486,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004005387326219237,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003041063498681165,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0035085553638796296,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.002074929585241441,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": null,
+    "key_cell": false,
+    "mc_se": null,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   }
+  ],
+  "not_compared": [
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.2
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.2
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.2
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.2
+   },
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.4
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.4
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.4
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.4
+   },
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.6
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.6
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.6
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.6
+   },
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.75
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.75
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.75
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.75
+   },
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.85
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.85
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.85
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.85
+   },
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.92
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.92
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.92
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.92
+   }
+  ],
+  "report_to_researcher": [],
+  "world": "W1"
+ },
+ "driver_status": "OK",
+ "eligible_kernel": false,
+ "g5": {
+  "adequacy_claim_allowed": false,
+  "adequacy_decision": null,
+  "blocks": false,
+  "caption_g5_status": "G5 not evaluated (UNSUPPORTED_NO_ELIGIBLE_KERNEL: G5 is computed on the frozen kernel and FROZEN_WP5 contract; no eligible kernel (select_service_family_v4 step 3; record 2 of 2026-12-07 \u00a71.1): no M3 is frozen (reviewer ruling 2026-12-08 Q30))",
+  "gate": "G5",
+  "outcome": "NOT_EVALUATED",
+  "record": "record 2 of 2026-12-07 \u00a71.2-\u00a71.4; reviewer ruling 2026-12-08 Q7",
+  "report_sha256": null,
+  "role": "DIAGNOSTIC",
+  "table3_g5_status": "G5 not evaluated (UNSUPPORTED_NO_ELIGIBLE_KERNEL: G5 is computed on the frozen kernel and FROZEN_WP5 contract; no eligible kernel (select_service_family_v4 step 3; record 2 of 2026-12-07 \u00a71.1): no M3 is frozen (reviewer ruling 2026-12-08 Q30))"
+ },
+ "mu_check": {
+  "by_c": {
+   "1": {
+    "estimate": 0.4565435308049823,
+    "ok": true,
+    "relative_error": 0.01614206054125722,
+    "se": 0.006810290838751636,
+    "true": 0.4492910475153447
+   },
+   "2": {
+    "estimate": 0.8599253493303946,
+    "ok": true,
+    "relative_error": 0.011120372244831192,
+    "se": 0.015424825032757565,
+    "true": 0.8695955758361509
+   },
+   "3": {
+    "estimate": 1.334294924487576,
+    "ok": true,
+    "relative_error": 0.05592126924126015,
+    "se": 0.034624906330455237,
+    "true": 1.263631071136907
+   },
+   "4": {
+    "estimate": 1.5843892371320416,
+    "ok": false,
+    "relative_error": 0.03023431554925258,
+    "se": 0.027308939022719268,
+    "true": 1.6337856273285258
+   },
+   "5": {
+    "estimate": 1.9415188213832286,
+    "ok": true,
+    "relative_error": 0.020506636072017945,
+    "se": 0.054098306923092566,
+    "true": 1.982166386097109
+   },
+   "6": {
+    "estimate": 2.38638645294771,
+    "ok": true,
+    "relative_error": 0.03278173611353376,
+    "se": 0.07149870560913173,
+    "true": 2.310639672936058
+   },
+   "7": {
+    "estimate": 2.6326731135492385,
+    "ok": true,
+    "relative_error": 0.0045056392510053065,
+    "se": 0.08849633860602574,
+    "true": 2.620864443839511
+   },
+   "8": {
+    "estimate": 2.8413695485297046,
+    "ok": true,
+    "relative_error": 0.02503182627952183,
+    "se": 0.05480410497730126,
+    "true": 2.9143203082076408
+   },
+   "9": {
+    "estimate": 3.2328790280733695,
+    "ok": true,
+    "relative_error": 0.012701658874501295,
+    "se": 0.11612844285062882,
+    "true": 3.1923311270827126
+   },
+   "10": {
+    "estimate": 3.4562482125429907,
+    "ok": true,
+    "relative_error": 4.7230220503030094e-05,
+    "se": 0.12423227654597924,
+    "true": 3.4560849808872662
+   },
+   "11": {
+    "estimate": 3.9157730416264998,
+    "ok": true,
+    "relative_error": 0.056418014971859436,
+    "se": 0.138098667380427,
+    "true": 3.706651142001594
+   },
+   "12": {
+    "estimate": 3.9887018991012866,
+    "ok": true,
+    "relative_error": 0.011079187777788716,
+    "se": 0.07763000542563532,
+    "true": 3.9449945635493675
+   },
+   "13": {
+    "estimate": 4.538226084039279,
+    "ok": true,
+    "relative_error": 0.08778495036209907,
+    "se": 0.17786710373095482,
+    "true": 4.171988298356772
+   },
+   "14": {
+    "estimate": 4.538226084039279,
+    "ok": true,
+    "relative_error": 0.034135692606145095,
+    "se": 0.1949335017178485,
+    "true": 4.3884241850336
+   },
+   "15": {
+    "estimate": 4.538226084039279,
+    "ok": true,
+    "relative_error": 0.01236033078234803,
+    "se": 0.1969422372219475,
+    "true": 4.595022076861479
+   },
+   "16": {
+    "estimate": 4.9787617999816325,
+    "ok": false,
+    "relative_error": 0.03887874314330031,
+    "se": 0.07145403059557608,
+    "true": 4.792437840163676
+   }
+  },
+  "failing": [
+   4,
+   16
+  ],
+  "status": "FAIL"
+ },
+ "seconds": {
+  "total": 221.2304080836475,
+  "trees": 9.423017249908298
+ },
+ "source_inventory_check": {
+  "all_equal": true,
+  "n": 1,
+  "rows": [
+   {
+    "equal": true,
+    "file": "chain/freeze-7b/model-freeze/freeze-receipt.json",
+    "value": "178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "fit-dev",
+   161.4,
+   0
+  ],
+  [
+   "wp5-attest G3",
+   4.6,
+   0
+  ],
+  [
+   "wp5-attest G6",
+   4.4,
+   0
+  ],
+  [
+   "wp5-attest G7",
+   0.1,
+   0
+  ],
+  [
+   "wp5-gates",
+   4.0,
+   1
+  ],
+  [
+   "wp5-contract",
+   0.1,
+   0
+  ],
+  [
+   "freeze",
+   0.2,
+   0
+  ],
+  [
+   "evaluate",
+   36.5,
+   0
+  ]
+ ],
+ "world": "W1"
+}

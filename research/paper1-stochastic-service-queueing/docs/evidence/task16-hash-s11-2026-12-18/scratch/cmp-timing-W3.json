@@ -1,0 +1,1876 @@
+{
+ "analysis_code_hash": "178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c",
+ "b4_fallback_rows_by_family": {
+  "final": {
+   "token_linear": 0,
+   "weibull_rho": 0
+  },
+  "flagged": false,
+  "record": "b4 record 2026-12-04 \u00a78 point 4",
+  "selection": {
+   "weibull_rho": 0
+  }
+ },
+ "compare_reference": {
+  "accepted": false,
+  "cells": [
+   {
+    "got": "PASS",
+    "key_cell": true,
+    "mc_se": 0.001783660682507949,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0025680194801937415,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.00518607421732807,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00036325849727114764,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "EQUAL"
+   },
+   {
+    "got": "FAIL",
+    "key_cell": true,
+    "mc_se": 0.0023669846285174797,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0034130126932210166,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.006727197552827376,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0005167998198407734,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00026920331138623345,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.000654752544111484,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007984046401859707,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00024650709938362614,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0009736807297340863,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0008285729652961069,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0008391770469254452,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0002985926234002674,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.002035244863615829,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0026540713733777476,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.005043292486864278,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0004147952576582724,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "FAIL",
+    "key_cell": true,
+    "mc_se": 0.0022971936774515062,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003140879252671889,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0066357819949342195,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0005110865311012352,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00030974608789580295,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0007228104552944875,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007832428922627641,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.000278410293263823,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0009961082438625756,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0009053660835941648,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0008587275883634765,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00039651125497399157,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": true,
+    "mc_se": 0.0021594990284519353,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0027795796105805387,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.00515583636313908,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0004935326035794952,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "FAIL",
+    "key_cell": true,
+    "mc_se": 0.002096259701767432,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "FAIL",
+    "key_cell": false,
+    "mc_se": 0.0028817916945274406,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.005590668005644815,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0005128202781624825,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00030576274257087074,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0006356588921324851,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007366280680812038,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00024912815593442113,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.001071382332042469,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0008371592201746929,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007955671050673387,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0004397755181441496,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.002515639077272058,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0028241456158376657,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004991163751659969,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0005942807008990018,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.0025144973723804313,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0028944669239285292,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": true,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "NEAR_THRESHOLD_ACCEPTED"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0053378408002861715,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0006201564600887131,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0003669734352580773,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0006550793326303723,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007304804144984125,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00022841557965058086,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.001207093182595112,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0008470896205224706,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0009938761070238818,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0004417945588425038,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004187071075339912,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0031285131202625767,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004752563491626459,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.001070924515765391,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004162579185037781,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0029607127108773807,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004754405079623392,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": true,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0010659301975758692,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00039438627124829107,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0005831757429214131,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0006809024923850391,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0001836186298510149,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0011265668323284254,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0007543196982874796,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.000810381776120147,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00037887722031510656,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.005531385624582419,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.92,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0036551320021206922,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.004648602050059525,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0019694766534959357,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.005459897327938272,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.92,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0034927930684698644,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.92,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004648175920683421,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.002030746861407707,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.000526248117467359,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0006116972552331007,
+    "metric": "p95",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007404366646536696,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0002173389121049512,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0015067513762998194,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.92,
+    "status": "EQUAL"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.001005294281032845,
+    "metric": "p95",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "EQUAL"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0010873694603386764,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.001386934180735262,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   }
+  ],
+  "mismatches": [
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0025680194801937415,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.00518607421732807,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0034130126932210166,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.006727197552827376,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0005167998198407734,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007984046401859707,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.00024650709938362614,
+    "metric": "P_d0",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0009736807297340863,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0008391770469254452,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0002985926234002674,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.2,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.002035244863615829,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0026540713733777476,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.005043292486864278,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.003140879252671889,
+    "metric": "p95",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0066357819949342195,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0005110865311012352,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007832428922627641,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0008587275883634765,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.4,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.00515583636313908,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0004935326035794952,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.005590668005644815,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007366280680812038,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007955671050673387,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.6,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.002515639077272058,
+    "metric": "mean",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0028241456158376657,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004991163751659969,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0005942807008990018,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.0025144973723804313,
+    "metric": "mean",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0053378408002861715,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0006201564600887131,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007304804144984125,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.001207093182595112,
+    "metric": "mean",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0009938761070238818,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.75,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0010659301975758692,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0006809024923850391,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.000810381776120147,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.85,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.0036551320021206922,
+    "metric": "p95",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": true,
+    "mc_se": 0.004648602050059525,
+    "metric": "p99",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0019694766534959357,
+    "metric": "P_d0",
+    "model": "L1",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.004648175920683421,
+    "metric": "p99",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "FAIL",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.002030746861407707,
+    "metric": "P_d0",
+    "model": "L1-const",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "PASS",
+    "key_cell": false,
+    "mc_se": 0.000526248117467359,
+    "metric": "mean",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "INCONCLUSIVE",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0007404366646536696,
+    "metric": "p99",
+    "model": "M3-oracle",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.0010873694603386764,
+    "metric": "p99",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   },
+   {
+    "got": "INCONCLUSIVE",
+    "key_cell": false,
+    "mc_se": 0.001386934180735262,
+    "metric": "P_d0",
+    "model": "M3-online",
+    "near_threshold": false,
+    "reference": "PASS",
+    "rho_nom": 0.92,
+    "status": "MISMATCH"
+   }
+  ],
+  "not_compared": [
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.2
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.2
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.2
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.2
+   },
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.4
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.4
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.4
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.4
+   },
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.6
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.6
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.6
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.6
+   },
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.75
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.75
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.75
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.75
+   },
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.85
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.85
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.85
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.85
+   },
+   {
+    "metric": "mean",
+    "model": "L1(mu true)",
+    "rho_nom": 0.92
+   },
+   {
+    "metric": "p95",
+    "model": "L1(mu true)",
+    "rho_nom": 0.92
+   },
+   {
+    "metric": "p99",
+    "model": "L1(mu true)",
+    "rho_nom": 0.92
+   },
+   {
+    "metric": "P_d0",
+    "model": "L1(mu true)",
+    "rho_nom": 0.92
+   }
+  ],
+  "report_to_researcher": [],
+  "world": "W3"
+ },
+ "driver_status": "OK",
+ "eligible_kernel": true,
+ "g5": {
+  "adequacy_claim_allowed": false,
+  "adequacy_decision": "NOT_ADEQUATE",
+  "blocks": false,
+  "caption_g5_status": "G5 FAIL (OPEN-DEV:RHO040:calibration_coverage=FAIL; OPEN-DEV:RHO040:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO075:deadline_completion_probability=FAIL; OPEN-DEV:RHO075:mean_latency=INCONCLUSIVE; OPEN-DEV:RHO075:residual_diagnostics=FAIL; OPEN-DEV:RHO092:deadline_completion_probability=FAIL; OPEN-DEV:RHO092:mean_latency=FAIL; OPEN-DEV:RHO092:p95_latency=INCONCLUSIVE; OPEN-DEV:RHO092:residual_diagnostics=FAIL)",
+  "gate": "G5",
+  "outcome": "FAIL",
+  "record": "record 2 of 2026-12-07 \u00a71.2-\u00a71.4; reviewer ruling 2026-12-08 Q7",
+  "report_sha256": "abf29d07b17f94a503e0387bfb90f7c26f5558c27e513ba88024e642e4c27a65",
+  "role": "DIAGNOSTIC",
+  "table3_g5_status": "G5 FAIL (OPEN-DEV:RHO040:calibration_coverage=FAIL; OPEN-DEV:RHO040:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO075:deadline_completion_probability=FAIL; OPEN-DEV:RHO075:mean_latency=INCONCLUSIVE; OPEN-DEV:RHO075:residual_diagnostics=FAIL; OPEN-DEV:RHO092:deadline_completion_probability=FAIL; OPEN-DEV:RHO092:mean_latency=FAIL; OPEN-DEV:RHO092:p95_latency=INCONCLUSIVE; OPEN-DEV:RHO092:residual_diagnostics=FAIL)"
+ },
+ "mu_check": {
+  "by_c": {
+   "1": {
+    "estimate": 0.446838153167189,
+    "ok": true,
+    "relative_error": 0.005459477462817542,
+    "se": 0.0066331222631322495,
+    "true": 0.4492910475153447
+   },
+   "2": {
+    "estimate": 0.8652385583495317,
+    "ok": true,
+    "relative_error": 0.005010395185635301,
+    "se": 0.01549770764357021,
+    "true": 0.8695955758361509
+   },
+   "3": {
+    "estimate": 1.29336050846262,
+    "ok": true,
+    "relative_error": 0.023526991385994563,
+    "se": 0.033895255235907876,
+    "true": 1.263631071136907
+   },
+   "4": {
+    "estimate": 1.6091146383449395,
+    "ok": true,
+    "relative_error": 0.015100505580972052,
+    "se": 0.027710426022719437,
+    "true": 1.6337856273285258
+   },
+   "5": {
+    "estimate": 1.951940564186249,
+    "ok": true,
+    "relative_error": 0.01524888229508054,
+    "se": 0.05689555759622177,
+    "true": 1.982166386097109
+   },
+   "6": {
+    "estimate": 2.252171433953609,
+    "ok": true,
+    "relative_error": 0.02530391893953553,
+    "se": 0.06947044609750504,
+    "true": 2.310639672936058
+   },
+   "7": {
+    "estimate": 2.7332462265521142,
+    "ok": true,
+    "relative_error": 0.04287966246280418,
+    "se": 0.08972320303396379,
+    "true": 2.620864443839511
+   },
+   "8": {
+    "estimate": 2.8870885782907125,
+    "ok": true,
+    "relative_error": 0.009344110131008982,
+    "se": 0.055531203491280864,
+    "true": 2.9143203082076408
+   },
+   "9": {
+    "estimate": 3.2545540346413175,
+    "ok": true,
+    "relative_error": 0.019491370124710986,
+    "se": 0.12037402929221852,
+    "true": 3.1923311270827126
+   },
+   "10": {
+    "estimate": 3.46442986958022,
+    "ok": true,
+    "relative_error": 0.0024145496245324472,
+    "se": 0.1317931234260793,
+    "true": 3.4560849808872662
+   },
+   "11": {
+    "estimate": 3.773914091842525,
+    "ok": true,
+    "relative_error": 0.01814655527701189,
+    "se": 0.14173231873122769,
+    "true": 3.706651142001594
+   },
+   "12": {
+    "estimate": 3.914800501992821,
+    "ok": true,
+    "relative_error": 0.007653765061055074,
+    "se": 0.07665771007009946,
+    "true": 3.9449945635493675
+   },
+   "13": {
+    "estimate": 4.154995497625267,
+    "ok": true,
+    "relative_error": 0.0040730700846400274,
+    "se": 0.16864606487601522,
+    "true": 4.171988298356772
+   },
+   "14": {
+    "estimate": 4.668460567152625,
+    "ok": true,
+    "relative_error": 0.06381251454088438,
+    "se": 0.19401460010877947,
+    "true": 4.3884241850336
+   },
+   "15": {
+    "estimate": 4.697667852915716,
+    "ok": true,
+    "relative_error": 0.02233847288158113,
+    "se": 0.206603195941274,
+    "true": 4.595022076861479
+   },
+   "16": {
+    "estimate": 4.787591941486354,
+    "ok": true,
+    "relative_error": 0.0010111552489446211,
+    "se": 0.06629004837421472,
+    "true": 4.792437840163676
+   }
+  },
+  "failing": [],
+  "status": "PASS"
+ },
+ "seconds": {
+  "total": 4545.791114999913,
+  "trees": 8.11602466693148
+ },
+ "source_inventory_check": {
+  "all_equal": true,
+  "n": 2,
+  "rows": [
+   {
+    "equal": true,
+    "file": "chain/freeze-3b/model-freeze/freeze-receipt.json",
+    "value": "178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c"
+   },
+   {
+    "equal": true,
+    "file": "chain/freeze-7b/model-freeze/freeze-receipt.json",
+    "value": "178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "fit-dev",
+   241.3,
+   0
+  ],
+  [
+   "freeze",
+   3522.8,
+   0
+  ],
+  [
+   "fit-dev",
+   61.1,
+   0
+  ],
+  [
+   "freeze-3b",
+   1.5,
+   0
+  ],
+  [
+   "evaluate",
+   710.6,
+   0
+  ]
+ ],
+ "world": "W3"
+}
