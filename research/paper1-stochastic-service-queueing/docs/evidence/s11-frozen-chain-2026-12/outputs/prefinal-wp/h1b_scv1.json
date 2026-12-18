@@ -1,0 +1,47 @@
+{
+  "asset_manifest_sha256": "1e3ae8a3f84b7bc2f1aec39b9cc9ce3b5d1d1002849c70cb2f87bca904a6f301",
+  "cell_id": "K01",
+  "ci95": [
+    0.22277460685233094,
+    0.25695517860154826
+  ],
+  "computed_at_utc": "2026-12-18T09:51:27.746627+00:00",
+  "direction": "L1_OVER_PREDICTS_P99_AT_0_92",
+  "ledger_sha256": "c7f151fbc5ce6a040d9598e4678ea30cd1d3b371d0229bc68091513c4e0ce526",
+  "method": "REQUEST_BOOTSTRAP_PERCENTILE_HF7",
+  "model_id": "main7b",
+  "n": 2000,
+  "prompt_cluster_sensitivity": {
+    "ci95": [
+      0.22272968944780042,
+      0.25662232479992786
+    ],
+    "clusters": 2000,
+    "decides_h1b": false,
+    "method": "PROMPT_CLUSTER_BOOTSTRAP_PERCENTILE_HF7",
+    "n": 2000,
+    "record": "docs/decisions/2026-12-07-paper1-pre-dev-analysis-amendment.md \u00a75.2",
+    "repetitions": 2000,
+    "scv1": 0.23940146190607903,
+    "seed_label": "20261013|H1b-SCV1-prompt-cluster"
+  },
+  "rehearsal": true,
+  "rehearsal_note": "REHEARSAL_NOT_EVIDENCE: never cited, never used for any decision",
+  "repetitions": 2000,
+  "rule_record": "docs/decisions/2026-11-14-paper1-dr1-scope-questions-hypotheses.md",
+  "run_ids": [
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-dev-main7b-CL-MIX1-K01-NATURAL_EOS-seed29"
+  ],
+  "schema_version": "paper1-h1b-scv1-v1",
+  "scv1": 0.23940146190607903,
+  "seed_label": "20261013|H1b-SCV1",
+  "seeds": [
+    11,
+    29
+  ],
+  "split": "TRAIN",
+  "stage": "CL-MIX1",
+  "written_before_final_asserted_by": "operator sequence of the pre-FINAL gate (sample-size record 2026-12-04 \u00a76A.4): run between the DEV export and the FINAL collection; not proven by this code",
+  "written_before_final_collection": true
+}

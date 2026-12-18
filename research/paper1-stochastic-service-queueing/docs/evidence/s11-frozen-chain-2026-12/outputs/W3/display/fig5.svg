@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="414" font-family="sans-serif">
+<rect x="70" y="50" width="380" height="220" fill="none" stroke="#888"/>
+<text x="260.0" y="42.0" font-size="12" text-anchor="middle">(a) CRPS of S on FINAL admission records</text>
+<text x="260.0" y="300.0" font-size="10" text-anchor="middle"></text>
+<text x="32.0" y="160.0" font-size="10" text-anchor="middle" transform="rotate(-90 32.0 160.0)">CRPS (s)</text>
+<text x="66.0" y="273.0" font-size="9" text-anchor="end">0</text>
+<text x="66.0" y="218.0" font-size="9" text-anchor="end">0.204</text>
+<text x="66.0" y="163.0" font-size="9" text-anchor="end">0.407</text>
+<text x="66.0" y="108.0" font-size="9" text-anchor="end">0.611</text>
+<text x="66.0" y="53.0" font-size="9" text-anchor="end">0.814</text>
+<rect x="75.9" y="98.0" width="11.9" height="172.0" fill="#7f7f7f" data-series="crps-bar" data-cell="pooled-E3"><title>B0 online pooled: E3 runs only: 0.636 s</title></rect>
+<line x1="81.9" x2="81.9" y1="95.6" y2="100.2" stroke="#333"/>
+<rect x="87.8" y="99.9" width="11.9" height="170.1" fill="#d62728" data-series="crps-bar" data-cell="pooled-E3"><title>kernel online pooled: E3 runs only: 0.63 s</title></rect>
+<line x1="93.8" x2="93.8" y1="97.6" y2="102.2" stroke="#333"/>
+<rect x="99.7" y="238.4" width="11.9" height="31.6" fill="#9467bd" data-series="crps-bar" data-cell="pooled-E3"><title>kernel oracle pooled: E3 runs only: 0.117 s</title></rect>
+<line x1="105.6" x2="105.6" y1="238.2" y2="238.6" stroke="#333"/>
+<text x="93.8" y="283.0" font-size="8" text-anchor="middle">pooled: E3 runs only</text>
+<rect x="123.4" y="130.2" width="11.9" height="139.8" fill="#7f7f7f" data-series="crps-bar" data-cell="E3:0.20"><title>B0 online E3:0.20: 0.517 s</title></rect>
+<line x1="129.4" x2="129.4" y1="125.2" y2="134.8" stroke="#333"/>
+<rect x="135.3" y="132.5" width="11.9" height="137.5" fill="#d62728" data-series="crps-bar" data-cell="E3:0.20"><title>kernel online E3:0.20: 0.509 s</title></rect>
+<line x1="141.2" x2="141.2" y1="127.7" y2="137.0" stroke="#333"/>
+<rect x="147.2" y="245.6" width="11.9" height="24.4" fill="#9467bd" data-series="crps-bar" data-cell="E3:0.20"><title>kernel oracle E3:0.20: 0.0902 s</title></rect>
+<line x1="153.1" x2="153.1" y1="245.2" y2="246.0" stroke="#333"/>
+<text x="141.2" y="283.0" font-size="8" text-anchor="middle">E3:0.20</text>
+<rect x="170.9" y="116.5" width="11.9" height="153.5" fill="#7f7f7f" data-series="crps-bar" data-cell="E3:0.40"><title>B0 online E3:0.40: 0.568 s</title></rect>
+<line x1="176.9" x2="176.9" y1="111.3" y2="121.7" stroke="#333"/>
+<rect x="182.8" y="120.0" width="11.9" height="150.0" fill="#d62728" data-series="crps-bar" data-cell="E3:0.40"><title>kernel online E3:0.40: 0.555 s</title></rect>
+<line x1="188.8" x2="188.8" y1="114.4" y2="125.1" stroke="#333"/>
+<rect x="194.7" y="240.1" width="11.9" height="29.9" fill="#9467bd" data-series="crps-bar" data-cell="E3:0.40"><title>kernel oracle E3:0.40: 0.111 s</title></rect>
+<line x1="200.6" x2="200.6" y1="239.6" y2="240.7" stroke="#333"/>
+<text x="188.8" y="283.0" font-size="8" text-anchor="middle">E3:0.40</text>
+<rect x="218.4" y="97.0" width="11.9" height="173.0" fill="#7f7f7f" data-series="crps-bar" data-cell="E3:0.60"><title>B0 online E3:0.60: 0.64 s</title></rect>
+<line x1="224.4" x2="224.4" y1="91.2" y2="102.9" stroke="#333"/>
+<rect x="230.3" y="99.5" width="11.9" height="170.5" fill="#d62728" data-series="crps-bar" data-cell="E3:0.60"><title>kernel online E3:0.60: 0.631 s</title></rect>
+<line x1="236.2" x2="236.2" y1="93.5" y2="105.4" stroke="#333"/>
+<rect x="242.2" y="236.6" width="11.9" height="33.4" fill="#9467bd" data-series="crps-bar" data-cell="E3:0.60"><title>kernel oracle E3:0.60: 0.123 s</title></rect>
+<line x1="248.1" x2="248.1" y1="236.0" y2="237.3" stroke="#333"/>
+<text x="236.2" y="283.0" font-size="8" text-anchor="middle">E3:0.60</text>
+<rect x="265.9" y="91.2" width="11.9" height="178.8" fill="#7f7f7f" data-series="crps-bar" data-cell="E3:0.75"><title>B0 online E3:0.75: 0.662 s</title></rect>
+<line x1="271.9" x2="271.9" y1="85.0" y2="97.2" stroke="#333"/>
+<rect x="277.8" y="92.4" width="11.9" height="177.6" fill="#d62728" data-series="crps-bar" data-cell="E3:0.75"><title>kernel online E3:0.75: 0.657 s</title></rect>
+<line x1="283.8" x2="283.8" y1="86.2" y2="98.6" stroke="#333"/>
+<rect x="289.7" y="236.0" width="11.9" height="34.0" fill="#9467bd" data-series="crps-bar" data-cell="E3:0.75"><title>kernel oracle E3:0.75: 0.126 s</title></rect>
+<line x1="295.6" x2="295.6" y1="235.4" y2="236.6" stroke="#333"/>
+<text x="283.8" y="283.0" font-size="8" text-anchor="middle">E3:0.75</text>
+<rect x="313.4" y="88.6" width="11.9" height="181.4" fill="#7f7f7f" data-series="crps-bar" data-cell="E3:0.85"><title>B0 online E3:0.85: 0.671 s</title></rect>
+<line x1="319.4" x2="319.4" y1="83.3" y2="93.9" stroke="#333"/>
+<rect x="325.3" y="89.5" width="11.9" height="180.5" fill="#d62728" data-series="crps-bar" data-cell="E3:0.85"><title>kernel online E3:0.85: 0.668 s</title></rect>
+<line x1="331.2" x2="331.2" y1="83.9" y2="94.8" stroke="#333"/>
+<rect x="337.2" y="236.5" width="11.9" height="33.5" fill="#9467bd" data-series="crps-bar" data-cell="E3:0.85"><title>kernel oracle E3:0.85: 0.124 s</title></rect>
+<line x1="343.1" x2="343.1" y1="236.1" y2="237.0" stroke="#333"/>
+<text x="331.2" y="283.0" font-size="8" text-anchor="middle">E3:0.85</text>
+<rect x="360.9" y="75.4" width="11.9" height="194.6" fill="#7f7f7f" data-series="crps-bar" data-cell="E3:0.92"><title>B0 online E3:0.92: 0.72 s</title></rect>
+<line x1="366.9" x2="366.9" y1="70.0" y2="81.0" stroke="#333"/>
+<rect x="372.8" y="76.5" width="11.9" height="193.5" fill="#d62728" data-series="crps-bar" data-cell="E3:0.92"><title>kernel online E3:0.92: 0.716 s</title></rect>
+<line x1="378.8" x2="378.8" y1="70.9" y2="82.0" stroke="#333"/>
+<rect x="384.7" y="236.5" width="11.9" height="33.5" fill="#9467bd" data-series="crps-bar" data-cell="E3:0.92"><title>kernel oracle E3:0.92: 0.124 s</title></rect>
+<line x1="390.6" x2="390.6" y1="236.0" y2="237.0" stroke="#333"/>
+<text x="378.8" y="283.0" font-size="8" text-anchor="middle">E3:0.92</text>
+<rect x="408.4" y="88.8" width="11.9" height="181.2" fill="#7f7f7f" data-series="crps-bar" data-cell="E6:0.75"><title>B0 online E6 (descriptive): 0.671 s</title></rect>
+<line x1="414.4" x2="414.4" y1="82.8" y2="95.0" stroke="#333"/>
+<rect x="420.3" y="89.9" width="11.9" height="180.1" fill="#d62728" data-series="crps-bar" data-cell="E6:0.75"><title>kernel online E6 (descriptive): 0.667 s</title></rect>
+<line x1="426.2" x2="426.2" y1="83.9" y2="95.9" stroke="#333"/>
+<rect x="432.2" y="234.6" width="11.9" height="35.4" fill="#9467bd" data-series="crps-bar" data-cell="E6:0.75"><title>kernel oracle E6 (descriptive): 0.131 s</title></rect>
+<line x1="438.1" x2="438.1" y1="234.0" y2="235.2" stroke="#333"/>
+<text x="426.2" y="283.0" font-size="8" text-anchor="middle">E6 (descriptive)</text>
+<text x="70.0" y="315.0" font-size="10" text-anchor="start" fill="#7f7f7f">B0 online</text>
+<text x="190.0" y="315.0" font-size="10" text-anchor="start" fill="#d62728">kernel online</text>
+<text x="310.0" y="315.0" font-size="10" text-anchor="start" fill="#9467bd">kernel oracle</text>
+<rect x="540" y="50" width="340" height="220" fill="none" stroke="#888"/>
+<text x="710.0" y="42.0" font-size="12" text-anchor="middle">(b) error of p99(T): M3-online and M3-oracle</text>
+<text x="710.0" y="300.0" font-size="10" text-anchor="middle">ρ_nom (λ = ρ_nom · 4.79 rps)</text>
+<text x="502.0" y="160.0" font-size="10" text-anchor="middle" transform="rotate(-90 502.0 160.0)">relative error of p99(T)</text>
+<text x="560.7" y="283.0" font-size="9" text-anchor="middle">0.2</text>
+<text x="643.7" y="283.0" font-size="9" text-anchor="middle">0.4</text>
+<text x="726.6" y="283.0" font-size="9" text-anchor="middle">0.6</text>
+<text x="809.5" y="283.0" font-size="9" text-anchor="middle">0.8</text>
+<text x="536.0" y="273.0" font-size="9" text-anchor="end">-0.326</text>
+<text x="536.0" y="218.0" font-size="9" text-anchor="end">-0.163</text>
+<text x="536.0" y="163.0" font-size="9" text-anchor="end">0</text>
+<text x="536.0" y="108.0" font-size="9" text-anchor="end">0.163</text>
+<text x="536.0" y="53.0" font-size="9" text-anchor="end">0.326</text>
+<line x1="540" x2="880" y1="160.0" y2="160.0" stroke="#ccc" stroke-dasharray=""/>
+<line x1="560.7" x2="560.7" y1="130.4" y2="125.8" stroke="#d62728"/>
+<circle cx="560.7" cy="128.1" r="3.5" fill="#d62728" data-series="p99-M3-online"><title>M3-online 0.2</title></circle>
+<line x1="643.7" x2="643.7" y1="123.5" y2="119.2" stroke="#d62728"/>
+<circle cx="643.7" cy="121.3" r="3.5" fill="#d62728" data-series="p99-M3-online"><title>M3-online 0.4</title></circle>
+<line x1="726.6" x2="726.6" y1="140.8" y2="124.7" stroke="#d62728"/>
+<circle cx="726.6" cy="132.7" r="3.5" fill="#d62728" data-series="p99-M3-online"><title>M3-online 0.6</title></circle>
+<line x1="788.8" x2="788.8" y1="150.8" y2="134.8" stroke="#d62728"/>
+<circle cx="788.8" cy="142.8" r="3.5" fill="#d62728" data-series="p99-M3-online"><title>M3-online 0.75</title></circle>
+<line x1="830.2" x2="830.2" y1="202.1" y2="166.1" stroke="#d62728"/>
+<circle cx="830.2" cy="184.1" r="3.5" fill="#d62728" data-series="p99-M3-online"><title>M3-online 0.85</title></circle>
+<line x1="859.3" x2="859.3" y1="270.0" y2="186.1" stroke="#d62728"/>
+<circle cx="859.3" cy="228.0" r="3.5" fill="#d62728" data-series="p99-M3-online"><title>M3-online 0.92</title></circle>
+<polyline points="560.7,128.1 643.7,121.3 726.6,132.7 788.8,142.8 830.2,184.1 859.3,228.0" fill="none" stroke="#d62728" data-series="p99-line-M3-online"/>
+<line x1="560.7" x2="560.7" y1="128.5" y2="124.9" stroke="#9467bd"/>
+<circle cx="560.7" cy="126.7" r="3.5" fill="#9467bd" data-series="p99-M3-oracle"><title>M3-oracle 0.2</title></circle>
+<line x1="643.7" x2="643.7" y1="121.1" y2="116.7" stroke="#9467bd"/>
+<circle cx="643.7" cy="118.9" r="3.5" fill="#9467bd" data-series="p99-M3-oracle"><title>M3-oracle 0.4</title></circle>
+<line x1="726.6" x2="726.6" y1="139.0" y2="122.2" stroke="#9467bd"/>
+<circle cx="726.6" cy="130.6" r="3.5" fill="#9467bd" data-series="p99-M3-oracle"><title>M3-oracle 0.6</title></circle>
+<line x1="788.8" x2="788.8" y1="148.3" y2="133.7" stroke="#9467bd"/>
+<circle cx="788.8" cy="141.0" r="3.5" fill="#9467bd" data-series="p99-M3-oracle"><title>M3-oracle 0.75</title></circle>
+<line x1="830.2" x2="830.2" y1="184.5" y2="162.1" stroke="#9467bd"/>
+<circle cx="830.2" cy="173.3" r="3.5" fill="#9467bd" data-series="p99-M3-oracle"><title>M3-oracle 0.85</title></circle>
+<line x1="859.3" x2="859.3" y1="227.5" y2="176.5" stroke="#9467bd"/>
+<circle cx="859.3" cy="202.0" r="3.5" fill="#9467bd" data-series="p99-M3-oracle"><title>M3-oracle 0.92</title></circle>
+<polyline points="560.7,126.7 643.7,118.9 726.6,130.6 788.8,141.0 830.2,173.3 859.3,202.0" fill="none" stroke="#9467bd" data-series="p99-line-M3-oracle"/>
+<text x="20" y="340.0" font-size="10">Fig. 5. Service-time CRPS and the p99 error of M3 online and oracle (synthetic rehearsal)</text>
+<text x="20" y="356.0" font-size="10">pooled: E3 runs only</text>
+<text x="20" y="372.0" font-size="10">M3: G5 FAIL (OPEN-DEV:RHO040:calibration_coverage=FAIL; OPEN-DEV:RHO040:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO075:deadline_completion_probability=FAIL; OPEN-DEV:RHO075:mean_latency=INCONCLUSIVE; OPEN-DEV:RHO075:residual_diagnostics=FAIL; OPEN-DEV:RHO092:deadline_completion_probability=FAIL; OPEN-DEV:RHO092:mean_latency=FAIL; OPEN-DEV:RHO092:p95_latency=INCONCLUSIVE; OPEN-DEV:RHO092:residual_diagnostics=FAIL)</text>
+<text x="20" y="388.0" font-size="10">H2 REJECTED</text>
+</svg>

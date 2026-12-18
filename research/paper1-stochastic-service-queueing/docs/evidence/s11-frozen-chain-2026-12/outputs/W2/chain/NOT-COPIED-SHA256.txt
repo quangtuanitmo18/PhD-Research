@@ -1,0 +1,4 @@
+cbd8e70de19a02ab079f9eda3a8cb0a3bce346bf97f7ab806eecb295c600853e  ./fit-7b/dev-fit.json
+8d5da0f0e2ad838a81514402f1e90290c8d424a6c276dda7b86ee6d32585f82d  ./fit-3b/dev-fit.json
+e8e4a79a973500bb3ec9b80db0a4db0a170d9041f9cb437778ef2ca078c3e4cc  ./freeze-7b/model-freeze/manifest.json
+1f8741a8acfd4242fa8dc62baea2a692b8e35395edeb53567fef4876bb6f538c  ./freeze-3b/model-freeze/manifest.json

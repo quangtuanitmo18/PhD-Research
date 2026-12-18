@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="638" font-family="sans-serif" data-lambda-cap-rps="4.792437840163677">
+<rect x="70" y="50" width="560" height="300" fill="none" stroke="#888"/>
+<text x="350.0" y="42.0" font-size="12" text-anchor="middle">Fig. 3. P(T ≤ d) against λ (synthetic rehearsal)</text>
+<text x="350.0" y="380.0" font-size="10" text-anchor="middle">λ (rps)</text>
+<text x="32.0" y="200.0" font-size="10" text-anchor="middle" transform="rotate(-90 32.0 200.0)">P(T ≤ d)</text>
+<text x="70.0" y="363.0" font-size="9" text-anchor="middle">0</text>
+<text x="207.3" y="363.0" font-size="9" text-anchor="middle">1.2</text>
+<text x="344.5" y="363.0" font-size="9" text-anchor="middle">2.4</text>
+<text x="481.8" y="363.0" font-size="9" text-anchor="middle">3.59</text>
+<text x="619.0" y="363.0" font-size="9" text-anchor="middle">4.79</text>
+<text x="66.0" y="353.0" font-size="9" text-anchor="end">0</text>
+<text x="66.0" y="278.0" font-size="9" text-anchor="end">0.25</text>
+<text x="66.0" y="203.0" font-size="9" text-anchor="end">0.5</text>
+<text x="66.0" y="128.0" font-size="9" text-anchor="end">0.75</text>
+<text x="66.0" y="53.0" font-size="9" text-anchor="end">1</text>
+<text x="179.8" y="60.0" font-size="8" text-anchor="middle">0.20</text>
+<text x="289.6" y="60.0" font-size="8" text-anchor="middle">0.40</text>
+<text x="399.4" y="60.0" font-size="8" text-anchor="middle">0.60</text>
+<text x="481.8" y="60.0" font-size="8" text-anchor="middle">0.75</text>
+<text x="536.7" y="60.0" font-size="8" text-anchor="middle">0.85</text>
+<text x="575.1" y="60.0" font-size="8" text-anchor="middle">0.92</text>
+<text x="636.0" y="60.0" font-size="9" text-anchor="start">ρ_nom</text>
+<polyline points="97.5,188.2 124.9,193.5 152.4,197.8 179.8,201.3 207.3,204.2 234.7,206.7 262.2,208.7 289.6,210.4 317.1,211.9 344.5,213.3 372.0,214.7 399.4,216.5 426.9,218.8 454.3,222.2 481.8,227.5 509.2,235.9 536.7,249.2 564.1,270.6 591.6,304.8" fill="none" stroke="#2ca02c" data-series="stationary-L1-q0.50"/>
+<polyline points="97.5,63.9 124.9,66.2 152.4,68.1 179.8,69.9 207.3,71.4 234.7,72.8 262.2,73.9 289.6,74.9 317.1,75.8 344.5,76.6 372.0,77.5 399.4,78.4 426.9,79.5 454.3,80.9 481.8,82.9 509.2,86.2 536.7,92.9 564.1,110.2 591.6,168.6" fill="none" stroke="#2ca02c" stroke-dasharray="6 3" data-series="stationary-L1-q0.90"/>
+<polyline points="97.5,56.4 124.9,57.8 152.4,59.0 179.8,60.1 207.3,61.1 234.7,61.9 262.2,62.7 289.6,63.4 317.1,63.9 344.5,64.5 372.0,65.1 399.4,65.7 426.9,66.4 454.3,67.3 481.8,68.6 509.2,70.7 536.7,74.9 564.1,86.8 591.6,137.5" fill="none" stroke="#2ca02c" stroke-dasharray="2 2" data-series="stationary-L1-q0.95"/>
+<polyline points="97.5,225.1 124.9,225.1 152.4,225.1 179.8,225.1 207.3,225.1 234.7,225.1 262.2,225.1 289.6,225.1 317.1,225.2 344.5,225.3 372.0,225.7 399.4,226.5 426.9,228.0 454.3,230.6 481.8,235.3 509.2,243.0 536.7,255.7 564.1,275.9 591.6,308.1" fill="none" stroke="#1f77b4" data-series="stationary-L1-const-q0.50"/>
+<polyline points="97.5,85.1 124.9,85.1 152.4,85.1 179.8,85.1 207.3,85.1 234.7,85.1 262.2,85.1 289.6,85.1 317.1,85.1 344.5,85.2 372.0,85.3 399.4,85.4 426.9,85.8 454.3,86.4 481.8,87.7 509.2,90.4 536.7,96.6 564.1,113.7 591.6,171.8" fill="none" stroke="#1f77b4" stroke-dasharray="6 3" data-series="stationary-L1-const-q0.90"/>
+<polyline points="97.5,70.5 124.9,70.5 152.4,70.5 179.8,70.5 207.3,70.5 234.7,70.5 262.2,70.5 289.6,70.5 317.1,70.5 344.5,70.5 372.0,70.6 399.4,70.7 426.9,70.9 454.3,71.2 481.8,72.0 509.2,73.6 536.7,77.4 564.1,89.2 591.6,140.0" fill="none" stroke="#1f77b4" stroke-dasharray="2 2" data-series="stationary-L1-const-q0.95"/>
+<line x1="179.8" x2="179.8" y1="196.2" y2="185.4" stroke="#000000"/>
+<circle cx="179.8" cy="190.8" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.50 λ=0.958 rps</title></circle>
+<line x1="179.8" x2="179.8" y1="79.3" y2="74.7" stroke="#000000"/>
+<circle cx="179.8" cy="77.0" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.90 λ=0.958 rps</title></circle>
+<line x1="179.8" x2="179.8" y1="62.7" y2="60.3" stroke="#000000"/>
+<circle cx="179.8" cy="61.5" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.95 λ=0.958 rps</title></circle>
+<circle cx="179.8" cy="85.0" r="3.5" fill="#1f77b4" data-series="finite-L1-const"><title>L1-const d0 λ=0.958 rps</title></circle>
+<circle cx="179.8" cy="69.8" r="3.5" fill="#2ca02c" data-series="finite-L1"><title>L1 d0 λ=0.958 rps</title></circle>
+<circle cx="179.8" cy="75.6" r="3.5" fill="#d62728" data-series="finite-M3-online"><title>M3-online d0 λ=0.958 rps</title></circle>
+<line x1="289.6" x2="289.6" y1="205.6" y2="200.3" stroke="#000000"/>
+<circle cx="289.6" cy="203.0" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.50 λ=1.92 rps</title></circle>
+<line x1="289.6" x2="289.6" y1="87.0" y2="82.1" stroke="#000000"/>
+<circle cx="289.6" cy="84.5" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.90 λ=1.92 rps</title></circle>
+<line x1="289.6" x2="289.6" y1="69.6" y2="66.1" stroke="#000000"/>
+<circle cx="289.6" cy="67.8" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.95 λ=1.92 rps</title></circle>
+<circle cx="289.6" cy="85.0" r="3.5" fill="#1f77b4" data-series="finite-L1-const"><title>L1-const d0 λ=1.92 rps</title></circle>
+<circle cx="289.6" cy="74.9" r="3.5" fill="#2ca02c" data-series="finite-L1"><title>L1 d0 λ=1.92 rps</title></circle>
+<circle cx="289.6" cy="82.1" r="3.5" fill="#d62728" data-series="finite-M3-online"><title>M3-online d0 λ=1.92 rps</title></circle>
+<line x1="399.4" x2="399.4" y1="216.0" y2="207.3" stroke="#000000"/>
+<rect x="395.9" y="208.2" width="7" height="7" fill="white" stroke="#000000" data-series="measured"><title>measured (Q2) q0.50 λ=2.88 rps</title></rect>
+<line x1="399.4" x2="399.4" y1="92.6" y2="87.5" stroke="#000000"/>
+<rect x="395.9" y="86.5" width="7" height="7" fill="white" stroke="#000000" data-series="measured"><title>measured (Q2) q0.90 λ=2.88 rps</title></rect>
+<line x1="399.4" x2="399.4" y1="76.0" y2="71.4" stroke="#000000"/>
+<rect x="395.9" y="70.2" width="7" height="7" fill="white" stroke="#000000" data-series="measured"><title>measured (Q2) q0.95 λ=2.88 rps</title></rect>
+<rect x="395.9" y="82.0" width="7" height="7" fill="white" stroke="#1f77b4" data-series="finite-L1-const"><title>L1-const d0 λ=2.88 rps</title></rect>
+<rect x="395.9" y="74.9" width="7" height="7" fill="white" stroke="#2ca02c" data-series="finite-L1"><title>L1 d0 λ=2.88 rps</title></rect>
+<rect x="395.9" y="83.3" width="7" height="7" fill="white" stroke="#d62728" data-series="finite-M3-online"><title>M3-online d0 λ=2.88 rps</title></rect>
+<line x1="481.8" x2="481.8" y1="227.6" y2="219.2" stroke="#000000"/>
+<circle cx="481.8" cy="223.4" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.50 λ=3.59 rps</title></circle>
+<line x1="481.8" x2="481.8" y1="97.6" y2="90.2" stroke="#000000"/>
+<circle cx="481.8" cy="93.9" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.90 λ=3.59 rps</title></circle>
+<line x1="481.8" x2="481.8" y1="80.1" y2="74.5" stroke="#000000"/>
+<circle cx="481.8" cy="77.3" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.95 λ=3.59 rps</title></circle>
+<circle cx="481.8" cy="87.4" r="3.5" fill="#1f77b4" data-series="finite-L1-const"><title>L1-const d0 λ=3.59 rps</title></circle>
+<circle cx="481.8" cy="82.3" r="3.5" fill="#2ca02c" data-series="finite-L1"><title>L1 d0 λ=3.59 rps</title></circle>
+<circle cx="481.8" cy="88.4" r="3.5" fill="#d62728" data-series="finite-M3-online"><title>M3-online d0 λ=3.59 rps</title></circle>
+<line x1="536.7" x2="536.7" y1="243.9" y2="230.0" stroke="#000000"/>
+<rect x="533.2" y="233.4" width="7" height="7" fill="white" stroke="#000000" data-series="measured"><title>measured (Q2) q0.50 λ=4.07 rps</title></rect>
+<line x1="536.7" x2="536.7" y1="101.9" y2="93.5" stroke="#000000"/>
+<rect x="533.2" y="94.2" width="7" height="7" fill="white" stroke="#000000" data-series="measured"><title>measured (Q2) q0.90 λ=4.07 rps</title></rect>
+<line x1="536.7" x2="536.7" y1="84.0" y2="77.5" stroke="#000000"/>
+<rect x="533.2" y="77.3" width="7" height="7" fill="white" stroke="#000000" data-series="measured"><title>measured (Q2) q0.95 λ=4.07 rps</title></rect>
+<rect x="533.2" y="91.1" width="7" height="7" fill="white" stroke="#1f77b4" data-series="finite-L1-const"><title>L1-const d0 λ=4.07 rps</title></rect>
+<rect x="533.2" y="87.4" width="7" height="7" fill="white" stroke="#2ca02c" data-series="finite-L1"><title>L1 d0 λ=4.07 rps</title></rect>
+<rect x="533.2" y="88.2" width="7" height="7" fill="white" stroke="#d62728" data-series="finite-M3-online"><title>M3-online d0 λ=4.07 rps</title></rect>
+<line x1="575.1" x2="575.1" y1="289.9" y2="251.2" stroke="#000000"/>
+<circle cx="575.1" cy="270.6" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.50 λ=4.41 rps</title></circle>
+<line x1="575.1" x2="575.1" y1="140.4" y2="99.6" stroke="#000000"/>
+<circle cx="575.1" cy="120.0" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.90 λ=4.41 rps</title></circle>
+<line x1="575.1" x2="575.1" y1="112.5" y2="81.0" stroke="#000000"/>
+<circle cx="575.1" cy="96.8" r="3.5" fill="#000000" data-series="measured"><title>measured (Q2) q0.95 λ=4.41 rps</title></circle>
+<circle cx="575.1" cy="129.9" r="3.5" fill="#1f77b4" data-series="finite-L1-const"><title>L1-const d0 λ=4.41 rps</title></circle>
+<circle cx="575.1" cy="126.5" r="3.5" fill="#2ca02c" data-series="finite-L1"><title>L1 d0 λ=4.41 rps</title></circle>
+<circle cx="575.1" cy="98.0" r="3.5" fill="#d62728" data-series="finite-M3-online"><title>M3-online d0 λ=4.41 rps</title></circle>
+<line x1="399.4" x2="399.4" y1="50" y2="350" stroke="#2ca02c" stroke-dasharray="2 2"><title>L1: λ_max(0.80) ≥ 2.88 rps (upper end of the PASS load range)</title></line>
+<line x1="399.4" x2="399.4" y1="50" y2="350" stroke="#2ca02c" stroke-dasharray="2 2"><title>L1: λ_max(0.90) ≥ 2.88 rps (upper end of the PASS load range)</title></line>
+<line x1="536.7" x2="536.7" y1="50" y2="350" stroke="#1f77b4" stroke-dasharray="2 2"><title>L1-const: λ_max(0.80) ≥ 4.07 rps (upper end of the PASS load range)</title></line>
+<text x="70.0" y="400.0" font-size="10" text-anchor="start" fill="#1f77b4">L1-const</text>
+<text x="200.0" y="400.0" font-size="10" text-anchor="start" fill="#2ca02c">L1</text>
+<text x="330.0" y="400.0" font-size="10" text-anchor="start" fill="#d62728">M3-online</text>
+<text x="20" y="420.0" font-size="10">d (s): q0.50 = 1.81</text>
+<text x="20" y="436.0" font-size="10">d (s): q0.90 = 7.21</text>
+<text x="20" y="452.0" font-size="10">d (s): q0.95 = 9.03</text>
+<text x="20" y="468.0" font-size="10">d (s): d0 = 7.21</text>
+<text x="20" y="484.0" font-size="10">lines: stationary L1 and L1-const (descriptive)</text>
+<text x="20" y="500.0" font-size="10">markers: finite-window predictions at d0; circles: FINAL loads that coincide with TRAIN loads; squares: FINAL-only loads</text>
+<text x="20" y="516.0" font-size="10">black: measured, 95 %, по прогонам (per run)</text>
+<text x="20" y="532.0" font-size="10" data-role="axis-source">λ = ρ_nom · λ̂_cap, λ̂_cap = 4.79 rps from the FINAL runs' planned rates (equal to the DEV value: yes)</text>
+<text x="20" y="548.0" font-size="10">M3: G5 FAIL (OPEN-DEV:RHO040:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO040:mean_latency=INCONCLUSIVE; OPEN-DEV:RHO075:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO075:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:mean_latency=INCONCLUSIVE; OPEN-DEV:RHO075:residual_diagnostics=FAIL; OPEN-DEV:RHO092:deadline_completion_probability=FAIL; OPEN-DEV:RHO092:mean_latency=FAIL; OPEN-DEV:RHO092:p95_latency=INCONCLUSIVE; OPEN-DEV:RHO092:residual_diagnostics=FAIL)</text>
+<text x="20" y="564.0" font-size="10">L1: λ_max(0.80) ≥ 2.88 rps (upper end of the PASS load range)</text>
+<text x="20" y="580.0" font-size="10">L1: λ_max(0.90) ≥ 2.88 rps (upper end of the PASS load range)</text>
+<text x="20" y="596.0" font-size="10">L1-const: λ_max(0.80) ≥ 4.07 rps (upper end of the PASS load range)</text>
+<text x="20" y="612.0" font-size="10">L1-const: λ_max(0.90) not reported (TARGET_NOT_MET_IN_RANGE)</text>
+</svg>

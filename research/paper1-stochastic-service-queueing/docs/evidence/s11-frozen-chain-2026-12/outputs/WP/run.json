@@ -1,0 +1,1046 @@
+{
+ "data_label": "synthetic rehearsal",
+ "design": "signed",
+ "display": [
+  "fig2.svg",
+  "fig3.svg",
+  "fig4.svg",
+  "fig5.svg",
+  "fig6.svg",
+  "notes.md",
+  "table3.md",
+  "table4.md"
+ ],
+ "display_dir": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/display",
+ "driver_stats": {
+  "_dev_rows_of_provenance": {
+   "calls": 4,
+   "seconds": 12.939876042306423
+  },
+  "_g5_inputs_from_campaign": {
+   "calls": 1,
+   "seconds": 5.702823874540627
+  },
+  "_online_coverage_quantiles": {
+   "calls": 18000,
+   "seconds": 30177.729726586025
+  },
+  "_partition_selection_cells": {
+   "calls": 1,
+   "seconds": 0.033390583004802465
+  },
+  "build_queue_scenario": {
+   "calls": 67,
+   "seconds": 1.0309530817903578
+  },
+  "evaluate_selection_adequacy": {
+   "calls": 1,
+   "seconds": 30297.59936970845
+  },
+  "fit_dev_v4": {
+   "calls": 1,
+   "seconds": 2062.117807082832
+  },
+  "freeze_v4": {
+   "calls": 1,
+   "seconds": 0.3860627911053598
+  },
+  "g5_report_from_campaign_v4": {
+   "calls": 1,
+   "seconds": 30303.85748729203
+  },
+  "g5_selection_report_v4": {
+   "calls": 1,
+   "seconds": 30298.118511207867
+  },
+  "score_e5_v4": {
+   "calls": 1,
+   "seconds": 485.4945471668616
+  },
+  "score_final_v4": {
+   "calls": 1,
+   "seconds": 6678.1000064583495
+  },
+  "simulate_scenario_state": {
+   "calls": 141,
+   "seconds": 2973.094713157974
+  },
+  "write_v4_freeze_bundle": {
+   "calls": 2,
+   "seconds": 0.5819952497258782
+  }
+ },
+ "driver_status": "OK",
+ "driver_wall_s": 39709.67526078224,
+ "e5_report_path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/evaluate/e5-evaluation-v4.json",
+ "eligible_kernel": true,
+ "evaluate": {
+  "adapter_report": {
+   "asset_manifest_sha256": "aaf1ac3e40c056f0e7c06e92f7d15c418bdc68a47c7defc2f9535ac19d00b6a3",
+   "campaign_version": 4,
+   "deadlines_s_by_model": {
+    "external3b": [
+     9.130705991000001,
+     13.080611567,
+     13.297115464,
+     26.594230929000002
+    ],
+    "main7b": [
+     9.22379574,
+     13.104624286,
+     13.369390541000001,
+     26.738781081000003
+    ]
+   },
+   "freeze_gate": {
+    "manifest_sha256": "1b71212d166de8d8156de4b4f73bde31d6c799b7dcbb89446f9c489f65ca2e46",
+    "receipt_sha256": "1fc85562857b5b02460cb7714b7d0593bd117a2580f6621292bc04c493c2a8b0"
+   },
+   "inventory_sha256": {
+    "measurement-closed-inventory.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "measurement-open-skeleton.jsonl": "9f6894a0bb144b376cfa12fa46aeb0b839c2a679066e977e37f5188444d0c128"
+   },
+   "ledger_sha256": "d5492ed7885aa3a2442ef7c7cc9e501541e25d30e665c0cd8f7b44e920c1c97a",
+   "models": null,
+   "opening": {
+    "event": "OPENED",
+    "line_sha256": "9ab8bd15c44e2df0bf8cf285b5e5032a9cbfa86f79ab61467889eaa09f3ee504",
+    "time_utc": "2026-12-18T18:51:57.985384+00:00"
+   },
+   "runs": {
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed11": {
+     "completed": 2000,
+     "max_send_lateness_s": 9.817426871450152e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed29": {
+     "completed": 2000,
+     "max_send_lateness_s": 5.948095349594951e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed47": {
+     "completed": 2000,
+     "max_send_lateness_s": 8.208189683500677e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed83": {
+     "completed": 2000,
+     "max_send_lateness_s": 7.203198038041592e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed89": {
+     "completed": 2000,
+     "max_send_lateness_s": 8.099050319287926e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed97": {
+     "completed": 2000,
+     "max_send_lateness_s": 4.970388545189053e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed11": {
+     "completed": 2000,
+     "max_send_lateness_s": 3.774403012357652e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed29": {
+     "completed": 2000,
+     "max_send_lateness_s": 7.440803528879769e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed47": {
+     "completed": 2000,
+     "max_send_lateness_s": 8.342340152012184e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed83": {
+     "completed": 2000,
+     "max_send_lateness_s": 5.562412752624368e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed89": {
+     "completed": 2000,
+     "max_send_lateness_s": 1.411990524502471e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed97": {
+     "completed": 2000,
+     "max_send_lateness_s": 8.508891369274352e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed11": {
+     "completed": 1000,
+     "max_send_lateness_s": 8.765255188336596e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed29": {
+     "completed": 1000,
+     "max_send_lateness_s": 9.972609404940158e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed47": {
+     "completed": 1000,
+     "max_send_lateness_s": 5.217657417233568e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed83": {
+     "completed": 1000,
+     "max_send_lateness_s": 4.638422979041934e-11,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed89": {
+     "completed": 1000,
+     "max_send_lateness_s": 6.471054803114384e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed97": {
+     "completed": 1000,
+     "max_send_lateness_s": 8.499227988068014e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed11": {
+     "completed": 1000,
+     "max_send_lateness_s": 5.9867488744203e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed29": {
+     "completed": 1000,
+     "max_send_lateness_s": 4.432649802765809e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed47": {
+     "completed": 1000,
+     "max_send_lateness_s": 2.7971935878667864e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed83": {
+     "completed": 1000,
+     "max_send_lateness_s": 9.222276275977492e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed89": {
+     "completed": 1000,
+     "max_send_lateness_s": 5.286437954055145e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed97": {
+     "completed": 1000,
+     "max_send_lateness_s": 4.4497028284240514e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed11": {
+     "completed": 1000,
+     "max_send_lateness_s": 9.239329301635735e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed29": {
+     "completed": 1000,
+     "max_send_lateness_s": 4.852154233958572e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed47": {
+     "completed": 1000,
+     "max_send_lateness_s": 7.635208021383733e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed83": {
+     "completed": 1000,
+     "max_send_lateness_s": 6.91948720543678e-11,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed89": {
+     "completed": 1000,
+     "max_send_lateness_s": 4.981757228961214e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed97": {
+     "completed": 1000,
+     "max_send_lateness_s": 5.351807885745075e-10,
+     "scheduled": 1000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed11": {
+     "completed": 5000,
+     "max_send_lateness_s": 3.701643436215818e-10,
+     "scheduled": 5000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed29": {
+     "completed": 5000,
+     "max_send_lateness_s": 4.774847184307873e-10,
+     "scheduled": 5000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed47": {
+     "completed": 5000,
+     "max_send_lateness_s": 3.6925484891980886e-10,
+     "scheduled": 5000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed83": {
+     "completed": 5000,
+     "max_send_lateness_s": 7.095763976394664e-10,
+     "scheduled": 5000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed89": {
+     "completed": 5000,
+     "max_send_lateness_s": 7.144080882426351e-10,
+     "scheduled": 5000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed97": {
+     "completed": 5000,
+     "max_send_lateness_s": 9.235918696504086e-10,
+     "scheduled": 5000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed103": {
+     "completed": 10333,
+     "max_send_lateness_s": 3.9756287151249126e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed107": {
+     "completed": 10333,
+     "max_send_lateness_s": 4.902176442556083e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed11": {
+     "completed": 10333,
+     "max_send_lateness_s": 1.7325874068774283e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed29": {
+     "completed": 10333,
+     "max_send_lateness_s": 9.331415640190244e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed47": {
+     "completed": 10333,
+     "max_send_lateness_s": 7.257767720147967e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed83": {
+     "completed": 10333,
+     "max_send_lateness_s": 7.116796041373163e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed89": {
+     "completed": 10333,
+     "max_send_lateness_s": 4.802132025361061e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed97": {
+     "completed": 10333,
+     "max_send_lateness_s": 5.020410753786564e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed103": {
+     "completed": 10333,
+     "max_send_lateness_s": 4.5565684558823705e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed107": {
+     "completed": 10333,
+     "max_send_lateness_s": 1.2732925824820995e-11,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed11": {
+     "completed": 10333,
+     "max_send_lateness_s": 1.9872459233738482e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed29": {
+     "completed": 10333,
+     "max_send_lateness_s": 4.420144250616431e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed47": {
+     "completed": 10333,
+     "max_send_lateness_s": 2.5693225325085223e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed83": {
+     "completed": 10333,
+     "max_send_lateness_s": 9.404175216332078e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed89": {
+     "completed": 10333,
+     "max_send_lateness_s": 7.639755494892597e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed97": {
+     "completed": 10333,
+     "max_send_lateness_s": 2.5011104298755527e-10,
+     "scheduled": 10333,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed11": {
+     "completed": 2000,
+     "max_send_lateness_s": 7.150902092689648e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed29": {
+     "completed": 2000,
+     "max_send_lateness_s": 9.206928552885074e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed47": {
+     "completed": 2000,
+     "max_send_lateness_s": 6.029381438565906e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed83": {
+     "completed": 2000,
+     "max_send_lateness_s": 1.305124897044152e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed89": {
+     "completed": 2000,
+     "max_send_lateness_s": 1.7189449863508344e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    },
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed97": {
+     "completed": 2000,
+     "max_send_lateness_s": 6.562004273291677e-10,
+     "scheduled": 2000,
+     "unresolved": 0,
+     "unsent": 0
+    }
+   },
+   "runs_excluded": [],
+   "runs_not_opened": [],
+   "runs_used": [
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed29",
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed47",
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed83",
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed89",
+    "nvidia-campaign-v4-final-external3b-E5-MIX040-NATURAL_EOS-seed97",
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed29",
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed47",
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed83",
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed89",
+    "nvidia-campaign-v4-final-external3b-E5-MIX085-NATURAL_EOS-seed97",
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed29",
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed47",
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed83",
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed89",
+    "nvidia-campaign-v4-final-main7b-E3-RHO020-NATURAL_EOS-seed97",
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed29",
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed47",
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed83",
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed89",
+    "nvidia-campaign-v4-final-main7b-E3-RHO040-NATURAL_EOS-seed97",
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed29",
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed47",
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed83",
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed89",
+    "nvidia-campaign-v4-final-main7b-E3-RHO060-NATURAL_EOS-seed97",
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed29",
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed47",
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed83",
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed89",
+    "nvidia-campaign-v4-final-main7b-E3-RHO075-NATURAL_EOS-seed97",
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed103",
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed107",
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed29",
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed47",
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed83",
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed89",
+    "nvidia-campaign-v4-final-main7b-E3-RHO085-NATURAL_EOS-seed97",
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed103",
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed107",
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed29",
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed47",
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed83",
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed89",
+    "nvidia-campaign-v4-final-main7b-E3-RHO092-NATURAL_EOS-seed97",
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed29",
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed47",
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed83",
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed89",
+    "nvidia-campaign-v4-final-main7b-E6-BURST075-NATURAL_EOS-seed97"
+   ],
+   "sealed": {
+    "archive_sha256": "e4014579f8bd9039a8b2d711234e66d67ecf77ac7143fe4f279ef94b4868be13",
+    "campaign_id": "nvidia-campaign-v4-final",
+    "export_inventory_sha256": "7d77ffefe90bf263e60d32d39f821bd8a6685550588addf11341069f20e4f57b",
+    "external3b_manifest_sha256": "4f0389db44e3bff87768f8dc9adb44075c7d204d3ffa4ca5841f20102ae61802",
+    "external3b_receipt_sha256": "b6ad030970c81aedb9528d7e60b3b914989b7f47000b143b32a42be89a997943",
+    "main7b_manifest_sha256": "1b71212d166de8d8156de4b4f73bde31d6c799b7dcbb89446f9c489f65ca2e46",
+    "main7b_receipt_sha256": "1fc85562857b5b02460cb7714b7d0593bd117a2580f6621292bc04c493c2a8b0",
+    "sealed_final_inventory_sha256": "c2a7fcd33ff5175c4face980f8effb2655360332fa9e9fae6c782c9371ca2436",
+    "source_ledger_sha256": "d5492ed7885aa3a2442ef7c7cc9e501541e25d30e665c0cd8f7b44e920c1c97a"
+   }
+  },
+  "argv": [
+   "evaluate",
+   "--manifest",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/manifest.json",
+   "--receipt",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/freeze-receipt.json",
+   "--receipt-sha256",
+   "1fc85562857b5b02460cb7714b7d0593bd117a2580f6621292bc04c493c2a8b0",
+   "--manifest-3b",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-3b/model-freeze/manifest.json",
+   "--receipt-3b",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-3b/model-freeze/freeze-receipt.json",
+   "--receipt-3b-sha256",
+   "b6ad030970c81aedb9528d7e60b3b914989b7f47000b143b32a42be89a997943",
+   "--campaign-dir",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final",
+   "--copy-receipt",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final.copy-receipt.json",
+   "--asset-root",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final/workload",
+   "--final-config",
+   "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-final.toml",
+   "--opening-log",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final.final-opening-log.jsonl",
+   "--dev-campaign-dir",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev",
+   "--dev-config",
+   "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev.toml",
+   "--dev-asset-root",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev/workload",
+   "--rehearsal",
+   "--out",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/evaluate"
+  ],
+  "ledger_sha256": "d5492ed7885aa3a2442ef7c7cc9e501541e25d30e665c0cd8f7b44e920c1c97a",
+  "manifest_3b_sha256": "4f0389db44e3bff87768f8dc9adb44075c7d204d3ffa4ca5841f20102ae61802",
+  "manifest_sha256": "1b71212d166de8d8156de4b4f73bde31d6c799b7dcbb89446f9c489f65ca2e46",
+  "opening": {
+   "event": "OPENED",
+   "line_sha256": "9ab8bd15c44e2df0bf8cf285b5e5032a9cbfa86f79ab61467889eaa09f3ee504",
+   "time_utc": "2026-12-18T18:51:57.985384+00:00"
+  },
+  "outputs": {
+   "e5-evaluation-v4.json": "56de9ffd00863a9e8cd3f2e2a6e7bb76d1bd34aca975e621cf49e7ff0e3a3b5e",
+   "final-evaluation-v4.json": "22cb57e026f4d03cbcceb1d39d8166ea2c62a965d9acba133517598fa20efa00"
+  },
+  "receipt_sha256": "1fc85562857b5b02460cb7714b7d0593bd117a2580f6621292bc04c493c2a8b0",
+  "rehearsal": true
+ },
+ "final_report_path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/evaluate/final-evaluation-v4.json",
+ "final_schedule_hashes_path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/final-schedule-hashes.json",
+ "fit_3b": {
+  "argv": [
+   "fit-dev",
+   "--campaign-dir",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev-3b",
+   "--asset-root",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev-3b/workload",
+   "--config",
+   "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev-3b.toml",
+   "--model-id",
+   "external3b",
+   "--parent-manifest",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/manifest.json",
+   "--parent-receipt",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/freeze-receipt.json",
+   "--parent-receipt-sha256",
+   "1fc85562857b5b02460cb7714b7d0593bd117a2580f6621292bc04c493c2a8b0",
+   "--rehearsal",
+   "--out",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-3b"
+  ],
+  "dev_fit_path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-3b/dev-fit.json",
+  "dev_fit_sha256": "87a535139250cf57ab0dff00d9bbd1e301a7cf0be0205d4a4b34e315f2c7be4c",
+  "model_id": "external3b",
+  "mu_hat_check": {
+   "mu_hat_status": "QUALIFIED",
+   "null_levels_c": [],
+   "rule": "reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block (P1); L1 / L1-const become NOT_EVALUATED_NO_MU_HAT and H1 / H4 NOT_EVALUATED. Reported, not refused: the decision is the researcher's",
+   "status": "COMPLETE"
+  },
+  "parent_manifest_sha256": "1b71212d166de8d8156de4b4f73bde31d6c799b7dcbb89446f9c489f65ca2e46",
+  "rehearsal": true
+ },
+ "fit_7b": {
+  "argv": [
+   "fit-dev",
+   "--campaign-dir",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev",
+   "--asset-root",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev/workload",
+   "--config",
+   "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev.toml",
+   "--model-id",
+   "main7b",
+   "--rehearsal",
+   "--out",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-7b"
+  ],
+  "dev_fit_path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-7b/dev-fit.json",
+  "dev_fit_sha256": "38cfab0fc6b07edd372420484ca6fbdc2ea3e643b962125bbb4446fe7d850f59",
+  "model_id": "main7b",
+  "mu_hat_check": {
+   "mu_hat_status": "QUALIFIED",
+   "null_levels_c": [],
+   "rule": "reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block (P1); L1 / L1-const become NOT_EVALUATED_NO_MU_HAT and H1 / H4 NOT_EVALUATED. Reported, not refused: the decision is the researcher's",
+   "status": "COMPLETE"
+  },
+  "parent_manifest_sha256": null,
+  "rehearsal": true
+ },
+ "freeze_3b": {
+  "argv": [
+   "freeze-3b",
+   "--dev-fit",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-3b/dev-fit.json",
+   "--dev-fit-sha256",
+   "87a535139250cf57ab0dff00d9bbd1e301a7cf0be0205d4a4b34e315f2c7be4c",
+   "--parent-manifest",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/manifest.json",
+   "--parent-receipt",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/freeze-receipt.json",
+   "--parent-receipt-sha256",
+   "1fc85562857b5b02460cb7714b7d0593bd117a2580f6621292bc04c493c2a8b0",
+   "--campaign-dir",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev-3b",
+   "--asset-root",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev-3b/workload",
+   "--config",
+   "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev-3b.toml",
+   "--wp5-contract",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/wp5-contract.json",
+   "--final-config",
+   "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-final.toml",
+   "--final-schedule-hashes",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/final-schedule-hashes.json",
+   "--sealed-final-inventory-sha256",
+   "c2a7fcd33ff5175c4face980f8effb2655360332fa9e9fae6c782c9371ca2436",
+   "--rehearsal",
+   "--out",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-3b"
+  ],
+  "dev_fit_sha256": "87a535139250cf57ab0dff00d9bbd1e301a7cf0be0205d4a4b34e315f2c7be4c",
+  "final_schedule_hashes_file_sha256": "006032af43f17edf722df02c72eda68ccbc39c212d49ba66713cc43297c202c1",
+  "model_freeze": {
+   "manifest_path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-3b/model-freeze/manifest.json",
+   "manifest_sha256": "4f0389db44e3bff87768f8dc9adb44075c7d204d3ffa4ca5841f20102ae61802",
+   "receipt_path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-3b/model-freeze/freeze-receipt.json",
+   "receipt_sha256": "b6ad030970c81aedb9528d7e60b3b914989b7f47000b143b32a42be89a997943"
+  },
+  "model_id": "external3b",
+  "mu_hat_check": {
+   "mu_hat_status": "QUALIFIED",
+   "null_levels_c": [],
+   "rule": "reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block (P1); L1 / L1-const become NOT_EVALUATED_NO_MU_HAT and H1 / H4 NOT_EVALUATED. Reported, not refused: the decision is the researcher's",
+   "status": "COMPLETE"
+  },
+  "parent_manifest_sha256": "1b71212d166de8d8156de4b4f73bde31d6c799b7dcbb89446f9c489f65ca2e46",
+  "rehearsal": true,
+  "wp5_contract_file_sha256": "d285e7fdfaf1fd2e2c676e4fd9fcdb384f8688563fcbce336add33cb2617923c"
+ },
+ "freeze_7b": {
+  "argv": [
+   "freeze",
+   "--dev-fit",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-7b/dev-fit.json",
+   "--dev-fit-sha256",
+   "38cfab0fc6b07edd372420484ca6fbdc2ea3e643b962125bbb4446fe7d850f59",
+   "--campaign-dir",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev",
+   "--asset-root",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev/workload",
+   "--config",
+   "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev.toml",
+   "--wp5-contract",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/wp5-contract.json",
+   "--final-config",
+   "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-final.toml",
+   "--final-schedule-hashes",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/final-schedule-hashes.json",
+   "--sealed-final-inventory-sha256",
+   "c2a7fcd33ff5175c4face980f8effb2655360332fa9e9fae6c782c9371ca2436",
+   "--rehearsal",
+   "--out",
+   "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b"
+  ],
+  "dev_fit_sha256": "38cfab0fc6b07edd372420484ca6fbdc2ea3e643b962125bbb4446fe7d850f59",
+  "final_schedule_hashes_file_sha256": "006032af43f17edf722df02c72eda68ccbc39c212d49ba66713cc43297c202c1",
+  "g5_outcome": "FAIL",
+  "g5_report": {
+   "path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/g5/selection-adequacy-v4.json",
+   "sha256": "a801d9f0698ffd27ff31a8fb66216b7fe5f47eb8014a7f87669e61348ae2f002"
+  },
+  "h1b_report_file_sha256": null,
+  "model_freeze": {
+   "manifest_path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/manifest.json",
+   "manifest_sha256": "1b71212d166de8d8156de4b4f73bde31d6c799b7dcbb89446f9c489f65ca2e46",
+   "receipt_path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/freeze-receipt.json",
+   "receipt_sha256": "1fc85562857b5b02460cb7714b7d0593bd117a2580f6621292bc04c493c2a8b0"
+  },
+  "model_id": "main7b",
+  "mu_hat_check": {
+   "mu_hat_status": "QUALIFIED",
+   "null_levels_c": [],
+   "rule": "reviewer ruling 2026-12-08 Q33 (f): a null in mu_hat_used is a stop-and-ask point before the FINAL block (P1); L1 / L1-const become NOT_EVALUATED_NO_MU_HAT and H1 / H4 NOT_EVALUATED. Reported, not refused: the decision is the researcher's",
+   "status": "COMPLETE"
+  },
+  "rehearsal": true,
+  "wp5_contract_dev_check": {
+   "reason": "S11 synthetic contract: no DEV record to compare",
+   "status": "NOT_COMPARED_SYNTHETIC"
+  },
+  "wp5_contract_file_sha256": "d285e7fdfaf1fd2e2c676e4fd9fcdb384f8688563fcbce336add33cb2617923c"
+ },
+ "opening_log": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final.final-opening-log.jsonl",
+ "seconds": {
+  "total": 39709.415111500304,
+  "trees": 24.62511520832777
+ },
+ "seeds_override": null,
+ "sizes": {
+  "*": null
+ },
+ "steps": [
+  {
+   "argv": [
+    "fit-dev",
+    "--campaign-dir",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev",
+    "--asset-root",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev/workload",
+    "--config",
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev.toml",
+    "--model-id",
+    "main7b",
+    "--rehearsal",
+    "--out",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-7b"
+   ],
+   "cmd": "fit-dev",
+   "exit_code": 0,
+   "out": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-7b",
+   "seconds": 2062.1783963339403
+  },
+  {
+   "argv": [
+    "freeze",
+    "--dev-fit",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-7b/dev-fit.json",
+    "--dev-fit-sha256",
+    "38cfab0fc6b07edd372420484ca6fbdc2ea3e643b962125bbb4446fe7d850f59",
+    "--campaign-dir",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev",
+    "--asset-root",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev/workload",
+    "--config",
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev.toml",
+    "--wp5-contract",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/wp5-contract.json",
+    "--final-config",
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-final.toml",
+    "--final-schedule-hashes",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/final-schedule-hashes.json",
+    "--sealed-final-inventory-sha256",
+    "c2a7fcd33ff5175c4face980f8effb2655360332fa9e9fae6c782c9371ca2436",
+    "--rehearsal",
+    "--out",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b"
+   ],
+   "cmd": "freeze",
+   "exit_code": 0,
+   "out": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b",
+   "seconds": 30309.667705417145
+  },
+  {
+   "argv": [
+    "fit-dev",
+    "--campaign-dir",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev-3b",
+    "--asset-root",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev-3b/workload",
+    "--config",
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev-3b.toml",
+    "--model-id",
+    "external3b",
+    "--parent-manifest",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/manifest.json",
+    "--parent-receipt",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/freeze-receipt.json",
+    "--parent-receipt-sha256",
+    "1fc85562857b5b02460cb7714b7d0593bd117a2580f6621292bc04c493c2a8b0",
+    "--rehearsal",
+    "--out",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-3b"
+   ],
+   "cmd": "fit-dev",
+   "exit_code": 0,
+   "out": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-3b",
+   "seconds": 134.48839679080993
+  },
+  {
+   "argv": [
+    "freeze-3b",
+    "--dev-fit",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/fit-3b/dev-fit.json",
+    "--dev-fit-sha256",
+    "87a535139250cf57ab0dff00d9bbd1e301a7cf0be0205d4a4b34e315f2c7be4c",
+    "--parent-manifest",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/manifest.json",
+    "--parent-receipt",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/freeze-receipt.json",
+    "--parent-receipt-sha256",
+    "1fc85562857b5b02460cb7714b7d0593bd117a2580f6621292bc04c493c2a8b0",
+    "--campaign-dir",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev-3b",
+    "--asset-root",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev-3b/workload",
+    "--config",
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev-3b.toml",
+    "--wp5-contract",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/wp5-contract.json",
+    "--final-config",
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-final.toml",
+    "--final-schedule-hashes",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/final-schedule-hashes.json",
+    "--sealed-final-inventory-sha256",
+    "c2a7fcd33ff5175c4face980f8effb2655360332fa9e9fae6c782c9371ca2436",
+    "--rehearsal",
+    "--out",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-3b"
+   ],
+   "cmd": "freeze-3b",
+   "exit_code": 0,
+   "out": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-3b",
+   "seconds": 1.3051938340067863
+  },
+  {
+   "argv": [
+    "evaluate",
+    "--manifest",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/manifest.json",
+    "--receipt",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-7b/model-freeze/freeze-receipt.json",
+    "--receipt-sha256",
+    "1fc85562857b5b02460cb7714b7d0593bd117a2580f6621292bc04c493c2a8b0",
+    "--manifest-3b",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-3b/model-freeze/manifest.json",
+    "--receipt-3b",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/freeze-3b/model-freeze/freeze-receipt.json",
+    "--receipt-3b-sha256",
+    "b6ad030970c81aedb9528d7e60b3b914989b7f47000b143b32a42be89a997943",
+    "--campaign-dir",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final",
+    "--copy-receipt",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final.copy-receipt.json",
+    "--asset-root",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final/workload",
+    "--final-config",
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-final.toml",
+    "--opening-log",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final.final-opening-log.jsonl",
+    "--dev-campaign-dir",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev",
+    "--dev-config",
+    "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev.toml",
+    "--dev-asset-root",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev/workload",
+    "--rehearsal",
+    "--out",
+    "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/evaluate"
+   ],
+   "cmd": "evaluate",
+   "exit_code": 0,
+   "out": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/evaluate",
+   "seconds": 7174.675007124897
+  }
+ ],
+ "trees": {
+  "dev": {
+   "asset_root": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev/workload",
+   "campaign_dir": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev",
+   "campaign_id": "nvidia-campaign-v4-dev",
+   "config": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev.toml",
+   "deadline_grid_ms": {
+    "main7b": [
+     9223.79574,
+     13104.624286,
+     13369.390541,
+     26738.781081
+    ]
+   },
+   "lambda_cap_rps": {
+    "main7b": 1.5273499992405521
+   },
+   "runs": 44,
+   "sealed_final_inventory_sha256": null
+  },
+  "dev-3b": {
+   "asset_root": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev-3b/workload",
+   "campaign_dir": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-dev-3b",
+   "campaign_id": "nvidia-campaign-v4-dev-3b",
+   "config": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev-3b.toml",
+   "deadline_grid_ms": {
+    "external3b": [
+     9130.705991,
+     13080.611567,
+     13297.115464,
+     26594.230929
+    ],
+    "main7b": [
+     9223.79574,
+     13104.624286,
+     13369.390541,
+     26738.781081
+    ]
+   },
+   "lambda_cap_rps": {
+    "external3b": 1.5273499992405521,
+    "main7b": 1.5273499992405521
+   },
+   "runs": 20,
+   "sealed_final_inventory_sha256": null
+  },
+  "final": {
+   "asset_root": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final/workload",
+   "campaign_dir": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/trees/nvidia-campaign-v4-final",
+   "campaign_id": "nvidia-campaign-v4-final",
+   "config": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-final.toml",
+   "deadline_grid_ms": {
+    "external3b": [
+     9130.705991,
+     13080.611567,
+     13297.115464,
+     26594.230929
+    ],
+    "main7b": [
+     9223.79574,
+     13104.624286,
+     13369.390541,
+     26738.781081
+    ]
+   },
+   "lambda_cap_rps": {
+    "external3b": 1.5273499992405521,
+    "main7b": 1.5273499992405521
+   },
+   "runs": 58,
+   "sealed_final_inventory_sha256": "c2a7fcd33ff5175c4face980f8effb2655360332fa9e9fae6c782c9371ca2436"
+  }
+ },
+ "world": "WP",
+ "wp5_contract_note": "S11 synthetic world contract: K = 16 hard-coded (the world's known K), capacity_workload_sha256 = the world's asset manifest, synthetic release_json_sha256 / decision_record_sha256; not from pipeline_v4 wp5-contract, never used by a rehearsal (R2) or the rental",
+ "wp5_contract_path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/wp-signed/chain/wp5-contract.json",
+ "wp5_contract_synthetic": true
+}

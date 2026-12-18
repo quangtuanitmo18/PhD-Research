@@ -1,0 +1,2 @@
+285f486713869fab75f0d5815349f42d224e3d61611144195ab709db983dff6b  ./fit-7b/dev-fit.json
+33a30224c4a69251f4d33fc00ed874f55b72a6f0b8140d1daceb9328f0d8e1c3  ./freeze-7b/model-freeze/manifest.json

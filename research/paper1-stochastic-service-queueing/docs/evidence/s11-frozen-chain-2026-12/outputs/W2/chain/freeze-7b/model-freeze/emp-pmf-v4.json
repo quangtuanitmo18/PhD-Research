@@ -1,0 +1,1 @@
+{"reason":"M3-empPMF fit failed at the 7B freeze: fit_emp_pmf_v4: the rows mix output caps M [32, 128, 256, 512]; one cap is required","record":"reviewer ruling 2026-12-08 Q32 (d): fitted once at the 7B freeze, checked at FINAL","schema_version":"paper1-m3-emppmf-freeze-record-v1","status":"NOT_EVALUATED"}

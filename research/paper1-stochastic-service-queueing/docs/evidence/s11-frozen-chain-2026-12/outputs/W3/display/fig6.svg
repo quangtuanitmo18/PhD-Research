@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="458" font-family="sans-serif">
+<rect x="70" y="50" width="520" height="280" fill="none" stroke="#888"/>
+<text x="330.0" y="42.0" font-size="12" text-anchor="middle">Fig. 6. CDF of T at ρ_nom 0.92 (synthetic rehearsal)</text>
+<text x="330.0" y="360.0" font-size="10" text-anchor="middle">T (s)</text>
+<text x="32.0" y="190.0" font-size="10" text-anchor="middle" transform="rotate(-90 32.0 190.0)">P(T ≤ t)</text>
+<text x="70.0" y="343.0" font-size="9" text-anchor="middle">0</text>
+<text x="200.0" y="343.0" font-size="9" text-anchor="middle">4.78</text>
+<text x="330.0" y="343.0" font-size="9" text-anchor="middle">9.57</text>
+<text x="460.0" y="343.0" font-size="9" text-anchor="middle">14.3</text>
+<text x="590.0" y="343.0" font-size="9" text-anchor="middle">19.1</text>
+<text x="66.0" y="333.0" font-size="9" text-anchor="end">0</text>
+<text x="66.0" y="263.0" font-size="9" text-anchor="end">0.25</text>
+<text x="66.0" y="193.0" font-size="9" text-anchor="end">0.5</text>
+<text x="66.0" y="123.0" font-size="9" text-anchor="end">0.75</text>
+<text x="66.0" y="53.0" font-size="9" text-anchor="end">1</text>
+<polyline points="119.4,268.3 274.0,134.5 283.5,130.7 430.9,64.0 497.1,65.6 503.0,52.8" fill="none" stroke="#000000" data-series="cdf-measured"/>
+<circle cx="119.4" cy="268.3" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 1.82 s, 0.22</title></circle>
+<circle cx="274.0" cy="134.5" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 7.51 s, 0.698</title></circle>
+<circle cx="283.5" cy="130.7" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 7.86 s, 0.712</title></circle>
+<circle cx="430.9" cy="64.0" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 13.3 s, 0.95</title></circle>
+<circle cx="497.1" cy="65.6" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 15.7 s, 0.944</title></circle>
+<circle cx="503.0" cy="52.8" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 15.9 s, 0.99</title></circle>
+<polyline points="274.0,109.9 403.9,64.0 542.7,52.8" fill="none" stroke="#2ca02c" data-series="cdf-L1"/>
+<circle cx="274.0" cy="109.9" r="3.5" fill="#2ca02c" data-series="cdf-pt-L1"><title>L1: 7.51 s, 0.786</title></circle>
+<circle cx="403.9" cy="64.0" r="3.5" fill="#2ca02c" data-series="cdf-pt-L1"><title>L1: 12.3 s, 0.95</title></circle>
+<circle cx="542.7" cy="52.8" r="3.5" fill="#2ca02c" data-series="cdf-pt-L1"><title>L1: 17.4 s, 0.99</title></circle>
+<polyline points="274.0,92.7 346.4,64.0 399.3,52.8" fill="none" stroke="#d62728" data-series="cdf-M3-online"/>
+<circle cx="274.0" cy="92.7" r="3.5" fill="#d62728" data-series="cdf-pt-M3-online"><title>M3-online: 7.51 s, 0.848</title></circle>
+<circle cx="346.4" cy="64.0" r="3.5" fill="#d62728" data-series="cdf-pt-M3-online"><title>M3-online: 10.2 s, 0.95</title></circle>
+<circle cx="399.3" cy="52.8" r="3.5" fill="#d62728" data-series="cdf-pt-M3-online"><title>M3-online: 12.1 s, 0.99</title></circle>
+<polyline points="274.0,110.4 376.2,64.0 439.6,52.8" fill="none" stroke="#9467bd" data-series="cdf-M3-oracle"/>
+<circle cx="274.0" cy="110.4" r="3.5" fill="#9467bd" data-series="cdf-pt-M3-oracle"><title>M3-oracle: 7.51 s, 0.784</title></circle>
+<circle cx="376.2" cy="64.0" r="3.5" fill="#9467bd" data-series="cdf-pt-M3-oracle"><title>M3-oracle: 11.3 s, 0.95</title></circle>
+<circle cx="439.6" cy="52.8" r="3.5" fill="#9467bd" data-series="cdf-pt-M3-oracle"><title>M3-oracle: 13.6 s, 0.99</title></circle>
+<text x="70.0" y="380.0" font-size="10" text-anchor="start" fill="#000000">measured (Q2)</text>
+<text x="200.0" y="380.0" font-size="10" text-anchor="start" fill="#2ca02c">L1</text>
+<text x="330.0" y="380.0" font-size="10" text-anchor="start" fill="#d62728">M3-online</text>
+<text x="460.0" y="380.0" font-size="10" text-anchor="start" fill="#9467bd">M3-oracle</text>
+<text x="20" y="400.0" font-size="10">pooled over 8 FINAL runs at ρ_nom 0.92 (λ = 4.41 rps), equal weight per run; descriptive</text>
+<text x="20" y="416.0" font-size="10">points: P(T ≤ d) at the deadline grid (measured) and at d0, p95 and p99 of T</text>
+<text x="20" y="432.0" font-size="10">M3: G5 FAIL (OPEN-DEV:RHO040:calibration_coverage=FAIL; OPEN-DEV:RHO040:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO075:deadline_completion_probability=FAIL; OPEN-DEV:RHO075:mean_latency=INCONCLUSIVE; OPEN-DEV:RHO075:residual_diagnostics=FAIL; OPEN-DEV:RHO092:deadline_completion_probability=FAIL; OPEN-DEV:RHO092:mean_latency=FAIL; OPEN-DEV:RHO092:p95_latency=INCONCLUSIVE; OPEN-DEV:RHO092:residual_diagnostics=FAIL)</text>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="490" font-family="sans-serif">
+<rect x="70" y="50" width="520" height="280" fill="none" stroke="#888"/>
+<text x="330.0" y="42.0" font-size="12" text-anchor="middle">Fig. 6. CDF of T at ρ_nom 0.92 (synthetic rehearsal)</text>
+<text x="330.0" y="360.0" font-size="10" text-anchor="middle">T (s)</text>
+<text x="32.0" y="190.0" font-size="10" text-anchor="middle" transform="rotate(-90 32.0 190.0)">P(T ≤ t)</text>
+<text x="70.0" y="343.0" font-size="9" text-anchor="middle">0</text>
+<text x="200.0" y="343.0" font-size="9" text-anchor="middle">4.9</text>
+<text x="330.0" y="343.0" font-size="9" text-anchor="middle">9.8</text>
+<text x="460.0" y="343.0" font-size="9" text-anchor="middle">14.7</text>
+<text x="590.0" y="343.0" font-size="9" text-anchor="middle">19.6</text>
+<text x="66.0" y="333.0" font-size="9" text-anchor="end">0</text>
+<text x="66.0" y="263.0" font-size="9" text-anchor="end">0.25</text>
+<text x="66.0" y="193.0" font-size="9" text-anchor="end">0.5</text>
+<text x="66.0" y="123.0" font-size="9" text-anchor="end">0.75</text>
+<text x="66.0" y="53.0" font-size="9" text-anchor="end">1</text>
+<polyline points="115.3,267.5 224.6,149.9 274.4,115.1 408.8,64.0 478.8,57.8 542.7,52.8" fill="none" stroke="#000000" data-series="cdf-measured"/>
+<circle cx="115.3" cy="267.5" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 1.71 s, 0.223</title></circle>
+<circle cx="224.6" cy="149.9" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 5.83 s, 0.643</title></circle>
+<circle cx="274.4" cy="115.1" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 7.71 s, 0.768</title></circle>
+<circle cx="408.8" cy="64.0" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 12.8 s, 0.95</title></circle>
+<circle cx="478.8" cy="57.8" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 15.4 s, 0.972</title></circle>
+<circle cx="542.7" cy="52.8" r="3.5" fill="#000000" data-series="cdf-pt-measured"><title>measured (Q2): 17.8 s, 0.99</title></circle>
+<polyline points="224.6,116.2 353.8,64.0 485.1,52.8" fill="none" stroke="#2ca02c" data-series="cdf-L1"/>
+<circle cx="224.6" cy="116.2" r="3.5" fill="#2ca02c" data-series="cdf-pt-L1"><title>L1: 5.83 s, 0.764</title></circle>
+<circle cx="353.8" cy="64.0" r="3.5" fill="#2ca02c" data-series="cdf-pt-L1"><title>L1: 10.7 s, 0.95</title></circle>
+<circle cx="485.1" cy="52.8" r="3.5" fill="#2ca02c" data-series="cdf-pt-L1"><title>L1: 15.7 s, 0.99</title></circle>
+<text x="70.0" y="380.0" font-size="10" text-anchor="start" fill="#000000">measured (Q2)</text>
+<text x="200.0" y="380.0" font-size="10" text-anchor="start" fill="#2ca02c">L1</text>
+<text x="330.0" y="380.0" font-size="10" text-anchor="start" fill="#d62728">M3-online</text>
+<text x="460.0" y="380.0" font-size="10" text-anchor="start" fill="#9467bd">M3-oracle</text>
+<text x="20" y="400.0" font-size="10">pooled over 8 FINAL runs at ρ_nom 0.92 (λ = 4.41 rps), equal weight per run; descriptive</text>
+<text x="20" y="416.0" font-size="10">points: P(T ≤ d) at the deadline grid (measured) and at d0, p95 and p99 of T</text>
+<text x="20" y="432.0" font-size="10">M3: G5 not evaluated (UNSUPPORTED_NO_ELIGIBLE_KERNEL: G5 is computed on the frozen kernel and FROZEN_WP5 contract; no eligible kernel (select_service_family_v4 step 3; record 2 of 2026-12-07 §1.1): no M3 is frozen (reviewer ruling 2026-12-08 Q30))</text>
+<text x="20" y="448.0" font-size="10">M3-online: not evaluated: no eligible kernel</text>
+<text x="20" y="464.0" font-size="10">M3-oracle: not evaluated: no eligible kernel</text>
+</svg>

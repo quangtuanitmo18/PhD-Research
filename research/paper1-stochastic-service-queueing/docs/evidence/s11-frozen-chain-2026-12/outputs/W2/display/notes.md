@@ -1,0 +1,20 @@
+- G5 (diagnostic, beside the M3 rows): G5 FAIL (OPEN-DEV:RHO040:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO040:mean_latency=INCONCLUSIVE; OPEN-DEV:RHO075:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO075:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:mean_latency=INCONCLUSIVE; OPEN-DEV:RHO075:residual_diagnostics=FAIL; OPEN-DEV:RHO092:deadline_completion_probability=FAIL; OPEN-DEV:RHO092:mean_latency=FAIL; OPEN-DEV:RHO092:p95_latency=INCONCLUSIVE; OPEN-DEV:RHO092:residual_diagnostics=FAIL)
+- No M3 claim beyond the FINAL figures; they carry the label: G5 FAIL (OPEN-DEV:RHO040:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO040:mean_latency=INCONCLUSIVE; OPEN-DEV:RHO075:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO075:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:mean_latency=INCONCLUSIVE; OPEN-DEV:RHO075:residual_diagnostics=FAIL; OPEN-DEV:RHO092:deadline_completion_probability=FAIL; OPEN-DEV:RHO092:mean_latency=FAIL; OPEN-DEV:RHO092:p95_latency=INCONCLUSIVE; OPEN-DEV:RHO092:residual_diagnostics=FAIL)
+- H1: UNDECIDED
+- H1b: NOT_EVALUATED
+- H1b: NOT_EVALUATED (no H1b direction recorded in the freeze)
+- H2: HOLDS
+- H4: HOLDS (loads with the interval below 0: 3; loads without an interval: 0)
+- RQ3: REPORTED
+- limitation: M3-online and M3-oracle call the kernel for the same attempts in the same (FCFS) order, once per attempt per replication: the simulation has no timeout or abandonment (the 300 s limit of R6.4 is applied to the simulated T afterwards). One case breaks this: when the frozen max_supported_c_adm is below K, the different S draws of the two variants can take one variant, and not the other, to a post-decision C_adm above max_supported_c_adm; that variant stops (no kernel call for the later attempts) and the run has no number for it (UNSUPPORTED_STATE_OUT_OF_SUPPORT), so H2 has no Delta for that run. Recorded as a limitation (reviewer ruling 2026-12-08 Q32 c point 3); no fix.
+- L1: λ_max(0.80) ≥ 2.88 rps (upper end of the PASS load range)
+- L1: λ_max(0.90) ≥ 2.88 rps (upper end of the PASS load range)
+- L1-const: λ_max(0.80) ≥ 4.07 rps (upper end of the PASS load range)
+- L1-const: λ_max(0.90) not reported (TARGET_NOT_MET_IN_RANGE)
+- pooled CRPS over the E3 runs only; E6 is reported per cell (descriptive)
+- E3:0.20: 0 attempt(s) not completed within 300 s (a miss)
+- E3:0.40: 0 attempt(s) not completed within 300 s (a miss)
+- E3:0.60: 0 attempt(s) not completed within 300 s (a miss)
+- E3:0.75: 0 attempt(s) not completed within 300 s (a miss)
+- E3:0.85: 0 attempt(s) not completed within 300 s (a miss)
+- E3:0.92: 0 attempt(s) not completed within 300 s (a miss)

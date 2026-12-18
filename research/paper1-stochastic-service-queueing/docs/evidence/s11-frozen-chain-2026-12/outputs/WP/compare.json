@@ -1,0 +1,773 @@
+{
+ "a3": {
+  "not_gated": [
+   {
+    "cell": "0.20:1000",
+    "key": "L1-const:deadline"
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "L1-const:mean"
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "L1-const:p95"
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "L1-const:p99"
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "L1-const:deadline"
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "L1-const:mean"
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "L1-const:p95"
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "L1-const:p99"
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "L1-const:deadline"
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "L1-const:mean"
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "L1-const:p95"
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "L1-const:p99"
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "L1-const:deadline"
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "L1-const:mean"
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "L1-const:p95"
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "L1-const:p99"
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "L1-const:deadline"
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "L1-const:mean"
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "L1-const:p95"
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "L1-const:p99"
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "L1-const:deadline"
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "L1-const:mean"
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "L1-const:p95"
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "L1-const:p99"
+   }
+  ],
+  "rows": [
+   {
+    "cell": "0.20:1000",
+    "key": "L1:deadline",
+    "planning_hw": 0.003167426768042378,
+    "ratio": 1.4977952568073205,
+    "s11_hw": 0.004744156789458415,
+    "stop": false
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "L1:mean",
+    "planning_hw": 0.014935969426896371,
+    "ratio": 0.6220560000464986,
+    "s11_hw": 0.009291009398511952,
+    "stop": false
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "L1:p95",
+    "planning_hw": 0.01630168257394242,
+    "ratio": 1.028127945458001,
+    "s11_hw": 0.01676021541225592,
+    "stop": false
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "L1:p99",
+    "planning_hw": 0.052511744321464514,
+    "ratio": 0.4389908092426506,
+    "s11_hw": 0.02305217313442287,
+    "stop": false
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "M3-online:deadline",
+    "planning_hw": 0.002548264035748499,
+    "ratio": 1.982503855978879,
+    "s11_hw": 0.005051943276923699,
+    "stop": true
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "M3-online:mean",
+    "planning_hw": 0.010760344996108513,
+    "ratio": 1.0752602757624488,
+    "s11_hw": 0.011570171527814727,
+    "stop": false
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "M3-online:p95",
+    "planning_hw": 0.004991508082292909,
+    "ratio": 1.0948799365265673,
+    "s11_hw": 0.005465102052312708,
+    "stop": false
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "M3-online:p99",
+    "planning_hw": 0.007807178144924839,
+    "ratio": 1.4307013393072159,
+    "s11_hw": 0.011169740228153993,
+    "stop": false
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "M3-oracle:deadline",
+    "planning_hw": 0.0033158636513818803,
+    "ratio": 1.536831511638079,
+    "s11_hw": 0.005095923747738975,
+    "stop": true
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "M3-oracle:mean",
+    "planning_hw": 0.0007609856317265363,
+    "ratio": 3.0137587830353874,
+    "s11_hw": 0.0022934271313795815,
+    "stop": true
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "M3-oracle:p95",
+    "planning_hw": 0.007512981700854028,
+    "ratio": 0.5757415131873088,
+    "s11_hw": 0.004325535452998259,
+    "stop": false
+   },
+   {
+    "cell": "0.20:1000",
+    "key": "M3-oracle:p99",
+    "planning_hw": 0.00996574574593172,
+    "ratio": 1.0516497458518799,
+    "s11_hw": 0.010480473980933547,
+    "stop": false
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "L1:deadline",
+    "planning_hw": 0.016303531821529937,
+    "ratio": 1.550765739009033,
+    "s11_hw": 0.02528295857367216,
+    "stop": true
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "L1:mean",
+    "planning_hw": 0.013891874849675585,
+    "ratio": 2.117287496943122,
+    "s11_hw": 0.02941309292831673,
+    "stop": true
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "L1:p95",
+    "planning_hw": 0.021504733601742463,
+    "ratio": 0.7248632970124493,
+    "s11_hw": 0.015587992099933445,
+    "stop": false
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "L1:p99",
+    "planning_hw": 0.05261891738851479,
+    "ratio": 0.9804862806308918,
+    "s11_hw": 0.05159212660108903,
+    "stop": false
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "M3-online:deadline",
+    "planning_hw": 0.010819415498891205,
+    "ratio": 2.0314020462150753,
+    "s11_hw": 0.021978582783298693,
+    "stop": true
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "M3-online:mean",
+    "planning_hw": 0.015245040337479634,
+    "ratio": 1.7224219904436422,
+    "s11_hw": 0.026258392722475286,
+    "stop": true
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "M3-online:p95",
+    "planning_hw": 0.008015932568373626,
+    "ratio": 1.0827355668436238,
+    "s11_hw": 0.008679135293198283,
+    "stop": false
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "M3-online:p99",
+    "planning_hw": 0.011834662985343327,
+    "ratio": 1.6805146271339189,
+    "s11_hw": 0.019888324254069834,
+    "stop": true
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "M3-oracle:deadline",
+    "planning_hw": 0.008157971441287425,
+    "ratio": 2.071384781991557,
+    "s11_hw": 0.0168982978954045,
+    "stop": true
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "M3-oracle:mean",
+    "planning_hw": 0.0011864515604243428,
+    "ratio": 3.290361151733196,
+    "s11_hw": 0.003903854122833488,
+    "stop": true
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "M3-oracle:p95",
+    "planning_hw": 0.007294418005663281,
+    "ratio": 0.6871981236299004,
+    "s11_hw": 0.005012710366463967,
+    "stop": false
+   },
+   {
+    "cell": "0.40:1000",
+    "key": "M3-oracle:p99",
+    "planning_hw": 0.007132546595812025,
+    "ratio": 2.5634869621851384,
+    "s11_hw": 0.018284190205542117,
+    "stop": true
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "L1:deadline",
+    "planning_hw": 0.016475447475290842,
+    "ratio": 0.6649628330688255,
+    "s11_hw": 0.010955560229246028,
+    "stop": false
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "L1:mean",
+    "planning_hw": 0.01642457526106497,
+    "ratio": 0.8643834214846309,
+    "s11_hw": 0.014197130560591163,
+    "stop": false
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "L1:p95",
+    "planning_hw": 0.028120306087355818,
+    "ratio": 0.8874750151958894,
+    "s11_hw": 0.02495606907218917,
+    "stop": false
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "L1:p99",
+    "planning_hw": 0.08378260385408162,
+    "ratio": 0.7184358275519342,
+    "s11_hw": 0.060192424334363004,
+    "stop": false
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "M3-online:deadline",
+    "planning_hw": 0.01378864600637362,
+    "ratio": 0.8236312866717207,
+    "s11_hw": 0.011356760251690388,
+    "stop": false
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "M3-online:mean",
+    "planning_hw": 0.016604204115043177,
+    "ratio": 0.9052500691069214,
+    "s11_hw": 0.015030956922608266,
+    "stop": false
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "M3-online:p95",
+    "planning_hw": 0.009357647127595755,
+    "ratio": 1.3671063869390143,
+    "s11_hw": 0.012792899154857679,
+    "stop": false
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "M3-online:p99",
+    "planning_hw": 0.017947549706341756,
+    "ratio": 0.9932995278828682,
+    "s11_hw": 0.017827292649963578,
+    "stop": false
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "M3-oracle:deadline",
+    "planning_hw": 0.008028982409634634,
+    "ratio": 0.9012058706951105,
+    "s11_hw": 0.007235766083270506,
+    "stop": false
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "M3-oracle:mean",
+    "planning_hw": 0.0018791779925606043,
+    "ratio": 3.720241496782549,
+    "s11_hw": 0.006990995947764488,
+    "stop": true
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "M3-oracle:p95",
+    "planning_hw": 0.011893999248513908,
+    "ratio": 0.969433201024949,
+    "s11_hw": 0.011530437764475175,
+    "stop": false
+   },
+   {
+    "cell": "0.60:1000",
+    "key": "M3-oracle:p99",
+    "planning_hw": 0.009848168239374384,
+    "ratio": 1.7608499027201265,
+    "s11_hw": 0.017341146086273823,
+    "stop": true
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "L1:deadline",
+    "planning_hw": 0.00703481537817723,
+    "ratio": 1.1825819810770182,
+    "s11_hw": 0.008319245906435901,
+    "stop": false
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "L1:mean",
+    "planning_hw": 0.01020662859524755,
+    "ratio": 0.7559227281456459,
+    "s11_hw": 0.007715422532888889,
+    "stop": false
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "L1:p95",
+    "planning_hw": 0.020309157562722745,
+    "ratio": 1.4715046506934037,
+    "s11_hw": 0.029885019805211632,
+    "stop": false
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "L1:p99",
+    "planning_hw": 0.0809113784430437,
+    "ratio": 1.2868958089209173,
+    "s11_hw": 0.1041245138123672,
+    "stop": false
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "M3-online:deadline",
+    "planning_hw": 0.006436599663061048,
+    "ratio": 1.138096788061512,
+    "s11_hw": 0.007325473402567589,
+    "stop": false
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "M3-online:mean",
+    "planning_hw": 0.007494932547726235,
+    "ratio": 1.272699514514879,
+    "s11_hw": 0.009538797014812944,
+    "stop": false
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "M3-online:p95",
+    "planning_hw": 0.007747023755187782,
+    "ratio": 2.0565472557969358,
+    "s11_hw": 0.015932120444325105,
+    "stop": true
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "M3-online:p99",
+    "planning_hw": 0.024134633117603017,
+    "ratio": 1.4265355582611998,
+    "s11_hw": 0.03442891232784906,
+    "stop": false
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "M3-oracle:deadline",
+    "planning_hw": 0.0026447908339417483,
+    "ratio": 1.2747528943649624,
+    "s11_hw": 0.003371454770557166,
+    "stop": false
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "M3-oracle:mean",
+    "planning_hw": 0.0015931156155197885,
+    "ratio": 2.9021114163478154,
+    "s11_hw": 0.004623399015361955,
+    "stop": true
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "M3-oracle:p95",
+    "planning_hw": 0.0061558741074362695,
+    "ratio": 2.0133588050223077,
+    "s11_hw": 0.012393983336815653,
+    "stop": true
+   },
+   {
+    "cell": "0.75:5000",
+    "key": "M3-oracle:p99",
+    "planning_hw": 0.012894743941936734,
+    "ratio": 1.9353585365961357,
+    "s11_hw": 0.024955952765248562,
+    "stop": true
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "H2:p99",
+    "planning_hw": 0.043665987942118026,
+    "ratio": 0.8842030912643897,
+    "s11_hw": 0.03860960152153432,
+    "stop": false
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "L1:deadline",
+    "planning_hw": 0.009939511842961867,
+    "ratio": 0.7772297075900528,
+    "s11_hw": 0.007725283883293119,
+    "stop": false
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "L1:mean",
+    "planning_hw": 0.017791934614192075,
+    "ratio": 0.9198618439053217,
+    "s11_hw": 0.01636612178085364,
+    "stop": false
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "L1:p95",
+    "planning_hw": 0.044987084293589615,
+    "ratio": 1.2069252101149346,
+    "s11_hw": 0.05429604616349892,
+    "stop": false
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "L1:p99",
+    "planning_hw": 0.10661805622147025,
+    "ratio": 2.0034325521721517,
+    "s11_hw": 0.2136020844834141,
+    "stop": true
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "M3-online:deadline",
+    "planning_hw": 0.007776339615113681,
+    "ratio": 0.7595524554268821,
+    "s11_hw": 0.0059065378488929315,
+    "stop": false
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "M3-online:mean",
+    "planning_hw": 0.012330874691553213,
+    "ratio": 1.0377677017424767,
+    "s11_hw": 0.012796583489127648,
+    "stop": false
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "M3-online:p95",
+    "planning_hw": 0.019685092136984713,
+    "ratio": 1.5664281023968436,
+    "s11_hw": 0.03083528152164399,
+    "stop": true
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "M3-online:p99",
+    "planning_hw": 0.060676796217164916,
+    "ratio": 1.3480478644529081,
+    "s11_hw": 0.08179522556239346,
+    "stop": false
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "M3-oracle:deadline",
+    "planning_hw": 0.0017073029002403072,
+    "ratio": 0.8824466377204446,
+    "s11_hw": 0.0015066037038874228,
+    "stop": false
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "M3-oracle:mean",
+    "planning_hw": 0.0014154962175727199,
+    "ratio": 4.012257560362834,
+    "s11_hw": 0.005679335400621141,
+    "stop": true
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "M3-oracle:p95",
+    "planning_hw": 0.0030387338551994014,
+    "ratio": 5.723595914476616,
+    "s11_hw": 0.01739248467880107,
+    "stop": true
+   },
+   {
+    "cell": "0.85:10333",
+    "key": "M3-oracle:p99",
+    "planning_hw": 0.00515474547422887,
+    "ratio": 8.577542222056827,
+    "s11_hw": 0.04421504694915448,
+    "stop": true
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "H2:p99",
+    "planning_hw": 0.04397333031302159,
+    "ratio": 1.511004956589547,
+    "s11_hw": 0.066443920060725,
+    "stop": true
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "L1:deadline",
+    "planning_hw": 0.01747180699835121,
+    "ratio": 0.5936032067256328,
+    "s11_hw": 0.010371320661512633,
+    "stop": false
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "L1:mean",
+    "planning_hw": 0.04366561669810341,
+    "ratio": 0.7062720477124338,
+    "s11_hw": 0.03083980451999574,
+    "stop": false
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "L1:p95",
+    "planning_hw": 0.11212186347476324,
+    "ratio": 1.5208073583539854,
+    "s11_hw": 0.1705157550047809,
+    "stop": true
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "L1:p99",
+    "planning_hw": 0.19496486245011127,
+    "ratio": 1.3136359706600171,
+    "s11_hw": 0.25611285632924863,
+    "stop": false
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "M3-online:deadline",
+    "planning_hw": 0.014726296286154133,
+    "ratio": 1.6497089249844692,
+    "s11_hw": 0.024294102415234116,
+    "stop": true
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "M3-online:mean",
+    "planning_hw": 0.02919179198668765,
+    "ratio": 2.076539283547688,
+    "s11_hw": 0.060617902817509506,
+    "stop": true
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "M3-online:p95",
+    "planning_hw": 0.05973308483566758,
+    "ratio": 2.1775682428681744,
+    "s11_hw": 0.13007286858670025,
+    "stop": true
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "M3-online:p99",
+    "planning_hw": 0.07641911010196697,
+    "ratio": 1.532985921662592,
+    "s11_hw": 0.11714941993229894,
+    "stop": true
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "M3-oracle:deadline",
+    "planning_hw": 0.0015657740261853918,
+    "ratio": 6.425212405214146,
+    "s11_hw": 0.010060430696808478,
+    "stop": true
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "M3-oracle:mean",
+    "planning_hw": 0.0013199268948655427,
+    "ratio": 26.781234898833432,
+    "s11_hw": 0.03534927222068192,
+    "stop": true
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "M3-oracle:p95",
+    "planning_hw": 0.0031462995787565145,
+    "ratio": 25.77534215461133,
+    "s11_hw": 0.08109694816335866,
+    "stop": true
+   },
+   {
+    "cell": "0.92:10333",
+    "key": "M3-oracle:p99",
+    "planning_hw": 0.005369718665193414,
+    "ratio": 11.930389684263002,
+    "s11_hw": 0.064062836170618,
+    "stop": true
+   }
+  ],
+  "status": "STOP",
+  "threshold": 1.5
+ },
+ "analysis_code_hash": "178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c",
+ "b4_fallback_rows_by_family": {
+  "final": {
+   "gamma_rho": 0,
+   "token_linear": 0
+  },
+  "flagged": false,
+  "record": "b4 record 2026-12-04 \u00a78 point 4",
+  "selection": {
+   "gamma_rho": 0,
+   "lognormal_rho": 0
+  }
+ },
+ "driver_status": "OK",
+ "eligible_kernel": true,
+ "g5": {
+  "adequacy_claim_allowed": false,
+  "adequacy_decision": "NOT_ADEQUATE",
+  "blocks": false,
+  "caption_g5_status": "G5 FAIL (OPEN-DEV:RHO040:calibration_coverage=FAIL; OPEN-DEV:RHO040:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:calibration_coverage=FAIL; OPEN-DEV:RHO075:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:residual_diagnostics=FAIL; OPEN-DEV:RHO092:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO092:deadline_completion_probability=FAIL; OPEN-DEV:RHO092:mean_latency=FAIL; OPEN-DEV:RHO092:p95_latency=INCONCLUSIVE; OPEN-DEV:RHO092:residual_diagnostics=FAIL)",
+  "gate": "G5",
+  "outcome": "FAIL",
+  "record": "record 2 of 2026-12-07 \u00a71.2-\u00a71.4; reviewer ruling 2026-12-08 Q7",
+  "report_sha256": "a801d9f0698ffd27ff31a8fb66216b7fe5f47eb8014a7f87669e61348ae2f002",
+  "role": "DIAGNOSTIC",
+  "table3_g5_status": "G5 FAIL (OPEN-DEV:RHO040:calibration_coverage=FAIL; OPEN-DEV:RHO040:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:calibration_coverage=FAIL; OPEN-DEV:RHO075:deadline_completion_probability=INCONCLUSIVE; OPEN-DEV:RHO075:residual_diagnostics=FAIL; OPEN-DEV:RHO092:calibration_coverage=INCONCLUSIVE; OPEN-DEV:RHO092:deadline_completion_probability=FAIL; OPEN-DEV:RHO092:mean_latency=FAIL; OPEN-DEV:RHO092:p95_latency=INCONCLUSIVE; OPEN-DEV:RHO092:residual_diagnostics=FAIL)"
+ },
+ "seconds": {
+  "total": 39709.415111500304,
+  "trees": 24.62511520832777
+ },
+ "source_inventory_check": {
+  "all_equal": true,
+  "n": 2,
+  "rows": [
+   {
+    "equal": true,
+    "file": "chain/freeze-3b/model-freeze/freeze-receipt.json",
+    "value": "178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c"
+   },
+   {
+    "equal": true,
+    "file": "chain/freeze-7b/model-freeze/freeze-receipt.json",
+    "value": "178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "fit-dev",
+   2062.2,
+   0
+  ],
+  [
+   "freeze",
+   30309.7,
+   0
+  ],
+  [
+   "fit-dev",
+   134.5,
+   0
+  ],
+  [
+   "freeze-3b",
+   1.3,
+   0
+  ],
+  [
+   "evaluate",
+   7174.7,
+   0
+  ]
+ ],
+ "world": "WP"
+}

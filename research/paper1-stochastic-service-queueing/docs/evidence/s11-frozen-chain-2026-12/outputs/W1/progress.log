@@ -1,0 +1,18 @@
+2026-12-18 12:49:38 +      0.5s START world=W1 design=reference wp5=gates root=/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/w1-reference-gates sizes={'CL-MIX1:K01': 2000, 'CL-MIX1': 1000, 'OPEN-DEV': 2000, 'E3': 2000, '*': None} seeds_override={'E3': (11, 29, 47, 1001, 1002, 1003)}
+2026-12-18 12:49:51 +     13.9s BEGIN fit_dev_v4
+2026-12-18 12:52:50 +    192.9s END   fit_dev_v4 179.0s
+2026-12-18 12:52:50 +    193.1s BEGIN _dev_rows_of_provenance
+2026-12-18 12:52:54 +    196.7s END   _dev_rows_of_provenance 3.7s
+2026-12-18 12:52:54 +    196.8s BEGIN _dev_rows_of_provenance
+2026-12-18 12:52:58 +    200.5s END   _dev_rows_of_provenance 3.7s
+2026-12-18 12:53:02 +    205.1s BEGIN freeze_v4
+2026-12-18 12:53:02 +    205.2s END   freeze_v4 0.1s
+2026-12-18 12:53:02 +    205.2s BEGIN write_v4_freeze_bundle
+2026-12-18 12:53:02 +    205.2s END   write_v4_freeze_bundle 0.0s
+2026-12-18 12:53:07 +    210.0s BEGIN score_final_v4
+2026-12-18 12:54:37 +    300.0s PROGRESS (calls, seconds, active) {"_dev_rows_of_provenance": [2, 7, 0], "build_queue_scenario": [46, 1, 0], "fit_dev_v4": [1, 179, 0], "freeze_v4": [1, 0, 0], "score_final_v4": [0, 0, 1], "write_v4_freeze_bundle": [1, 0, 0]}
+2026-12-18 12:59:37 +    600.0s PROGRESS (calls, seconds, active) {"_dev_rows_of_provenance": [2, 7, 0], "build_queue_scenario": [46, 1, 0], "fit_dev_v4": [1, 179, 0], "freeze_v4": [1, 0, 0], "score_final_v4": [0, 0, 1], "write_v4_freeze_bundle": [1, 0, 0]}
+2026-12-18 12:59:39 +    602.1s END   score_final_v4 392.2s
+2026-12-18 12:59:39 +    602.1s BEGIN score_e5_v4
+2026-12-18 12:59:39 +    602.1s END   score_e5_v4 0.0s
+2026-12-18 12:59:39 +    602.2s DONE OK wall 602s

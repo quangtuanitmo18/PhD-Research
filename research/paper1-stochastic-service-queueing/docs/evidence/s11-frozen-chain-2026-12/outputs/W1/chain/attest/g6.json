@@ -1,0 +1,42 @@
+{
+  "checks": {
+    "dev_fit_sha256": "285f486713869fab75f0d5815349f42d224e3d61611144195ab709db983dff6b",
+    "kernel_selection": "EVALUATED_NO_ELIGIBLE_KERNEL: select_service_family_v4 ran in the DEV fit and returned no kernel (step 3; DevFit selection_report null)",
+    "reason": "NO_ELIGIBLE_KERNEL"
+  },
+  "code_commit": "b787406f0b14610165cf1213d125aadf7bb21a4d",
+  "dev_fit_sha256": "285f486713869fab75f0d5815349f42d224e3d61611144195ab709db983dff6b",
+  "evidence": [
+    "G6: NOT_EVALUATED, reason NO_ELIGIBLE_KERNEL: the DEV fit (SHA-256 285f486713869fab75f0d5815349f42d224e3d61611144195ab709db983dff6b) evaluated kernel selection and no kernel is eligible, so there is no kernel for the SELECTION dry run, the drift table and the reconciliation (record 2 of 2026-12-07 \u00a71.1; reviewer ruling 2026-12-14 item 52); wp5_gates reads this with that DEV fit as UNSUPPORTED_NO_ELIGIBLE_KERNEL"
+  ],
+  "gate": "G6",
+  "inputs": [
+    {
+      "ledger_sha256": "928b1a89c64066afca58dff7b0b17f3ca9ed8c7c307c37f00f47b56a5b6eba30",
+      "name": "campaign_dir",
+      "path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/w1-reference-gates/trees/nvidia-campaign-v4-dev"
+    },
+    {
+      "name": "asset_root",
+      "path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/w1-reference-gates/trees/nvidia-campaign-v4-dev/workload"
+    },
+    {
+      "name": "config",
+      "path": "/Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-main-campaign-code/research/paper1-stochastic-service-queueing/configs/nvidia-campaign-v4-dev.toml",
+      "sha256": "e18709891a55ed0ea4620bceba1c5aafb6661dc027448a9a30ac82872613cffa"
+    },
+    {
+      "name": "dev_fit",
+      "path": "/private/tmp/claude-502/-Users-quangtuan-Workspace-University-PhD/d3cff82f-d1da-4c4b-8e5e-13da993e8b54/scratchpad/r37/home/paper1-results/rehearsal/w1-reference-gates/chain/fit-7b/dev-fit.json",
+      "sha256": "285f486713869fab75f0d5815349f42d224e3d61611144195ab709db983dff6b"
+    }
+  ],
+  "note": "computed by wp5_attest from named inputs (gate readings note \u00a73); slope and b_m/b_1 are descriptive",
+  "outcome": "NOT_EVALUATED",
+  "readings": "docs/decisions/2026-12-11-paper1-wp5-gate-readings-note.md (signed 2026-12-11)",
+  "reason": "NO_ELIGIBLE_KERNEL",
+  "record": "docs/decisions/2026-11-11-paper1-wp5-q1-state-contract.md",
+  "rehearsal": true,
+  "rehearsal_note": "REHEARSAL_NOT_EVIDENCE: computed on rehearsal data; never cited, never used for any decision",
+  "schema_version": "paper1-wp5-attest-v1"
+}

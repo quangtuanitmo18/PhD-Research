@@ -1,0 +1,70 @@
+{
+  "all_passed": true,
+  "asset_manifest_sha256": "1e3ae8a3f84b7bc2f1aec39b9cc9ce3b5d1d1002849c70cb2f87bca904a6f301",
+  "gates": [
+    {
+      "action": null,
+      "counts": {
+        "1024x1024": 10703,
+        "256x1024": 11320,
+        "4096x1024": 11314,
+        "64x1024": 10913
+      },
+      "failing": [],
+      "gate": "DISTINCT_PROMPTS_PER_MARK",
+      "passed": true,
+      "threshold": 200
+    },
+    {
+      "action": null,
+      "counts": {
+        "1": 2246,
+        "2": 2563,
+        "3": 881,
+        "4": 2996,
+        "5": 1024,
+        "6": 950,
+        "7": 813,
+        "8": 2686,
+        "9": 706,
+        "10": 645,
+        "11": 586,
+        "12": 2532,
+        "13": 497,
+        "14": 503,
+        "15": 573,
+        "16": 23799
+      },
+      "failing": [],
+      "gate": "C_ADM_LEVELS",
+      "passed": true,
+      "threshold": 100
+    },
+    {
+      "action": null,
+      "cap_hits": {
+        "1024x1024": 4446,
+        "256x1024": 1549,
+        "4096x1024": 6096,
+        "64x1024": 1273
+      },
+      "failing": [],
+      "gate": "HAZARD_SUPPORT",
+      "natural_stops": {
+        "1024x1024": 6257,
+        "256x1024": 9771,
+        "4096x1024": 4968,
+        "64x1024": 9640
+      },
+      "passed": true
+    }
+  ],
+  "ledger_sha256": "c7f151fbc5ce6a040d9598e4678ea30cd1d3b371d0229bc68091513c4e0ce526",
+  "max_top_ups_per_gate_and_cell": 1,
+  "model_id": "main7b",
+  "rehearsal": true,
+  "rehearsal_note": "REHEARSAL_NOT_EVIDENCE: never cited, never used for any decision",
+  "rows_used": 45750,
+  "schema": "p1-coverage-gates-v4",
+  "split": "TRAIN"
+}
