@@ -16,3 +16,10 @@ tests/test_nvidia_raw_evidence.py::test_live_and_replay_share_join_on_invalid_tr
 # too (1/40 under load). Evidence: docs/evidence/known-flaky-2026-11-27-budget-before-request/.
 # Deferred to the DEV image: make it deterministic (gate the phase with an event, not a 0.03 s budget).
 tests/test_nvidia_runtime.py::test_p1_hanging_cancel_stop_and_probe_callbacks_are_bounded_and_quarantine_before_cleanup
+#
+# 2026-12-18 (round 37, serial part at b787406). Timing race: under CPU load (load average about 10,
+# S11 and a 30-seed fit study running at the same time) the worker finished before the interrupt
+# arrived, so collect returned rc 0 instead of non-zero. Rerun alone: 3/3 pass (agent, load about 3.7),
+# 1/1 pass (2026-12-18), and 10/10 pass on an idle Mac (2026-12-19, load average about 1.7).
+# Evidence: docs/evidence/s11-frozen-chain-2026-12/round-37-answer.md section 1. Reviewer round 38 item 1.
+tests/test_d4_interrupt_race.py::test_collect_keyboard_interrupt_with_the_worker_winning_leaves_the_interrupt_artifact
