@@ -3,10 +3,12 @@
 - **Status:** FINAL DRAFT for the reviewer (round 36 C, 2026-12-17; Task 16 values and round-37 items filled 2026-12-18);
   **not signed**. Every number is quoted from a source with file and line, or is arithmetic on such numbers and marked
   **derived**. The Task 16 analysis code hash and commit are filled (§1, §3.6 item 8). One slot stays empty: **S11 result**
-  (§1, §3.6 item 8), filled after S11 runs and the reviewer reads it (reviewer round 37 item 5); P1 is not signed while it is
-  blank.
+  (§1, §3.6 item 8), filled after S11 runs and the reviewer reads it (reviewer round 37 item 5), now after round 38 items 2
+  (W1 at the signed design) and 4 (A3 record); P1 is not signed while it is blank.
 - **Order (round 36 D, batch plan `:1395-1401` on the code branch at `4cd02ee`; round 37 item 5):** Task 16 → this final
-  draft → S11 runs → the reviewer reads S11 and this record → the researcher signs **naming this document** (§6, signing rule)
+  draft → S11 runs → the reviewer reads S11 and this record → (round 38 item 6) W1 at the signed design, the μ̂ re-run, the A3
+  draft record and this update → the reviewer reads them → the researcher signs the A3 record, naming it → the reviewer reads
+  P1 → the researcher signs **naming this document** (§6, signing rule)
   → the researcher's "go" with the price and the balance read then (§5.5) → A100 rental. No pod before the signature.
 - **Plan task:** P1 of the post-signature batch plan (`docs/plans/2026-12-07-paper1-post-signature-batch-plan.md`, code branch
   `feature/paper1-main-campaign-code`, `:138-144`, ruling 4c). Appendix: the rental-day sheet (§10).
@@ -72,7 +74,7 @@ Line references to `mr-mac.sh` below are at `0c7124a` (the header gained the `pu
 | Runpod template | `mtqg07i5m1` (`paper1-harness-v4-12blk`, image by digest, read back equal) | PUSH.md `:18` |
 | T9 result | **reduced T9 PASS** on 2026-12-17, pod `nl9zxcr6wwvrfs` (CPU `cpu3g`, fake engine), 2.36 h RUNNING → deleted; qualify 1 854.1 s (main7b 910 s, external3b 916 s), estimate 1 010.5 s, S5r rehearsal collect 1 062.9 s, rehearsal-check PASS, host-screen HOST_OK; evidence `docs/evidence/t9-v4-reduced-2026-12-17/`. **Accepted by the reviewer, round 36 A** (T9 rounds 26–35 done) | T9 README `:6`, `:17-18`, `:35-40`; plan `:1385-1392`, `:1397` |
 | analysis code hash (Task 16) | `178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c` at commit `bdacd38`; the same value at `dd90185` (release cut), `bdacd38` and `0c7124a` (unchanged since `b849cf9`) | Task 16 report `docs/evidence/task16-hash-s11-2026-12-18/task16-report.md:18`, `:98-101` (code branch, `3b177e6`, `e23b37e`) |
-| S11 result | S11 result: ______ (pending, reviewer round 37 item 5) | S11 at the reference design (round 37 items 3–4); filled after the run and the reviewer's reading |
+| S11 result | S11 result: ______ (pending, reviewer round 37 item 5; filled after round 38 items 2 and 4) | S11 at the reference design (round 37 items 3–4); filled after the run and the reviewer's reading |
 
 ## 2. Lapsed items, stated (plan `:144`)
 
@@ -111,6 +113,7 @@ Line references to `mr-mac.sh` below are at `0c7124a` (the header gained the `pu
 | 7 | DEV-3B `stage --scope estimate` | `MR_DEV3B_ESTIMATE_S/_USD` | 0 – 3.25 (estimate calibrates only the models with runs, `nvidia_commands.py:4748-4749`; per-campaign figure not computed, §8 item 25) | **4.9** (round 22 interim) | 17 640 | 10.8 | ≤ 0.66 |
 | 8 | DEV-3B cost approval → DEV-3B main authorization | `MR_DEV3B_COST_S/_USD` = table value | 12.82 (derived: CL-3B 7.72 + OPEN-DEV-3B 0.72, `:871`, + 2.03 + 1.34 + 0.64 + 0.37, R1 `:132-135`) | **max(19.3, L6 formula) ≤ 27.5** (§3.3) | 69 480 … 99 000 | 42.3 … 60.3 | 0.66 … 0.47 |
 | 9 | DEV export and pre-FINAL gate (operator rule) | — | 0.5 (`:309`) | 2.0 (signed `:323`) | — | 4.4 (signed) | 0.25 |
+| 9a | **R13 window, pod idle on the Mac critical path** (operator rule, round 38 item 5): copy + `verify-copy` + R12 pre-FINAL gate + R13 7B `fit-dev`, between DEV export (R10) and FINAL `init-campaign` (R16) | — | 0.6–1.0 (S11 measurement, `docs/evidence/s11-frozen-chain-2026-12/round-37-answer.md` 4(b), README §5; R13 7B `fit-dev` about 23–35 min) | **1.5** (1.5 × 1.0) | — | 3.3 (1.5 × 2.19 = 3.285, up) | 0.67 |
 | 10 | FINAL `stage --scope qualify` (plain A/B/C + both `qualify --model`, 12 blocks) | `MR_FINAL_QUALIFY_S/_USD` | 6.45 (addendum `:71`) | **9.7** | 34 920 | 21.3 | 0.66 |
 | 11 | FINAL cost approval → FINAL main authorization (E3 + E6 + E5) | `MR_FINAL_COST_S/_USD` | 67.7 (58.4 + 3.4 + 5.9, `:311`) | **101.6** (kept, round 31 B (1), `:1239`) | 365 760 | 222.6 | 0.67 |
 | 12 | FINAL `stage --scope closing` (S6) | `MR_FINAL_CLOSING_S/_USD` | 1.2 (`:311`) | **1.8** | 6 480 | 4.0 | 0.67 |
@@ -118,11 +121,15 @@ Line references to `mr-mac.sh` below are at `0c7124a` (the header gained the `pu
 | 14 | DEV **re-qualify** (at most once, §6 item 20) | `MR_DEV_QUALIFY_S/_USD` | 0 (not in the expected cost) | **7.7** | 27 720 | 16.9 | — |
 | 15 | DEV-3B **re-qualify** | `MR_DEV3B_QUALIFY_S/_USD` | 0 | **7.7** | 27 720 | 16.9 | — |
 | 16 | FINAL **re-qualify** | `MR_FINAL_QUALIFY_S/_USD` | 0 | **9.7** | 34 920 | 21.3 | — |
-| — | **Planned rows 1–13** (DEV, DEV-3B collect at their ceilings) | | **140.5–146.4** (§3.4) | **253.5** (derived: 253.47) | | 555.2 (253.5 × 2.19 = 555.17, up) | 0.58 |
-| — | **Whole rental = rows 1–16** (`MR_RENTAL_CAP_H`, `_USD`) | operator rule | **140.5–146.4** | **278.6** (derived: 253.47 + 25.1 = 278.57) | — | **610.2** (278.6 × 2.19 = 610.13, up) | **0.53** |
+| — | **Planned rows 1–13 and 9a** (DEV, DEV-3B collect at their ceilings) | | **141.1–147.4** (§3.4: signed 140.5–146.4 + row 9a 0.6–1.0) | **255.0** (derived: 253.47 + 1.5 = 254.97; was 253.5) | | 558.5 (255.0 × 2.19 = 558.45, up; was 555.2) | 0.58 |
+| — | **Whole rental = rows 1–16 and 9a** (`MR_RENTAL_CAP_H`, `_USD`) | operator rule | **141.1–147.4** | **280.1** (derived: 253.47 + 1.5 + 25.1 = 280.07; **was 278.6**, signed addendum §3, superseded by row 9a if P1 is signed, §7 item 13) | — | **613.5** (280.1 × 2.19 = 613.42, up; was 610.2) | **0.53** (147.4 / 280.1) |
 
-Contingent rows (not in the expected total and **not inside** the 278.6 h; each authorized by its own row; if one runs, the
-operator projects the whole rental including it and stops and asks before the projection passes 278.6 h):
+Row 9a overlaps row 9 in part: the S11 figure for row 9a counts the copy, `verify-copy` and R12 that row 9's 0.5 h also
+covers, so the expected total counts up to about 0.5 h twice (conservative; derived). The exp/cap column of the two summary
+rows uses the upper expected 147.4 h.
+
+Contingent rows (not in the expected total and **not inside** the 280.1 h; each authorized by its own row; if one runs, the
+operator projects the whole rental including it and stops and asks before the projection passes 280.1 h):
 
 | # | Stage call or cost approval | Variable | Expected h (source) | Cap h | `--max-seconds` | Cap USD | exp / cap |
 |---|---|---|---|---|---|---|---|
@@ -157,7 +164,9 @@ approval) would refuse DEV under cost-model readings (i) and (iii) (ETA / limit 
 ### 3.4 Expected time and cost of the whole rental
 
 **140.5–146.4 h, about 308–321 USD at 2.19 USD/h** (12-block addendum §3 `:74`: the round-22 range 132.9–138.8 h + 3 × 2.53 h;
-plan `:1284`). Row sum of §3.2 rows 1–13 with DEV-3B estimate 3.25 h: 146.34 h (derived; the signed upper bound 146.4 rounds
+plan `:1284`), **plus row 9a 0.6–1.0 h (round 38 item 5): 141.1–147.4 h, about 309–323 USD (derived: 141.1 × 2.19 = 309.0,
+147.4 × 2.19 = 322.8)**. The signed range is kept as the basis of the worked example of §5.2 and of §8 items 26, 34; row 9a adds
+at most 1.0 h (2.2 USD) to them. Row sum of §3.2 rows 1–13 with DEV-3B estimate 3.25 h: 146.34 h (derived; the signed upper bound 146.4 rounds
 138.8 + 7.6).
 
 **Observation (derived, not a ruling):** the lower end 140.5 h drops DEV-3B's 2.6 h qualify and 3.25 h estimate (round 22 B (1)
@@ -170,8 +179,9 @@ Not in the expected total (contingent): replacement and top-up (§3.2 C1–C6); 
 ### 3.5 Superseded figures (history only; none is a current value)
 
 Whole-rental cap 197.0 h (round 20) → 205.8 h (note A, round 20) → 208.2 h (round 22) → 260.0 h (round 30 draft) → 242.1 h
-(round 31) → 253.5 h (round 31 A.1, before the re-qualify rows) → **278.6 h** (round 32 A.4, signed addendum §3). Expected
-131.3 h → 132.9–138.8 h → **140.5–146.4 h**. Qualify caps 3.9 h / 5.9 h → **7.7 h / 9.7 h**. L6 ceilings 87.5 / 32.9 h (round 30
+(round 31) → 253.5 h (round 31 A.1, before the re-qualify rows) → 278.6 h (round 32 A.4, signed addendum §3) → **280.1 h** (round 38 item 5, row 9a; 610.2 → 613.5 USD; planned rows 253.5 →
+255.0 h, 555.2 → 558.5 USD). Expected
+131.3 h → 132.9–138.8 h → 140.5–146.4 h → **141.1–147.4 h** (with row 9a). Qualify caps 3.9 h / 5.9 h → **7.7 h / 9.7 h**. L6 ceilings 87.5 / 32.9 h (round 30
 draft) → **75.0 / 27.5 h**. Top-up pre-authorization 11.9 h → rows C3 + C4.
 
 ### 3.6 TO BE MEASURED (no source figure exists)
@@ -185,11 +195,15 @@ draft) → **75.0 / 27.5 h**. Top-up pre-authorization 11.9 h → rows C3 + C4.
 4. **Top-up run time** for the named cells: from the cost model once the selection file exists (R14).
 5. **The estimator ETA and the L6 share** per campaign: from each `estimate.json` (§3.3) and `freeze`.
 6. **The Runpod balance before the rental and the A100 SXM price of the day:** read just before "go" (§5.5).
-7. **Mac-side `wp5-attest` G3/G6 and `fit-dev` times at main size:** world tree only (62 s, 64 s, 230 s; sheet E.3 `:346-349`).
+7. **Mac-side `wp5-attest` G3/G6 and `fit-dev` times at main size:** `wp5-attest` G3/G6 world tree only (62 s, 64 s; sheet E.3
+   `:347-349`). **`fit-dev` 7B measured in S11** (`docs/evidence/s11-frozen-chain-2026-12/`, commit `687c502`, README §5
+   runtime table; CPU shared with other jobs, so upper estimates for an idle Mac): WP signed design 2 062 s, W2 1 010 s, W3
+   326 s, W1 179 s; R13 at the signed size about 23–35 min (round-37 answer 4(b)). The earlier 230 s (world tree, sheet E.3
+   `:346`) is superseded. Critical-path window (R10 → R16): 0.6–1.0 h, row 9a. Not measured on real DEV data.
 8. **Analysis code hash:** `178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c` at `bdacd38` (Task 16; equal at
    `dd90185`, `bdacd38`, `0c7124a`; evidence `docs/evidence/task16-hash-s11-2026-12-18/`, commits `3b177e6`, `e23b37e`). The
    image digest, template, release and T9 result are filled (§1).
-   S11 result: ______ (pending, reviewer round 37 item 5)
+   S11 result: ______ (pending, reviewer round 37 item 5; filled after round 38 items 2 and 4)
 9. **DEV rehearsal on the A100:** expected 7 144.9 s, worst 12 336.9 s (rehearsal-cap record §1; cost model). Measured only on
    the CPU pod with the fake engine (S5r collect 1 062.9 s, T9 README `:37`).
 10. **12-block qualify on an A100:** measured only on the CPU pod (fake engine): main7b 910 s, external3b 916 s (T9 README `:36`).
@@ -224,7 +238,7 @@ draft) → **75.0 / 27.5 h**. Top-up pre-authorization 11.9 h → rows C3 + C4.
 | 4.23 | `BA_FIDELITY_OUT_OF_BOUNDS_*` at a qualify (DEV before any data included) | one re-qualify (whole 12-block procedure, not pooled); a second refusal in the same campaign: stop and ask | operator once (§6 item 20), then researcher | 12-block addendum §1 item 2 `:25-30`; sheet H `:453-465` |
 | 4.24 | `l6-cap` verdict `ABOVE_CEILING_ASK` | stop before `candidate-main` and ask | researcher | §3.3; `mr_checks.py:325-335` |
 | 4.25 | post-DEV cost checkpoint: actual / expected > 1.3 for DEV or DEV-3B | stop before FINAL `init-campaign` and ask | researcher | §5.4 (round 20 C.2 (2)) |
-| 4.26 | projected whole rental would pass 278.6 h | stop and ask | researcher | §3.1; `mr-caps.env:55-57` |
+| 4.26 | projected whole rental would pass 280.1 h (row 9a included; was 278.6 h) | stop and ask | researcher | §3.1; `mr-caps.env:55-57` |
 
 ## 5. Money: balance, top-ups, checkpoint, price
 
@@ -271,7 +285,7 @@ draft) → **75.0 / 27.5 h**. Top-up pre-authorization 11.9 h → rows C3 + C4.
 On both bases the 60 USD alert fires after the 132 h top-up and the 33 USD floor action is not reached before the expected end.
 Leftover credit stays for the next rental (it cannot be withdrawn, 6D.12 `:835`).
 
-**Worst case, stated:** the signed worst-case spend is the whole-rental cap, 610.2 USD (§3.2); the schedule above covers the
+**Worst case, stated:** the worst-case spend is the whole-rental cap, 613.5 USD (§3.2, with row 9a; 610.2 USD in the signed addendum); the schedule above covers the
 expected 308–321 USD. A longer rental is covered only by further top-ups by formula (R grows) and the checkpoints of §5.4 and
 4.26.
 
@@ -360,7 +374,7 @@ words in chat; a general delegation ("duyệt giúp tôi", "làm hết") is reco
 3. **Every top-up** (console action, §5.2).
 4. **A host change** after losing a pod (§4.15): a new "go".
 5. **Any cap above §3.2**: an `l6-cap` above its ceiling (§3.3), a top-up above rows C3–C4, a second re-qualify in a campaign,
-   a resume after a stage was cut by its cap (§4.14), a projected whole rental above 278.6 h.
+   a resume after a stage was cut by its cap (§4.14), a projected whole rental above 280.1 h (§3.2).
 6. The decisions at the stop-and-ask points of §4 (4.1 DEV, 4.5, 4.7, 4.8, 4.14, 4.18, 4.19, 4.20, 4.21, 4.23 second refusal,
    4.24, 4.25, 4.26) and §6.1 item 6.
 7. The **`supervisor_approval`** sentence (§6.3).
@@ -418,6 +432,10 @@ SHA-256 (§6.1 item 16).
 12. **12 blocks per cell and one re-qualify** amend the source design's six-block gate and its "no extra block … after results
     are inspected" (`docs/specs/2026-09-27-mac-engine-event-overhead-design.md:127`); post-hoc, stated and signed in the 12-block
     addendum §2 (`:62-65`). Thresholds and confidence level unchanged.
+13. **Whole-rental cap 278.6 h / 610.2 USD of the signed 12-block addendum §3 becomes 280.1 h / 613.5 USD** by the R13 row 9a
+    (1.5 h; round 38 item 5). No stage cap changes. The code branch's `mr-caps.env` (`MR_RENTAL_CAP_H=278.6`,
+    `MR_RENTAL_CAP_USD=610.2`) and its pin `tests/test_main_rental_caps.py` (`P1_WHOLE_RENTAL`) still hold the old values until
+    they are changed there (§12 item 9).
 
 ## 8. Risks and gaps (rounds 20–37; one line each: consequence → operator action)
 
@@ -481,7 +499,7 @@ SHA-256 (§6.1 item 16).
 32. **DEV rehearsal Mac rows C8R6–C8R8 are not automated** (plan `:711`) → the operator runs them by sheet D.1 `:409`.
 33. **vLLM logs worst case about 33.5 GiB against the 100 GB preflight floor** (round 33 B.2, plan `:1366-1367`) → margin noted; disk
     is checked at every preflight.
-34. **The worst-case signed spend is 610.2 USD** against an expected 308–321 USD (§3.2, §3.4) → top-ups follow expected hours;
+34. **The worst-case spend is 613.5 USD** (610.2 USD before row 9a) against an expected 308–321 USD (309–323 USD with row 9a) (§3.2, §3.4) → top-ups follow expected hours;
     §5.4 and §4.26 stop before an overrun is signed.
 35. **Gap S1 (closed 2026-12-18):** the operator sheet had no command lines for the DEV and DEV-3B main path and the FINAL front;
     sheet section I (`a3eb1ce`, `0c7124a`) now gives every pod command in driver order, pinned by
@@ -504,8 +522,14 @@ SHA-256 (§6.1 item 16).
     world seeds) → if the mean bias at a c exceeds 2 SE of the mean: stop and report (an estimator question); P1 is not signed
     before S11 is read.
 40. **Mac-side steps between DEV export (R10) and FINAL `init-campaign` (R16) while the A100 bills** (R12, R13, R14 if any, R15a;
-    §10): time at the signed size ______ (pending the S11 measurement, reviewer round 37 item 4 (b)) → the pod idles at the day's
-    rate for that time → the operator runs R12–R13 at once after R10 and reports the elapsed time at R15a.
+    §10): expected 0.6–1.0 h at the signed size (S11, `687c502`; shared CPU, not real data), cap 1.5 h (§3.2 row 9a; round 38
+    item 5) → the pod idles at the day's rate for that time → the operator runs R12–R13 at once after R10, reports the elapsed
+    time at R15a, and stops and asks before the window passes 1.5 h.
+41. **The synthetic μ̂ check of DR-2 R2.6 ("< 3 % at the CL levels") fails in 13/30 W1 seeds** because `rel_se` at the CL levels
+    c < 16 is 1.5–2.1 % (reviewer round 38 item 3; the study's table gives 1.49–1.99 %, and one of the 13 seeds fails the 3-SE
+    test at c = 9 instead); `docs/evidence/mu-check-seed-study-2026-12-18/` (code branch, commit `6ace716`) → this is a check on
+    the synthetic world, not applied to real data; recorded as sample-size noise (round 38 item 3) → none. **The rule is not
+    changed.**
 
 ## 8a. Tool behaviour (edge cases pinned by tests, code branch `feature/paper1-main-campaign-code`)
 
@@ -524,7 +548,8 @@ SHA-256 (§6.1 item 16).
 4. Pod creation needs "go"; pod deletion per §6.1 item 17, decided by the researcher at signing (round 22 B (6)).
 5. Cap rules and the single table §3.2; USD rounded up (rounds 20, 22, 30, 31, 32; addendum §3).
 6. DEV and DEV-3B collect caps by `l6-cap`, ceilings 75.0 / 27.5 h (round 31 B.2).
-7. Whole-rental cap = sum of the planned stage caps with re-qualify rows: 278.6 h / 610.2 USD (round 32 A.4; addendum §3).
+7. Whole-rental cap = sum of the planned stage caps with re-qualify rows: 278.6 h / 610.2 USD (round 32 A.4; addendum §3),
+   with row 9a (round 38 item 5) 280.1 h / 613.5 USD.
 8. 12 blocks, one re-qualify, host screen description only (signed addendum).
 9. Rehearsal DEV only, round-20 set, cap 18 600 s / 11.5 USD (signed rehearsal-cap record).
 10. §1.5 wait before the 7B freeze (round 20 C.1 item 10).
@@ -577,7 +602,7 @@ number of the driver step in sheet I.1.
 | R10 | **DEV and DEV-3B export** (I.1 #37–38, I.5 `:671-672`); admission-defect check per campaign (E.1 item 6 `:306`; on rc 1: `:314-315`, check again); Mac copy, `verify-copy`, then `mr-mac.sh verify-copy-log <campaign> <rc>` (I.5 `:665`) | sheet I.5; E.1 items 1, 6 `:285`, `:303-318`; `mr-mac.sh:22-23` | op (one re-export), then R | row 9 |
 | R11 | **Replacement**, only on a `CLIENT_TIMEOUT_CONFIRMED_STOP` loss, in driver order (I.1 #39–58): `name-replacement` (`:59`; optional `--lost-run` cross-check `:60`), `init-campaign`, `preflight`, `stage`/install/sign qualify, `qualify` (`:62-67`); host-screen, one `requalify` (H `:462`); `copy-calibration` from DEV-3B, `source-preflights`, `name-dev-scenario-freezes` (`:69-71`); cost approval at `MR_REPL_COST_*` (`:72`); `candidate-main`, `p1_sign_approvals`, main `p1_sign_auth`, `freeze` (`:73-76`); `qualify --model main7b`, `collect` (`:78-79`); `stop-owned`, `verify`, `replacement-report`, `export` (`:81-84`); export check, copy, `verify-copy`, `verify-copy-log` | sheet A.3 `:55-87`, A.4 | rule; R on stops | rows C1–C2, C5 |
 | R12 | **Mac: pre-FINAL gate** — `coverage_gates_v4` (`:290`), `h1b_scv1` (`:292`) (writes `MR_PRE_FINAL_GATE`; I.1 sheet-only row `:558`) | sheet E.1 item 3 | rule (top-up if a cell fails) | row 9 |
-| R13 | **Mac: 7B `fit-dev`** (`:225` / A.6 `:109`); read `mu_hat_check`; **`MU_HAT_USED_HAS_NULL` → stop before FINAL init** | sheet C.1 `:218-228` | **R** | — |
+| R13 | **Mac: 7B `fit-dev`** (`:225` / A.6 `:109`); read `mu_hat_check`; **`MU_HAT_USED_HAS_NULL` → stop before FINAL init** | sheet C.1 `:218-228` | **R** | row 9a (with R10 copy and R12): expected 0.6–1.0 h, cap 1.5 h; above: stop and ask |
 | R14 | **Top-up** if R12 names a failed cell, in driver order (I.1 #59–78): write `topup-selection.json` (B.2 `:124`; I.1 `:559`); `init-campaign`, `preflight`, `stage`/install/sign qualify, `qualify` (`:136-141`); host-screen, one `requalify` (H `:461`); `copy-calibration` from DEV-3B, `source-preflights`, `name-dev-scenario-freezes` (`:143-145`); cost approval (`:146`, writes the 6.0 h ceiling `MR_TOPUP_COST_*`, `:161`, open for the reviewer, §12); `candidate-main`, signatures, `freeze` (`:147-150`); `qualify --model main7b`, `collect`, `qualify --model external3b`, `collect` (`:152-155`; a model with no cell is skipped); `stop-owned`, `verify`, `export` (`:156-158`); defect check, copy, `verify-copy`, `verify-copy-log`; Mac: coverage again (`:291`), `fit-dev` again with top-up flags | sheet B.3 `:132-161`, B.4; E.1 item 3 | rule; R above rows C3–C4 | rows C3–C4, C6 |
 | R15 | **Mac: TRAIN-only report** in the background (`:298`, detached, PID noted, `:301`) | sheet E.1 item 5 | none (not a gate) | §3.6 item 2 |
 | R15a | **Cost checkpoint after DEV** (§5.4): report actual / expected; > 1.3 → stop and ask | §5.4 | **R** if > 1.3 | §5.4 |
@@ -598,11 +623,14 @@ number of the driver step in sheet I.1.
 | R29 | **Mac:** wait until the TRAIN-only report exists and is not empty (`test -s …`) | sheet E.4 `:357` | none | — |
 | R30 | **Mac: `evaluate`** (the single FINAL opening) (`:360`) | sheet E.4 | R on refusal | — |
 
-**Mac-side steps between DEV export (R10) and FINAL `init-campaign` (R16) while the A100 bills:** R12 pre-FINAL gate, R13 7B
-`fit-dev` (230 s at world-tree size, sheet E.3 `:346`), R14 (only if a cell fails), R15a. Read from the order of this table (not measured): the 7B `freeze` (R27) runs after the pod
-is returned and the TOST (R15, TRAIN-only report) runs in the background, so neither is on this path; where G5 falls is to be
-stated in the round-37 4(b) answer. Time at the signed size: ______ (pending the S11
-measurement, reviewer round 37 item 4 (b)); §8 item 40.
+**Mac-side steps between DEV export (R10) and FINAL `init-campaign` (R16) while the A100 bills (critical path; round 38
+item 5):** copy + `verify-copy` (R10), R12 pre-FINAL gate (`coverage_gates_v4` 2 s, `h1b_scv1` 4 s on the WP signed DEV tree),
+R13 7B `fit-dev` (about 23–35 min at the signed size; WP 2 062 s under shared CPU), R14 only if a cell fails, R15a. **Expected
+0.6–1.0 h, about 1.3–2.2 USD; cap 1.5 h / 3.3 USD (§3.2 row 9a).** Source: S11, `docs/evidence/s11-frozen-chain-2026-12/`
+(commit `687c502`) README §5 and round-37 answer 4(b); CPU shared, so upper estimates for an idle Mac; not measured on real DEV
+data. **Off the critical path** (after the pod is returned, or in the background): 7B `freeze` R27 including G5 (about 8.4 h on
+WP: 30 310 s, of which 30 178 s is `_online_coverage_quantiles`); 3B `fit-dev` (135 s on WP) and `freeze-3b` (1.3 s), R28; the
+TOST in the TRAIN-only report R15 (8–11 h projected, not measured); `evaluate` R30 (about 2 h on WP: 7 175 s). §8 item 40.
 
 **Inputs no command writes** (reviewer round-19 item 68.3; `tests/test_operator_sheet_file_writers.py` `KNOWN_UNWRITTEN`):
 `qualify-authorization.json`, `human-approvals.json`, `main-authorization.json` of the replacement, top-up and FINAL campaigns
@@ -714,3 +742,22 @@ line of §6.3 is his to write.
    - **Open question for the reviewer:** the top-up cost-approval line (sheet B.3 `:146`, `:161`) writes the 6.0 h ceiling of
      row C4, because no tool on the pod or the Mac computes F1's "1.5 × the named runs' cost-model time" and the top-up takes no
      `--timing-prior` (G.3); P1's rule of row C4 and §6.1 item 9 is unchanged: ceiling, or a computed value written by hand?
+9. **Round 38 (this commit, 2026-12-19; not signed):**
+   - Accepted by the reviewer (round 38 item 5): the move of the code-branch base to `0c7124a` and the operator-sheet re-pin
+     (`ca9fd659`), recorded here.
+   - Item 5: new §3.2 row 9a (R13 window: copy + `verify-copy` + R12 + R13 7B `fit-dev`, between DEV export and FINAL init):
+     expected 0.6–1.0 h (S11, `687c502`), cap 1.5 h = 1.5 × 1.0, 3.3 USD at 2.19 USD/h (1.5 × 2.19 = 3.285, up), exp/cap 0.67.
+     **New totals (derived):** planned rows 253.5 → **255.0 h** (253.47 + 1.5 = 254.97), 555.2 → **558.5 USD**; whole rental
+     278.6 → **280.1 h** (280.07), 610.2 → **613.5 USD** (613.42); expected 140.5–146.4 → **141.1–147.4 h** (about 309–323 USD);
+     exp/cap of the summary rows unchanged at 0.58 / 0.53. 278.6 h / 610.2 USD stay only as history (§3.5), as the signed
+     addendum value (§7 item 13, §9 item 7) and in §8 item 34's "before row 9a". §4.26 and §6.2 item 5 now say 280.1 h. The §5.2
+     worked example stays on the signed 140.5 / 146.4 h basis (row 9a adds at most 1.0 h, 2.2 USD; §3.4).
+   - §3.6 item 7: `fit-dev` 7B from S11 (WP 2 062 s shared CPU; R13 about 23–35 min) instead of 230 s. §10 R13 cap column and
+     the Mac-side paragraph filled (expected, cap, the off-critical-path steps: 7B `freeze` with G5 about 8.4 h, 3B `fit-dev` and
+     `freeze-3b`, TOST in the TRAIN-only report 8–11 h projected, `evaluate` about 2 h). §8 item 40 filled.
+   - Item 3 (b): §8 item 41 (synthetic μ̂ check of DR-2 R2.6 fails in 13/30 W1 seeds; synthetic only; rule unchanged).
+   - S11 result slot still empty (after round 38 items 2 and 4); status and order lines updated (round 38 item 6).
+   - **Code branch, not changed here (for the code session):** `mr-caps.env:58-59` still `MR_RENTAL_CAP_H=278.6`,
+     `MR_RENTAL_CAP_USD=610.2`, and its comment `:55-57`; `tests/test_main_rental_caps.py` pins `P1_WHOLE_RENTAL =
+     (Decimal("146.4"), Decimal("278.6"), Decimal("610.2"))` and the docstring's P1 commit `3f88a25`. If row 9a is accepted they
+     change together in one commit (§7 item 13).
