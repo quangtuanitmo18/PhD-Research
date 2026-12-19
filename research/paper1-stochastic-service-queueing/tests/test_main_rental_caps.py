@@ -2,8 +2,8 @@
 
 ``docs/plans/2026-12-05-paper1-main-rental-scripts/mr-caps.env`` holds the ``MR_*`` caps the operator sheet's stage
 calls and cost approvals take. No test in this repository reads the records branch, so P1's table is pinned here as
-data: P1 = ``docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md`` at ``3f88a25`` (records branch,
-DRAFT), §3.2 cap table, with the qualify rows and whole rental of the signed 12-block addendum (2026-12-17) §3. A change of P1's table changes the file and this pin in the same commit.
+data: P1 = ``docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md`` at ``4a0ae92`` (records branch,
+DRAFT), §3.2 cap table (row 9a R13 window added, round 38 item 5), with the qualify rows and whole rental of the signed 12-block addendum (2026-12-17) §3. A change of P1's table changes the file and this pin in the same commit.
 """
 
 from __future__ import annotations
@@ -42,7 +42,9 @@ P1_TABLE = {
 # + one "re-qualify" row per planned campaign equal to its qualify cap. Expected upper bound 138.8 + 3 x 2.53 h.
 WHOLE_BEFORE_QUALIFY_CHANGE = Decimal("242.1")
 OLD_QUALIFY_CAPS = {2: Decimal("3.9"), 6: Decimal("3.9"), 14: Decimal("5.9")}
-P1_WHOLE_RENTAL = (Decimal("146.4"), Decimal("278.6"), Decimal("610.2"))
+# P1 4a0ae92 row 9a (R13 window: copy + verify-copy + R12 + R13 7B fit-dev; round 38 item 5, round 39 item 5 (a)).
+R13_WINDOW_ROW = Decimal("1.5")
+P1_WHOLE_RENTAL = (Decimal("147.4"), Decimal("280.1"), Decimal("613.5"))
 
 
 def _values() -> dict[str, str]:
@@ -78,7 +80,7 @@ def test_the_table_follows_p1s_rule() -> None:
     planned_qualify = {r: P1_TABLE[r][2] for r in OLD_QUALIFY_CAPS}
     increases = sum(planned_qualify[r] - OLD_QUALIFY_CAPS[r] for r in OLD_QUALIFY_CAPS)
     requalify_rows = sum(planned_qualify.values())
-    assert hours == WHOLE_BEFORE_QUALIFY_CHANGE + increases + requalify_rows
+    assert hours == WHOLE_BEFORE_QUALIFY_CHANGE + increases + requalify_rows + R13_WINDOW_ROW
     assert expected / hours <= Decimal("0.70")
     assert usd == Decimal(math.ceil(hours * RATE * 10)) / 10
 
