@@ -1431,3 +1431,12 @@ line `3588417`). Code: whole-rental cap 280.1 h `22ca519` (takes effect when P1 
 `38f52d7`, Plan D correction `cd43104`. P1 `f5797db` (records branch, unsigned): S11 result filled ("S11 has run; its stop
 points were handled"), §7 item 13, §8 items 42–44, §13 changes since `3f88a25`. Next: reviewer reads P1 -> researcher signs
 P1 naming it -> "go" with price and balance -> A100.
+
+## Round 40 (2026-12-19) — P1 SIGNED
+
+Round-40 text fixes: records `8fca1b5` (A.1–A.4, A.7, A.8) and `7c3d684` (A.5 supervisor_approval verbatim, A.6 item 17
+KEEP); warm-up check `4eb19c2` (min ratio 2.31, top-up CL-MIX1 K01; FINAL 5.49). P1 SIGNED by the researcher 2026-12-19
+("kí P1 (docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md)"), records `d07a169`, P1 SHA-256 `3dc43fdc…`.
+Code commit `22ca519` (whole-rental cap 280.1 h / 613.5 USD) is now in effect. Next (round 40 C): push both branches
+(researcher approves) -> researcher tops up to >= 79 USD -> R0 in one pass (free space, balance, 53 USD alert, A100 SXM
+80 GB price and stock) -> "go" with that price and balance -> A100.
