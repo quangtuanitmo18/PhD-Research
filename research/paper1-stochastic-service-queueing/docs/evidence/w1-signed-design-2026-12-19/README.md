@@ -144,3 +144,28 @@ e_bar at 0.92 (chain from `docs/evidence/s11-frozen-chain-2026-12/outputs/<W>/ch
 - The cause of the high-load shift, beyond the run-length difference shown in §4.
 - G5 and M3 results of seed 103 (not extracted; only the L1/L1-const cells asked for).
 - W3 at the signed design (not run).
+
+## Addendum 2026-12-19 (reviewer round 39 item 2; appended, earlier text unchanged)
+
+Item 2 accepted; rule 2 (c) gives CONTINUE; the W1 block of round 38 is lifted.
+
+**(a) H1 status per run (`h1_v4`, field `H1.status` of `outputs/runs/w1-signed-<seed>.json`), counted 2026-12-19:**
+
+| status | runs | seeds |
+|---|---|---|
+| REJECTED | 7 | 101, 102, 103, 105, 106, 107, 110 |
+| UNDECIDED | 3 | 104, 108, 109 |
+| HOLDS | 0 | — |
+
+HOLDS = 0/10, as the reviewer expected from the code (HOLDS only when p99 at 0.92 FAILs and every mean ≤ 0.75 PASSes).
+The three UNDECIDED runs have p99 at 0.92 INCONCLUSIVE; seed 109 also has mean at 0.40 INCONCLUSIVE.
+
+**(b) Limitations.** 0/10 only bounds the false-confirmation rate from above (about 26 % at 95 % confidence: 1 − 0.05^(1/10)
+= 0.259). L1 mean at 0.92 is INCONCLUSIVE 7/10 and FAIL 1/10 in a world where L1 is true, so the paper does not interpret
+that cell. W2 and W3 have not been run at the signed design; the evidence on the power of H1 is one WP run.
+
+**(c) Seed 103.** The chain output tree of this run was deleted after the run (disk), so its M3 verdicts and its G5 result
+cannot be extracted; it was not rerun (ruling). What remains in `outputs/runs/w1-signed-103.json`: `eligible_kernel` true
+(gamma_rho 0.999 [0.989; 1.010]; gamma 1.018 [1.000; 1.037] not eligible), status OK, steps fit-dev, wp5-attest G3/G6/G7,
+wp5-gates, wp5-contract, freeze (3 080 s), fit-dev 3B, freeze-3b, evaluate (2 791 s). Record: **1/10 runs, the
+mean-preservation gate passed M3 in a world where L1 is true.** Not blocking.
