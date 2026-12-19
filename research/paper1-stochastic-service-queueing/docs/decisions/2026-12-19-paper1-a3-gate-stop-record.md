@@ -1,6 +1,6 @@
 # Paper 1 decision record: gate A3 = STOP on the frozen-chain S11 (WP), what to do (2026-12-19)
 
-- **Status:** **DRAFT, not signed.** For the reviewer (round 38 item 4), then the researcher's own words naming this record
+- **Status:** **SIGNED 2026-12-19 13:39 MSK by the researcher, option (i)** (signature table below). Earlier status: DRAFT, not signed. For the reviewer (round 38 item 4), then the researcher's own words naming this record
   and the option chosen (CLAUDE.md guardrail 5). It blocks the P1 signature (reviewer round 38 item 4). No code, config,
   asset, image or pod follows from this file before the signature.
 - **Category: B.** Reason: A3 is a clause of a signed Category B record (the sample-size record, below). That clause says work
@@ -105,6 +105,6 @@ synthetic SD.
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | reviewer (round 39) | 2026-12-19 | "Đã đọc bản ở f42485d ngày 2026-12-19 (vòng 39); không phản đối; khuyên phương án (i)." |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-19 13:39 MSK | "kí biên bản A3, phương án (i)" (in chat, his own words, naming this record and option (i); an earlier bare "kí" was not recorded as a signature because it named neither) |
 
 Option chosen: ______ (i) / (ii). Left blank: this record is a DRAFT and is not signed.
