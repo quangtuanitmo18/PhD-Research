@@ -1423,3 +1423,11 @@ Answer `docs/evidence/round-38-answer-2026-12-19/round-38-answer.md`. Work: know
 `947836b` (rule 2(c): continue); mu reproduction `2cbb607`; A3 analysis `efb6efa`; records branch: A3 record DRAFT
 `f42485d` (unsigned), P1 `4a0ae92` (unsigned; whole cap 278.6 -> 280.1 h pending reviewer). Next: reviewer reads ->
 researcher signs the A3 record naming it -> reviewer reads P1 -> P1 signature -> "go".
+
+## Round 39 (2026-12-19) — done; P1 ready for the reviewer
+
+A3 record SIGNED by the researcher 2026-12-19, option (i) ("kí biên bản A3, phương án (i)"; records `6f82d34`, reviewer
+line `3588417`). Code: whole-rental cap 280.1 h `22ca519` (takes effect when P1 is signed; revert if not), W1 H1 status
+`38f52d7`, Plan D correction `cd43104`. P1 `f5797db` (records branch, unsigned): S11 result filled ("S11 has run; its stop
+points were handled"), §7 item 13, §8 items 42–44, §13 changes since `3f88a25`. Next: reviewer reads P1 -> researcher signs
+P1 naming it -> "go" with price and balance -> A100.
