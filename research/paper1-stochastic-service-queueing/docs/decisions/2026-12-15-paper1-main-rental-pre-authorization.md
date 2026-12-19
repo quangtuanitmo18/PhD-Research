@@ -1,15 +1,13 @@
 # Paper 1 pre-authorization of 2026-12-15: the main rental (caps, continue/stop rules, balance, pre-authorized decisions, deviations, rental-day sheet)
 
-- **Status:** FINAL DRAFT for the reviewer (round 36 C, 2026-12-17; Task 16 values and round-37 items filled 2026-12-18);
-  **not signed**. Every number is quoted from a source with file and line, or is arithmetic on such numbers and marked
-  **derived**. The Task 16 analysis code hash and commit are filled (§1, §3.6 item 8). One slot stays empty: **S11 result**
-  (§1, §3.6 item 8), filled after S11 runs and the reviewer reads it (reviewer round 37 item 5), now after round 38 items 2
-  (W1 at the signed design) and 4 (A3 record); P1 is not signed while it is blank.
-- **Order (round 36 D, batch plan `:1395-1401` on the code branch at `4cd02ee`; round 37 item 5):** Task 16 → this final
-  draft → S11 runs → the reviewer reads S11 and this record → (round 38 item 6) W1 at the signed design, the μ̂ re-run, the A3
-  draft record and this update → the reviewer reads them → the researcher signs the A3 record, naming it → the reviewer reads
-  P1 → the researcher signs **naming this document** (§6, signing rule)
-  → the researcher's "go" with the price and the balance read then (§5.5) → A100 rental. No pod before the signature.
+- **Status:** FINAL DRAFT for the reviewer (round 36 C, 2026-12-17; Task 16 values and round-37 items 2026-12-18; round 38–39
+  items 2026-12-19); **not signed**. Every number is quoted from a source with file and line, or is arithmetic on such numbers
+  and marked **derived**. The Task 16 analysis code hash and the **S11 result** (§1, §3.6 item 8) are filled. The A3 gate
+  record is **SIGNED** (2026-12-19, option (i), §1). No slot is empty.
+- **Order (round 36 D, batch plan `:1395-1401` on the code branch at `4cd02ee`; rounds 37–39):** done: Task 16, S11, W1 at
+  the signed design, the μ̂ re-run, the A3 record (signed by the researcher 2026-12-19). **Next:** the reviewer reads P1 → the
+  researcher signs **naming this document** (§6, signing rule) → the researcher's "go" with the price and the balance read
+  then (§5.5) → A100 rental. No pod before the signature.
 - **Plan task:** P1 of the post-signature batch plan (`docs/plans/2026-12-07-paper1-post-signature-batch-plan.md`, code branch
   `feature/paper1-main-campaign-code`, `:138-144`, ruling 4c). Appendix: the rental-day sheet (§10).
 - **What a signature authorizes:** the cap table of §3 as the authorization ceilings of the main rental, the continue/stop rules
@@ -42,8 +40,9 @@ brackets). None was edited by this record.
 | Gap 1/6B record (SIGNED) | `docs/decisions/2026-11-09-paper1-gap1-gap6b-methodology-amendment.md` [39309d34] |
 | rehearsal-cap record (SIGNED 2026-12-15, option (b)) | `docs/decisions/2026-12-15-paper1-dev-rehearsal-cap-record.md` [c37b3b54] |
 | **12-block addendum (SIGNED 2026-12-17, "kí 12 block")** | `docs/decisions/2026-12-17-paper1-qualify-overhead-gate-12-blocks-addendum.md` [87a9a3c9] |
+| **A3 gate record (SIGNED 2026-12-19, option (i), "kí biên bản A3, phương án (i)"; Category B)** | `docs/decisions/2026-12-19-paper1-a3-gate-stop-record.md` [1f37c987] (full SHA-256 `1f37c98717ef936a523a2b9dedcbb07dd2e7fb3f91ff18b7b4fa7ee0e2d4dd47`; records `6f82d34`; reviewer line `3588417`) |
 
-Code branch `feature/paper1-main-campaign-code` at `0c7124a` (= `4cd02ee` plus the operator-sheet gap-S1 commits `a3eb1ce`,
+Code branch `feature/paper1-main-campaign-code` at `0c7124a` (base accepted round 38 item 5; = `4cd02ee` plus the operator-sheet gap-S1 commits `a3eb1ce`,
 `0c7124a`: sheet, `mr-mac.sh`, `mr_checks.py` (one comment line), `mr-caps.env` (comments only) and their tests; `4cd02ee` =
 `bdacd38` plus the round-36 entry of the batch plan `:1395-1402`). Later commits `3b177e6`, `e23b37e` add only the Task 16
 evidence folder. SHA-256 re-computed on 2026-12-18 at `e23b37e` (equal to `0c7124a` for every file below):
@@ -53,15 +52,22 @@ evidence folder. SHA-256 re-computed on 2026-12-18 at `e23b37e` (equal to `0c712
 | plan | `docs/plans/2026-12-07-paper1-post-signature-batch-plan.md` [484781e5] (rounds 20–36 at `:676-1402`) |
 | operator sheet ("sheet A–I") | `docs/plans/2026-12-09-paper1-main-rental-operator-sections-plan.md` [ca9fd659] (was [7dcf07c0] at `4cd02ee`) |
 | pilot operator guide | `docs/plans/2026-11-18-paper1-pilot-v4-rental1-operator-guide-plan.md` (steps C0–C13) |
-| main-rental scripts | `docs/plans/2026-12-05-paper1-main-rental-scripts/`: `mr-mac.sh` [85757efd], `mr_checks.py` [19d7976e], `mr-caps.env` [c8fdf6bb], `mr-spool-pull-loop.sh` [bb156b32], `mr_host_screen.py`, `mr-lib.sh`, `mr-error.sh`; full SHA-256 below |
+| main-rental scripts | `docs/plans/2026-12-05-paper1-main-rental-scripts/`: `mr-mac.sh` [85757efd], `mr_checks.py` [19d7976e], `mr-caps.env` [**52dd8df1** at `22ca519`; was c8fdf6bb at `0c7124a`], `mr-spool-pull-loop.sh` [bb156b32], `mr_host_screen.py`, `mr-lib.sh`, `mr-error.sh`; full SHA-256 below |
 | Task 16 evidence | `docs/evidence/task16-hash-s11-2026-12-18/` (`task16-report.md`, `round-36-task16-answer.md`, `scratch/`), commits `3b177e6`, `e23b37e` |
 
-Full SHA-256 of the three re-pinned scripts (`shasum -a 256` at `e23b37e`, equal at `0c7124a`):
-`mr-caps.env` `c8fdf6bb6672d1d2a31bb0715cda6f71c3208601a9210b8b0402130f0258604d`;
+Full SHA-256 of the three re-pinned scripts (`shasum -a 256` at `e23b37e`, equal at `0c7124a`; re-checked 2026-12-19 at code
+HEAD `cd43104`: `mr_checks.py`, `mr-mac.sh`, `mr-spool-pull-loop.sh` and the operator sheet unchanged):
+`mr-caps.env` **`52dd8df13fe2dd2590d7a421e9527e779dfe06d7d474123cc4106676539e2bd6`** at `22ca519` (whole-rental cap 280.1 h /
+613.5 USD for row 9a, §7 item 13; its commit message: takes effect when P1 is signed, reverted if not; was
+`c8fdf6bb6672d1d2a31bb0715cda6f71c3208601a9210b8b0402130f0258604d` at `0c7124a`, history);
 `mr_checks.py` `19d7976e2c7e5d76329acfd03f1ecb08f086b637d24be17d7c9f535baf7be6f3`;
 `mr-mac.sh` `85757efdecc4bd3e920a5b9e8552c86b112b4961936775030439da6a95e23ad2`.
 Line references to `mr-mac.sh` below are at `0c7124a` (the header gained the `push-scripts` lines, so they moved from the
-`4cd02ee` numbers); `mr_checks.py` line numbers are unchanged.
+`4cd02ee` numbers); `mr_checks.py` line numbers are unchanged. `mr-caps.env` references are at `22ca519` (the whole-rental
+comment is now `:55-58`, the values `:59-60`). The batch plan changed after `0c7124a` (SHA-256 `2313ed6f…` at `cd43104`, lines
+inserted at `:1299` and `:1347`); P1's plan line references stay those of the pinned version [484781e5] at `0c7124a`. Later
+code commits used here: `947836b`, `38f52d7` (W1 signed design), `efb6efa` (A3 analysis), `2cbb607` (μ̂ addendum), `22ca519`
+(cap), `cd43104` (Plan D Task 16 correction).
 | T9 evidence | `docs/evidence/t9-v4-reduced-2026-12-17/README.md` [b219fb5e], `round-35-answer.md` |
 | push evidence | `docs/evidence/pass-v4-push-2026-12-17-12blocks/PUSH.md` [2ea7a84d] |
 
@@ -74,7 +80,7 @@ Line references to `mr-mac.sh` below are at `0c7124a` (the header gained the `pu
 | Runpod template | `mtqg07i5m1` (`paper1-harness-v4-12blk`, image by digest, read back equal) | PUSH.md `:18` |
 | T9 result | **reduced T9 PASS** on 2026-12-17, pod `nl9zxcr6wwvrfs` (CPU `cpu3g`, fake engine), 2.36 h RUNNING → deleted; qualify 1 854.1 s (main7b 910 s, external3b 916 s), estimate 1 010.5 s, S5r rehearsal collect 1 062.9 s, rehearsal-check PASS, host-screen HOST_OK; evidence `docs/evidence/t9-v4-reduced-2026-12-17/`. **Accepted by the reviewer, round 36 A** (T9 rounds 26–35 done) | T9 README `:6`, `:17-18`, `:35-40`; plan `:1385-1392`, `:1397` |
 | analysis code hash (Task 16) | `178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c` at commit `bdacd38`; the same value at `dd90185` (release cut), `bdacd38` and `0c7124a` (unchanged since `b849cf9`) | Task 16 report `docs/evidence/task16-hash-s11-2026-12-18/task16-report.md:18`, `:98-101` (code branch, `3b177e6`, `e23b37e`) |
-| S11 result | S11 result: ______ (pending, reviewer round 37 item 5; filled after round 38 items 2 and 4) | S11 at the reference design (round 37 items 3–4); filled after the run and the reviewer's reading |
+| S11 result | S11 has run; its stop points were handled as follows (not "S11 passed"): (1) `analysis_code_hash` `178c6d01…` at `bdacd38`, every `source_inventory_sha256` matches; (2) planning probabilities 1.00 / 1.00 (stop line 0.8); (3) W1–W3 reference design: `compare_reference` NOT met (W1 15, W2 21, W3 33 mismatched cells), H1 key cell INCONCLUSIVE by the completion floor (2 000 < 10 000), not the model, H4 7/8, 8/8, 8/8; (4) W1 signed design, 10 seeds: H1 key cell 7 PASS / 3 INCONCLUSIVE / 0 FAIL, L1 mean ≤ 0.75 no FAIL, H1 status 7 REJECTED / 3 UNDECIDED / 0 HOLDS; (5) WP signed design: H1, H2, H4 HOLD; A3 STOP 32/74 handled by the signed A3 record, option (i); (6) `mu_check` sample-size noise (300 seeds); G5 FAIL in W2, W3, WP (diagnostic); (7) not done: W2, W3 at the signed design; idle-Mac timings. Details §3.6 item 8 | (1)–(2) `687c502`; (3) `687c502`, `df4f2f5`; (4) `947836b`, `38f52d7`; (5) `687c502`, `efb6efa`, records `6f82d34`; (6) `6ace716`, `2cbb607`, `687c502` |
 
 ## 2. Lapsed items, stated (plan `:144`)
 
@@ -97,7 +103,7 @@ Line references to `mr-mac.sh` below are at `0c7124a` (the header gained the `pu
   qualify cap, inside the whole-rental cap, not in the expected cost (addendum §3 `:75-79`, §5 item 2 `:93-94`).
 - **DEV and DEV-3B collect** use the L6 formula after `estimate` (§3.3).
 - **Whole-rental cap = sum of the planned stage caps** (round 31 B.3, plan `:1242`; addendum §3). It is an operator rule, not a
-  stage call: the operator stops and asks the researcher before the projected total passes it (`mr-caps.env:55-57`).
+  stage call: the operator stops and asks the researcher before the projected total passes it (`mr-caps.env:55-60` at `22ca519`).
 - Seconds = hours × 3 600. Variables: `mr-caps.env` (code branch), sourced by the operator shell (sheet `:7`).
 
 ### 3.2 The cap table (at 2.19 USD/h)
@@ -186,9 +192,9 @@ draft) → **75.0 / 27.5 h**. Top-up pre-authorization 11.9 h → rows C3 + C4.
 
 ### 3.6 TO BE MEASURED (no source figure exists)
 
-1. **S11 at the full reference design** (Plan D Task 16): not yet run in full; the Task 16 report gives timings only. Accepted
-   to run on the Mac (round 37 item 4): W1 (`gates`), W2, W3 at the reference design, WP at the signed design, A3, the
-   `source_inventory_sha256` check, bundle `s11-frozen-chain-2026-12`. Result: the slot in item 8.
+1. **S11** (Plan D Task 16, as corrected in `cd43104`): run on the Mac (W1 `gates`, W2, W3 at the reference design, WP at the
+   signed design, A3, `source_inventory_sha256`; bundle `docs/evidence/s11-frozen-chain-2026-12/`, `687c502`), plus W1 at the
+   signed design (`947836b`, `38f52d7`). Result: item 8. Not done: W2, W3 at the signed design.
 2. **Gap 1/6B TRAIN-only report, §1.4 TOST at B = 2 000, on the main DEV rows:** projection 8–11 h with `--workers 8`, not
    measured (sheet E.3 `:352`). Comes from the real run on the Mac during FINAL.
 3. **Server start and preflight time per campaign** (not priced, plan `:290`): from the DEV, DEV-3B and FINAL ledgers.
@@ -203,7 +209,18 @@ draft) → **75.0 / 27.5 h**. Top-up pre-authorization 11.9 h → rows C3 + C4.
 8. **Analysis code hash:** `178c6d01f6947633025bd74ce10beea50ba01d15de2a26ae7bbd57bc12ba491c` at `bdacd38` (Task 16; equal at
    `dd90185`, `bdacd38`, `0c7124a`; evidence `docs/evidence/task16-hash-s11-2026-12-18/`, commits `3b177e6`, `e23b37e`). The
    image digest, template, release and T9 result are filled (§1).
-   S11 result: ______ (pending, reviewer round 37 item 5; filled after round 38 items 2 and 4)
+   S11 has run; its stop points were handled as follows (not "S11 passed"):
+   (1) `analysis_code_hash` `178c6d01…` at `bdacd38`; every `source_inventory_sha256` matches (`687c502`).
+   (2) The two planning probabilities 1.00 / 1.00, stop line 0.8 (`687c502`).
+   (3) Reference worlds W1–W3 at the reference design: `compare_reference` NOT met (mismatched cells W1 15, W2 21, W3 33); the
+       H1 key cell INCONCLUSIVE because of the chain's completion floor (2 000 per E3 run < 10 000 at 0.92), not the model; H4
+       matched 7/8, 8/8, 8/8 (`687c502`, `df4f2f5`).
+   (4) W1 at the signed design, 10 world seeds: H1 key cell 7 PASS / 3 INCONCLUSIVE / 0 FAIL; L1 mean at loads ≤ 0.75 no
+       FAIL; H1 status 7 REJECTED / 3 UNDECIDED / 0 HOLDS (`947836b`, `38f52d7`; §8 item 42).
+   (5) WP at the signed design: H1 HOLDS, H2 HOLDS, H4 HOLDS; A3 STOP 32/74 rows, handled by the record of 2026-12-19, option
+       (i), SIGNED (`687c502`, `efb6efa`, records `6f82d34`; §8 item 44).
+   (6) `mu_check`: sample-size noise (300 seeds) (`6ace716`, `2cbb607`; §8 item 41). G5: FAIL in W2, W3, WP (diagnostic only).
+   (7) Not done: W2 and W3 at the signed design; timings on an idle Mac.
 9. **DEV rehearsal on the A100:** expected 7 144.9 s, worst 12 336.9 s (rehearsal-cap record §1; cost model). Measured only on
    the CPU pod with the fake engine (S5r collect 1 062.9 s, T9 README `:37`).
 10. **12-block qualify on an A100:** measured only on the CPU pod (fake engine): main7b 910 s, external3b 916 s (T9 README `:36`).
@@ -238,7 +255,7 @@ draft) → **75.0 / 27.5 h**. Top-up pre-authorization 11.9 h → rows C3 + C4.
 | 4.23 | `BA_FIDELITY_OUT_OF_BOUNDS_*` at a qualify (DEV before any data included) | one re-qualify (whole 12-block procedure, not pooled); a second refusal in the same campaign: stop and ask | operator once (§6 item 20), then researcher | 12-block addendum §1 item 2 `:25-30`; sheet H `:453-465` |
 | 4.24 | `l6-cap` verdict `ABOVE_CEILING_ASK` | stop before `candidate-main` and ask | researcher | §3.3; `mr_checks.py:325-335` |
 | 4.25 | post-DEV cost checkpoint: actual / expected > 1.3 for DEV or DEV-3B | stop before FINAL `init-campaign` and ask | researcher | §5.4 (round 20 C.2 (2)) |
-| 4.26 | projected whole rental would pass 280.1 h (row 9a included; was 278.6 h) | stop and ask | researcher | §3.1; `mr-caps.env:55-57` |
+| 4.26 | projected whole rental would pass 280.1 h (row 9a included; was 278.6 h) | stop and ask | researcher | §3.1; `mr-caps.env:55-60` |
 
 ## 5. Money: balance, top-ups, checkpoint, price
 
@@ -432,12 +449,13 @@ SHA-256 (§6.1 item 16).
 12. **12 blocks per cell and one re-qualify** amend the source design's six-block gate and its "no extra block … after results
     are inspected" (`docs/specs/2026-09-27-mac-engine-event-overhead-design.md:127`); post-hoc, stated and signed in the 12-block
     addendum §2 (`:62-65`). Thresholds and confidence level unchanged.
-13. **Whole-rental cap 278.6 h / 610.2 USD of the signed 12-block addendum §3 becomes 280.1 h / 613.5 USD** by the R13 row 9a
-    (1.5 h; round 38 item 5). No stage cap changes. The code branch's `mr-caps.env` (`MR_RENTAL_CAP_H=278.6`,
-    `MR_RENTAL_CAP_USD=610.2`) and its pin `tests/test_main_rental_caps.py` (`P1_WHOLE_RENTAL`) still hold the old values until
-    they are changed there (§12 item 9).
+13. **P1 replaces the whole-rental cap 278.6 h (610.2 USD) of the 12-block addendum §3 with 280.1 h (613.5 USD) because row 9a
+    (R13, 1.5 h) is added; the signed addendum is not edited.** No stage cap changes. Code branch: `mr-caps.env`
+    `MR_RENTAL_CAP_H=280.1`, `MR_RENTAL_CAP_USD=613.5` and `tests/test_main_rental_caps.py` at commit `22ca519` (`mr-caps.env`
+    SHA-256 `52dd8df13fe2dd2590d7a421e9527e779dfe06d7d474123cc4106676539e2bd6`); its commit message says it takes effect when
+    P1 is signed and is reverted if P1 is not signed (round 38 item 5; round 39).
 
-## 8. Risks and gaps (rounds 20–37; one line each: consequence → operator action)
+## 8. Risks and gaps (rounds 20–39; one line each: consequence → operator action)
 
 1. **ELIGIBLE branch on pod-format data first runs on the real DEV** (plan Q47 (4) `:338`) → a `wp5-contract`/`freeze` defect
    shows after the pod is returned, before FINAL is opened → stop and report; fixable as Category A.
@@ -530,6 +548,21 @@ SHA-256 (§6.1 item 16).
     test at c = 9 instead); `docs/evidence/mu-check-seed-study-2026-12-18/` (code branch, commit `6ace716`) → this is a check on
     the synthetic world, not applied to real data; recorded as sample-size noise (round 38 item 3) → none. **The rule is not
     changed.**
+42. **W1 at the signed design, 10 world seeds** (`docs/evidence/w1-signed-design-2026-12-19/`, `947836b`, README addendum
+    `38f52d7`): H1 status 7 REJECTED / 3 UNDECIDED (seeds 104, 108, 109) / 0 HOLDS (HOLDS only if p99 at 0.92 FAILs and every
+    mean ≤ 0.75 PASSes). Limitation: 0/10 only bounds the false-confirmation rate from above (about 26 % at 95 %:
+    1 − 0.05^(1/10) = 0.259). L1 mean at 0.92 is INCONCLUSIVE 7/10 and FAIL 1/10 in a world where L1 is true, so the paper does
+    not interpret that cell. W2 and W3 were not run at the signed design; the evidence on H1 power is one WP run → a real-data
+    H1 HOLDS is read with that bound; the 0.92 mean cell is reported, not interpreted → no operator action.
+43. **W1 seed 103: in 1/10 runs, the mean-preservation gate passed M3 in a world where L1 is true** (gamma_rho 0.999
+    [0.989; 1.010]; outputs deleted for disk, not rerun; `38f52d7` README (c)) → M3 freezes on some L1-true data; reported in
+    the paper as a gate property → not blocking; no operator action.
+44. **A3 gate, option (i) (signed record `docs/decisions/2026-12-19-paper1-a3-gate-stop-record.md`, 2026-12-19; analysis
+    `docs/evidence/a3-gate-analysis-2026-12-19/`, `efb6efa`):** M3-online has a power limitation (chain half-width median
+    1.40 × the planned one, max 2.18), stated in P1 and the paper; M3-oracle is not comparable (planning replay deterministic,
+    `docs/evidence/sample-size-planning-2026-12-04/scripts/s11_planning.py:193-198`, vs the chain's draws, `analysis/main/pipeline_v4.py:2848-2877`); G5 FAILs in
+    W2, W3 and WP, including the world where M3 is true (W2), so a G5 FAIL on real data is not read as evidence against M3 →
+    the sample size, the gate and the 1.5 threshold are unchanged; no operator action.
 
 ## 8a. Tool behaviour (edge cases pinned by tests, code branch `feature/paper1-main-campaign-code`)
 
@@ -558,7 +591,8 @@ SHA-256 (§6.1 item 16).
 13. **Open for the reviewer:** (a) the timing prior for FINAL, replacement and top-up (§8 item 30; sheet G.3); (b) whether the
     interim estimate caps 4.9 h stand (§8 item 25); (c) the expected lower bound (§3.4 observation); (d) the command-line gap of §10
     (gap S1): closed on the code branch at `0c7124a` (§8 item 35), for the reviewer to confirm; (e) the top-up cost-approval
-    line and the FINAL `stop-owned` order (§12 item 8).
+    line and the FINAL `stop-owned` order (§12 item 8). Settled by the researcher's signature (2026-12-19): the A3 gate record,
+    option (i).
 
 ## 10. Rental-day sheet (appendix; every step in order, from the operator sheet)
 
@@ -757,7 +791,37 @@ line of §6.3 is his to write.
      `freeze-3b`, TOST in the TRAIN-only report 8–11 h projected, `evaluate` about 2 h). §8 item 40 filled.
    - Item 3 (b): §8 item 41 (synthetic μ̂ check of DR-2 R2.6 fails in 13/30 W1 seeds; synthetic only; rule unchanged).
    - S11 result slot still empty (after round 38 items 2 and 4); status and order lines updated (round 38 item 6).
-   - **Code branch, not changed here (for the code session):** `mr-caps.env:58-59` still `MR_RENTAL_CAP_H=278.6`,
-     `MR_RENTAL_CAP_USD=610.2`, and its comment `:55-57`; `tests/test_main_rental_caps.py` pins `P1_WHOLE_RENTAL =
-     (Decimal("146.4"), Decimal("278.6"), Decimal("610.2"))` and the docstring's P1 commit `3f88a25`. If row 9a is accepted they
-     change together in one commit (§7 item 13).
+   - (Superseded in round 39: the note that the code branch still held 278.6 h was removed; `22ca519` changed `mr-caps.env`
+     and `tests/test_main_rental_caps.py`, §7 item 13.)
+10. **Round 39 (this commit, 2026-12-19; not signed):**
+   - A3 gate record SIGNED by the researcher 2026-12-19, option (i) (records `6f82d34`; SHA-256 `1f37c987…`), added to §1
+     sources; status and order lines: next = the reviewer reads P1 → the researcher signs P1 naming it → "go" → A100.
+   - §7 item 13 reworded (P1 replaces 278.6 h with 280.1 h because row 9a is added; the signed addendum is not edited); code
+     commit `22ca519` and the new `mr-caps.env` SHA-256 `52dd8df1…` pinned (§1, §7 item 13); `mr-caps.env` line references
+     `:55-60`; the round-38 "code branch not changed" note removed.
+   - Code HEAD `cd43104` re-checked: `mr_checks.py`, `mr-mac.sh`, `mr-spool-pull-loop.sh`, operator sheet unchanged; batch plan
+     changed (`2313ed6f…`, lines inserted at `:1299`, `:1347`), P1 keeps the plan line references of [484781e5] at `0c7124a`.
+   - §8 items 42 (W1 signed design H1 status, limits), 43 (seed 103), 44 (A3 option (i): M3-online power, M3-oracle not
+     comparable, G5); item 41 unchanged.
+   - S11 result filled in §1 and §3.6 item 8 ("S11 has run; its stop points were handled as follows"), each point with its
+     evidence commit; §3.6 item 1 updated.
+
+## 13. Changes since `3f88a25` (round 36 C final draft → this version)
+
+1. Task 16: analysis code hash `178c6d01…` at `bdacd38` (equal at `dd90185`, `0c7124a`).
+2. S11 result filled (§1, §3.6 item 8): S11 has run; its stop points handled (reference worlds not met at the reference design;
+   W1 signed design 7 / 3 / 0; WP H1, H2, H4 HOLD; A3 STOP handled by the signed record; μ̂ sample-size noise; G5 FAIL
+   diagnostic); not done: W2, W3 at the signed design.
+3. A3 gate record SIGNED 2026-12-19, option (i).
+4. Code-branch base `0c7124a` (accepted round 38); scripts re-pinned: `mr-mac.sh` `85757efd`, `mr_checks.py` `19d7976e`,
+   `mr-caps.env` `52dd8df1` (`22ca519`), operator sheet `ca9fd659`.
+5. Cap table: new row 9a (R13 window, expected 0.6–1.0 h, cap 1.5 h / 3.3 USD); planned rows 253.5 → 255.0 h; whole rental
+   278.6 → 280.1 h, 610.2 → 613.5 USD; expected 140.5–146.4 → 141.1–147.4 h; deviation §7 item 13.
+6. Rental-day sheet §10: step R3a (`push-scripts`, then `push-prior`, before DEV init); every step in driver order with sheet I
+   lines; FINAL `stop-owned` before the closing scope; gap S1 closed; sheet-vs-driver tests 220 passed.
+7. §3.6 item 7: `fit-dev` 7B from S11 (about 23–35 min at the signed size); off-critical-path steps listed (7B `freeze` with G5
+   about 8.4 h, 3B fit, TOST 8–11 h projected, `evaluate` about 2 h).
+8. §8 risks 36–44: `l6-cap` / cost lines never run on a pod; `push-scripts` dry run only; G1 test failures at `dd90185`; S11 W1
+   reference; R13 window; μ̂ synthetic check; W1 signed design; seed 103; A3 option (i).
+9. Open for the reviewer (§9 item 13): timing prior for FINAL, replacement, top-up; interim estimate caps; expected lower bound;
+   gap S1 confirmation; top-up cost-approval line (6.0 h ceiling) and the FINAL `stop-owned` order.
