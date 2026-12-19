@@ -107,4 +107,4 @@ synthetic SD.
 | Reviewer | reviewer (round 39) | 2026-12-19 | "Đã đọc bản ở f42485d ngày 2026-12-19 (vòng 39); không phản đối; khuyên phương án (i)." |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-19 13:39 MSK | "kí biên bản A3, phương án (i)" (in chat, his own words, naming this record and option (i); an earlier bare "kí" was not recorded as a signature because it named neither) |
 
-Option chosen: ______ (i) / (ii). Left blank: this record is a DRAFT and is not signed.
+Option chosen: (i)

@@ -40,7 +40,7 @@ brackets). None was edited by this record.
 | Gap 1/6B record (SIGNED) | `docs/decisions/2026-11-09-paper1-gap1-gap6b-methodology-amendment.md` [39309d34] |
 | rehearsal-cap record (SIGNED 2026-12-15, option (b)) | `docs/decisions/2026-12-15-paper1-dev-rehearsal-cap-record.md` [c37b3b54] |
 | **12-block addendum (SIGNED 2026-12-17, "kí 12 block")** | `docs/decisions/2026-12-17-paper1-qualify-overhead-gate-12-blocks-addendum.md` [87a9a3c9] |
-| **A3 gate record (SIGNED 2026-12-19, option (i), "kí biên bản A3, phương án (i)"; Category B)** | `docs/decisions/2026-12-19-paper1-a3-gate-stop-record.md` [1f37c987] (full SHA-256 `1f37c98717ef936a523a2b9dedcbb07dd2e7fb3f91ff18b7b4fa7ee0e2d4dd47`; records `6f82d34`; reviewer line `3588417`) |
+| **A3 gate record (SIGNED 2026-12-19, option (i), "kí biên bản A3, phương án (i)"; Category B)** | `docs/decisions/2026-12-19-paper1-a3-gate-stop-record.md` [55b063e2] (full SHA-256 `55b063e2e9f3e2a7a353f0b39c2d2ae017d65f7bc01156d07ff94255eef8c86a` after the round-40 A.8 fix of its last line to "Option chosen: (i)"; was `1f37c987…` at `6f82d34`; reviewer line `3588417`) |
 
 Code branch `feature/paper1-main-campaign-code` at `0c7124a` (base accepted round 38 item 5; = `4cd02ee` plus the operator-sheet gap-S1 commits `a3eb1ce`,
 `0c7124a`: sheet, `mr-mac.sh`, `mr_checks.py` (one comment line), `mr-caps.env` (comments only) and their tests; `4cd02ee` =
@@ -525,20 +525,22 @@ SHA-256 (§6.1 item 16).
 36. **The `l6-cap` and cost-approval lines have never run on a pod** (sheet-only lines; the driver writes a fixed cost approval in
     Python, sheet I `:471`; `l6-cap` ran only in Mac tests) → their first run is on the A100 at R5 / R9 (and the cost line at
     R11, R14, R16) → read the `l6-cap` verdict and the written `operator-cost-approval.json` before `candidate-main`; a refusal,
-    exit 2 or 3, or a line that names another campaign: stop and ask.
+    exit 2 or 3, or a line that names another campaign: stop and ask. **Fallback (round 40 A.3):** if `l6-cap` on the pod fails
+    (exit other than 0 and 3, a missing file, an environment error), copy `estimate.json` to the Mac, run `mr_checks.py l6-cap`
+    there with the same parameters, and record both results; the value signed is the value computed on the Mac. The script on
+    the pod is not edited during the rental.
 37. **`mr-mac.sh push-scripts` is tested as a dry run only** (`MR_DRYRUN=1`; no real copy to a pod yet) → its first real copy is
     on the billed A100 at R3a → any line other than `MR SCRIPTS ON POD: SHA MATCH` (exit 3) is a stop before the DEV
     `init-campaign`; report and ask; without the copy the `l6-cap`, `stop-owned`, `error-stop` and `requalify` pod commands have
     no scripts.
 38. **Task 16: G1 at `dd90185` had 3 non-baseline test failures** (`tests/test_slow_test_policy.py`; caused by the test-only commit
-    `dd90185`; test files only, image `084c5cc5…` and release files unchanged; G1 had rerun only part of the suite) → the G1
-    PASS of §1 needs the correction line and the rerun counts → fix and rerun in progress (reviewer round 37 item 1); P1 is not
-    signed before the counts are reported.
+    `dd90185`; test files only, image `084c5cc5…` and release files unchanged; G1 had rerun only part of the suite) → **result
+    (round 40 A.1):** fixed in `b787406` (part 1: 1 213 passed; serial part: the 13 MLX baseline failures + 1 flaky test,
+    recorded in `tests/known-flaky.txt`, 10/10 when run alone, `d7b8847`) → none.
 39. **S11 world W1 at the reference design** (Task 16 report `:191-200`): no eligible kernel (gamma ratio 0.992, CI [0.952; 1.032]
     against the band [0.97; 1.03]; drift with load) → W1 runs with `wp5="gates"`, its M3 cells `NOT_COMPARABLE_NO_ELIGIBLE_KERNEL`
-    (round 37 item 2 (a)); μ̂ check over 3 % at c = 4 (3.02 %) and c = 16 (3.89 %), **under study** (round 37 item 2 (b): 30
-    world seeds) → if the mean bias at a c exceeds 2 SE of the mean: stop and report (an estimator question); P1 is not signed
-    before S11 is read.
+    (round 37 item 2 (a)); μ̂ check over 3 % at c = 4 (3.02 %) and c = 16 (3.89 %) → **result (round 40 A.2):** μ̂ is
+    sample-size noise (item 41); W1 at the signed design is item 42; the S11 result is §3.6 item 8 → none.
 40. **Mac-side steps between DEV export (R10) and FINAL `init-campaign` (R16) while the A100 bills** (R12, R13, R14 if any, R15a;
     §10): expected 0.6–1.0 h at the signed size (S11, `687c502`; shared CPU, not real data), cap 1.5 h (§3.2 row 9a; round 38
     item 5) → the pod idles at the day's rate for that time → the operator runs R12–R13 at once after R10, reports the elapsed
@@ -588,11 +590,20 @@ SHA-256 (§6.1 item 16).
 10. §1.5 wait before the 7B freeze (round 20 C.1 item 10).
 11. Host change needs a new "go" (round 20 C.1 item 11).
 12. Schedule-hashes digest from the FINAL inventory entry (round 20 B.1).
-13. **Open for the reviewer:** (a) the timing prior for FINAL, replacement and top-up (§8 item 30; sheet G.3); (b) whether the
-    interim estimate caps 4.9 h stand (§8 item 25); (c) the expected lower bound (§3.4 observation); (d) the command-line gap of §10
-    (gap S1): closed on the code branch at `0c7124a` (§8 item 35), for the reviewer to confirm; (e) the top-up cost-approval
-    line and the FINAL `stop-owned` order (§12 item 8). Settled by the researcher's signature (2026-12-19): the A3 gate record,
-    option (i).
+13. **Closed by the reviewer (round 40 A.4, 2026-12-19):**
+    (a) FINAL, replacement and top-up run **without** `--timing-prior`, as rehearsed (R2, T9); the reviewer withdraws the "yes"
+        of round 30 D(2): the prior path for these three campaigns has not run anywhere (§8 item 30; sheet G.3). Line computed on
+        the Mac (code branch `docs/evidence/final-warmup-vs-timeout-2026-12-19/`, commit `4eb19c2`; `compute_warmup_timeouts`,
+        `nvidia_feasibility.py:187-280`, pilot-2 prior `e5a7d6b6…` and pilot-2 λ̂): nominal warm-up timeout 3 600 s
+        (`configs/nvidia-campaign-v4-final.toml:67`) / largest expected warm-up of a FINAL cell 655.6 s (`main7b/E3/RHO020`,
+        open-loop schedule source) = **5.49**; replacement minimum 10.98; top-up minimum 2.31 (`main7b/CL-MIX1/K01`, 1 559.7 s).
+        No cell is below 1.5, so nothing to report before signing.
+    (b) Estimate cap 4.9 h: kept (§8 item 25).
+    (c) Expected lower bound: kept as signed; the 143.1 h note stays (§3.4).
+    (d) Gap S1: confirmed closed (sheet-vs-driver tests 220 passed at `0c7124a`).
+    (e) The top-up cost-approval line writes the 6.0 h cap: accepted. FINAL `stop-owned` before closing (driver order, run in
+        R2 and T9): accepted.
+    Settled by the researcher's signature (2026-12-19): the A3 gate record, option (i).
 
 ## 10. Rental-day sheet (appendix; every step in order, from the operator sheet)
 
@@ -727,7 +738,7 @@ What the researcher does:
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | | | |
+| Reviewer | reviewer (round 40) | 2026-12-19 | "Đã đọc toàn bộ bản ở f5797db ngày 2026-12-19 (vòng 40) và tính lại bảng trần; không phản đối sau các sửa đổi vòng 40; chưa kiểm số dòng trích dẫn và số test." |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
 
 The researcher's row is filled only from his own words in chat naming this document (§6 signing rule); the `supervisor_approval`
@@ -805,6 +816,12 @@ line of §6.3 is his to write.
      comparable, G5); item 41 unchanged.
    - S11 result filled in §1 and §3.6 item 8 ("S11 has run; its stop points were handled as follows"), each point with its
      evidence commit; §3.6 item 1 updated.
+
+11. **Round 40 (this commit, 2026-12-19; text only; not signed):** A.1 §8 item 38 result (`b787406`, `d7b8847`); A.2 §8 item
+    39 result (items 41, 42, §3.6 item 8); A.3 §8 item 36 `l6-cap` fallback on the Mac; A.4 §9 item 13 closed (a)–(e), with the
+    warm-up line of (a) computed in `4eb19c2` (min ratio FINAL 5.49, replacement 10.98, top-up 2.31); A.7 §11 reviewer row;
+    A.8 A3 record last line "Option chosen: (i)" and its new SHA-256 `55b063e2…` in §1. §6.3 `supervisor_approval` (A.5) and
+    §6.1 item 17 (A.6) are left for the researcher's own words.
 
 ## 13. Changes since `3f88a25` (round 36 C final draft → this version)
 
