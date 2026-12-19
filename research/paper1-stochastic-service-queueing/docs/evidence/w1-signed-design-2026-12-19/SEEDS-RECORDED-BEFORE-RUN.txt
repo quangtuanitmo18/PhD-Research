@@ -1,0 +1,5 @@
+Recorded 2026-12-19 00:29:59 MSK before any W1 signed-design run.
+World seeds s = 101, 102, 103, 104, 105, 106, 107, 108, 109, 110.
+For each s: seeds_override[stage] = (1000*s+1, ..., 1000*s+20) for stages CL-MIX1, E1, OPEN-DEV, CL-MIX1-3B, OPEN-DEV-3B, E3, E5, E6,
+mapped position by position onto each stage's ascending config seeds (v4_tree._world_seed).
+Chosen 101-110 so they do not overlap the mu seed study's s = 1-30 (6ace716).

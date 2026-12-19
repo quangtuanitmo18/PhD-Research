@@ -1,0 +1,19 @@
+w1-signed-101 OK wall 841s
+      842.13 real       834.10 user         4.61 sys
+          5416730624  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1148300  page reclaims
+                  76  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                3469  voluntary context switches
+              228767  involuntary context switches
+      16816381926780  instructions retired
+       3280129682366  cycles elapsed
+          5391585936  peak memory footprint
