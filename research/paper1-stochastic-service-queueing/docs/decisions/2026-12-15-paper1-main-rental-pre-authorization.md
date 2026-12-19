@@ -367,6 +367,7 @@ words in chat; a general delegation ("duyệt giúp tôi", "làm hết") is reco
     exit 0) **and** the pod log bundle is on the Mac with matching SHA-256. Otherwise the deletion waits for the researcher.
     Round 22 B (6): the researcher's signature of P1 decides this item (he signs it as written, or strikes it and keeps deletion
     as his own step).
+    **Researcher's choice (round 40 A.6, 2026-12-19): KEEP** (his word in chat: "giữ").
 18. **DEV rehearsal** (round 20 C.0): DEV (7B) only, the round-20 set, code cap 18 600 s / 11.5 USD; pass → continue without
     asking; fail → stop and ask. Sheet D.1 `:383-411`.
 19. **Cost checkpoint after DEV** (§5.4): continue only if both collect ratios are ≤ 1.3.
@@ -412,7 +413,10 @@ Nguyen Quang Tuan (quangtuanitmo18) in P1 (2026-12-15); signed by Claude Code wi
 `supervisor_approval` (written by the researcher himself, truthfully; Claude Code drafts no wording; the operator copies the line
 below verbatim into every `human-approvals.json`):
 
->
+> "Báo cáo tiến độ ngày 2026-12-18 (mô hình L0, L1-const, L1, M3 và kế hoạch đo trên NVIDIA A100) đã được gửi thầy V. A. Bogatyrev ngày [ngày gửi]. Ngày [ngày trả lời] thầy trả lời đồng ý cho tiếp tục thực hiện (ý thầy: 'làm đi'). Thầy chưa xem văn bản P1 và bảng trần chi phí; đợt đo do nghiên cứu sinh tự quyết định và tự chi trả."
+
+(Provided by the researcher in chat 2026-12-19, copied verbatim (round 40 A.5). The two bracketed dates are his own text; asked
+for the dates, he answered "oke làm đi ko cần hỏi nữa thầy duyệt rồi", so the sentence is kept exactly as given.)
 
 **What the code binds to the string (read from code at `d49d74a`, not run):**
 
