@@ -1,6 +1,6 @@
 # Paper 1 pre-authorization of 2026-12-15: the main rental (caps, continue/stop rules, balance, pre-authorized decisions, deviations, rental-day sheet)
 
-- **Status:** FINAL DRAFT for the reviewer (round 36 C, 2026-12-17; Task 16 values and round-37 items 2026-12-18; round 38–39
+- **Status:** **SIGNED 2026-12-19 16:08 MSK by the researcher** (§11; reviewer round 40: no objection). Earlier status: FINAL DRAFT for the reviewer (round 36 C, 2026-12-17; Task 16 values and round-37 items 2026-12-18; round 38–39
   items 2026-12-19); **not signed**. Every number is quoted from a source with file and line, or is arithmetic on such numbers
   and marked **derived**. The Task 16 analysis code hash and the **S11 result** (§1, §3.6 item 8) are filled. The A3 gate
   record is **SIGNED** (2026-12-19, option (i), §1). No slot is empty.
@@ -743,7 +743,7 @@ What the researcher does:
 | Role | Name | Date | Words used |
 |---|---|---|---|
 | Reviewer | reviewer (round 40) | 2026-12-19 | "Đã đọc toàn bộ bản ở f5797db ngày 2026-12-19 (vòng 40) và tính lại bảng trần; không phản đối sau các sửa đổi vòng 40; chưa kiểm số dòng trích dẫn và số test." |
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-19 16:08 MSK | "kí P1 (docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md)" (in chat, his own words naming this document; signed version = parent commit 7c3d684 plus this row and the status line) |
 
 The researcher's row is filled only from his own words in chat naming this document (§6 signing rule); the `supervisor_approval`
 line of §6.3 is his to write.
