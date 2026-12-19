@@ -413,7 +413,11 @@ Nguyen Quang Tuan (quangtuanitmo18) in P1 (2026-12-15); signed by Claude Code wi
 `supervisor_approval` (written by the researcher himself, truthfully; Claude Code drafts no wording; the operator copies the line
 below verbatim into every `human-approvals.json`):
 
-> "Báo cáo tiến độ ngày 2026-12-18 (mô hình L0, L1-const, L1, M3 và kế hoạch đo trên NVIDIA A100) đã được gửi thầy V. A. Bogatyrev ngày [ngày gửi]. Ngày [ngày trả lời] thầy trả lời đồng ý cho tiếp tục thực hiện (ý thầy: 'làm đi'). Thầy chưa xem văn bản P1 và bảng trần chi phí; đợt đo do nghiên cứu sinh tự quyết định và tự chi trả."
+> "Báo cáo tiến độ ngày 2026-12-18 (mô hình L0, L1-const, L1, M3 và kế hoạch đo trên NVIDIA A100) đã được gửi thầy V. A. Bogatyrev; thầy đã trả lời đồng ý cho tiếp tục thực hiện (ý thầy: 'làm đi'). Thầy chưa xem văn bản P1 và bảng trần chi phí; đợt đo do nghiên cứu sinh tự quyết định và tự chi trả."
+
+**Correction 2026-12-20 (after the signature; reviewer note of 2026-12-19/20, researcher's choice in chat: "cách 2, thuê đi"):** the
+line above replaces the signed line, which still held two unfilled placeholders and must not enter the campaign records.
+Signed line, kept as history: "Báo cáo tiến độ ngày 2026-12-18 (mô hình L0, L1-const, L1, M3 và kế hoạch đo trên NVIDIA A100) đã được gửi thầy V. A. Bogatyrev ngày [ngày gửi]. Ngày [ngày trả lời] thầy trả lời đồng ý cho tiếp tục thực hiện (ý thầy: 'làm đi'). Thầy chưa xem văn bản P1 và bảng trần chi phí; đợt đo do nghiên cứu sinh tự quyết định và tự chi trả."
 
 (Provided by the researcher in chat 2026-12-19, copied verbatim (round 40 A.5). The two bracketed dates are his own text; asked
 for the dates, he answered "oke làm đi ko cần hỏi nữa thầy duyệt rồi", so the sentence is kept exactly as given.)
