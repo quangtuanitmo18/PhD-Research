@@ -1,0 +1,351 @@
+{
+  "campaigns": {
+    "configs/nvidia-campaign-v4-dev-replacement.toml": {
+      "any_ratio_below_1_5": false,
+      "cells": {
+        "main7b/OPEN-DEV/RHO040": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 327.78019060418086,
+          "n_runs": 3,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 10.98297,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/OPEN-DEV/RHO075": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 174.8160061535234,
+          "n_runs": 3,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 20.59308,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/OPEN-DEV/RHO092": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 142.51307557468397,
+          "n_runs": 3,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 25.26084,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        }
+      },
+      "min_ratio": 10.98297,
+      "worst_cell": "main7b/OPEN-DEV/RHO040"
+    },
+    "configs/nvidia-campaign-v4-dev-topup.toml": {
+      "any_ratio_below_1_5": false,
+      "cells": {
+        "external3b/CL-MIX1-3B/K01": {
+          "arrival_mode": "SEQUENTIAL",
+          "max_expected_warmup_s": 865.2186682913452,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 4.160797879118081,
+          "source": "PRIOR_STAGE_BOUND",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "external3b/CL-MIX1-3B/K02": {
+          "arrival_mode": "CLOSED_LOOP",
+          "max_expected_warmup_s": 432.6093341456726,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 8.321595758236162,
+          "source": "PRIOR_STAGE_BOUND",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "external3b/CL-MIX1-3B/K04": {
+          "arrival_mode": "CLOSED_LOOP",
+          "max_expected_warmup_s": 216.3046670728363,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 16.643191516472324,
+          "source": "PRIOR_SAME_CELL",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "external3b/CL-MIX1-3B/K08": {
+          "arrival_mode": "CLOSED_LOOP",
+          "max_expected_warmup_s": 216.3046670728363,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 16.643191516472324,
+          "source": "PRIOR_STAGE_BOUND",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "external3b/CL-MIX1-3B/K12": {
+          "arrival_mode": "CLOSED_LOOP",
+          "max_expected_warmup_s": 216.3046670728363,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 16.643191516472324,
+          "source": "PRIOR_STAGE_BOUND",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "external3b/CL-MIX1-3B/K16": {
+          "arrival_mode": "CLOSED_LOOP",
+          "max_expected_warmup_s": 216.3046670728363,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 16.643191516472324,
+          "source": "PRIOR_STAGE_BOUND",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "external3b/OPEN-DEV-3B/RHO020": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 412.743028254324,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 8.722134,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "external3b/OPEN-DEV-3B/RHO040": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 206.371514127162,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 17.444268,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "external3b/OPEN-DEV-3B/RHO075": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 110.0648226773158,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 32.707998,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "external3b/OPEN-DEV-3B/RHO085": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 97.11604201628442,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 37.069055999999996,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/CL-MIX1/K01": {
+          "arrival_mode": "SEQUENTIAL",
+          "max_expected_warmup_s": 1559.6519329817966,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 2.3082073146393602,
+          "source": "PRIOR_SAME_CELL",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/CL-MIX1/K02": {
+          "arrival_mode": "CLOSED_LOOP",
+          "max_expected_warmup_s": 1559.6519329817966,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 2.3082073146393602,
+          "source": "PRIOR_STAGE_BOUND",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/CL-MIX1/K04": {
+          "arrival_mode": "CLOSED_LOOP",
+          "max_expected_warmup_s": 410.74743414646946,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 8.764510014483175,
+          "source": "PRIOR_SAME_CELL",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/CL-MIX1/K08": {
+          "arrival_mode": "CLOSED_LOOP",
+          "max_expected_warmup_s": 1559.6519329817966,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 2.3082073146393602,
+          "source": "PRIOR_STAGE_BOUND",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/CL-MIX1/K12": {
+          "arrival_mode": "CLOSED_LOOP",
+          "max_expected_warmup_s": 1559.6519329817966,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 2.3082073146393602,
+          "source": "PRIOR_STAGE_BOUND",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/CL-MIX1/K16": {
+          "arrival_mode": "CLOSED_LOOP",
+          "max_expected_warmup_s": 127.94478669966338,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 28.137137064057267,
+          "source": "PRIOR_SAME_CELL",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/OPEN-DEV/RHO020": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 655.559306811589,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 5.491494,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/OPEN-DEV/RHO040": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 327.78019060418086,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 10.98297,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/OPEN-DEV/RHO075": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 174.8160061535234,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 20.59308,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/OPEN-DEV/RHO092": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 142.51307557468397,
+          "n_runs": 1,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 25.26084,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        }
+      },
+      "min_ratio": 2.3082073146393602,
+      "worst_cell": "main7b/CL-MIX1/K01"
+    },
+    "configs/nvidia-campaign-v4-final.toml": {
+      "any_ratio_below_1_5": false,
+      "cells": {
+        "external3b/E5/MIX040": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 206.371514127162,
+          "n_runs": 6,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 17.444268,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "external3b/E5/MIX085": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 97.11604201628442,
+          "n_runs": 6,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 37.069055999999996,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/E3/RHO020": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 655.559306811589,
+          "n_runs": 6,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 5.491494,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/E3/RHO040": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 327.78019060418086,
+          "n_runs": 6,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 10.98297,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/E3/RHO060": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 218.52000769190428,
+          "n_runs": 6,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 16.474463999999998,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/E3/RHO075": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 174.8160061535234,
+          "n_runs": 6,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 20.59308,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/E3/RHO085": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 154.24945684910008,
+          "n_runs": 8,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 23.338817999999996,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/E3/RHO092": {
+          "arrival_mode": "POISSON_RHO",
+          "max_expected_warmup_s": 142.51307557468397,
+          "n_runs": 8,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 25.26084,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        },
+        "main7b/E6/BURST075": {
+          "arrival_mode": "GAMMA_RENEWAL",
+          "max_expected_warmup_s": 174.8160061535234,
+          "n_runs": 6,
+          "nominal_timeout_s": 3600,
+          "ratio_nominal_over_expected": 20.59308,
+          "source": "OPEN_LOOP_SCHEDULE",
+          "timeout_with_prior_s": 3600,
+          "warmup_min": 200
+        }
+      },
+      "min_ratio": 5.491494,
+      "worst_cell": "main7b/E3/RHO020"
+    }
+  },
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "lambda_cap_hat_rps": {
+    "external3b": 2.4228144171366797,
+    "main7b": 1.5254128320078224
+  },
+  "prior_sha256": "e5a7d6b65e993cd1fbaa17cd4328def198ea6808a95f74b78d18c200cd616ad7"
+}

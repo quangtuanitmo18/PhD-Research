@@ -1,0 +1,38 @@
+== configs/nvidia-campaign-v4-final.toml
+  external3b/E5/MIX040                          POISSON_RHO    runs=  6 src=OPEN_LOOP_SCHEDULE exp_max=    206.4 s nominal=3600 ratio=  17.44
+  external3b/E5/MIX085                          POISSON_RHO    runs=  6 src=OPEN_LOOP_SCHEDULE exp_max=     97.1 s nominal=3600 ratio=  37.07
+  main7b/E3/RHO020                              POISSON_RHO    runs=  6 src=OPEN_LOOP_SCHEDULE exp_max=    655.6 s nominal=3600 ratio=   5.49
+  main7b/E3/RHO040                              POISSON_RHO    runs=  6 src=OPEN_LOOP_SCHEDULE exp_max=    327.8 s nominal=3600 ratio=  10.98
+  main7b/E3/RHO060                              POISSON_RHO    runs=  6 src=OPEN_LOOP_SCHEDULE exp_max=    218.5 s nominal=3600 ratio=  16.47
+  main7b/E3/RHO075                              POISSON_RHO    runs=  6 src=OPEN_LOOP_SCHEDULE exp_max=    174.8 s nominal=3600 ratio=  20.59
+  main7b/E3/RHO085                              POISSON_RHO    runs=  8 src=OPEN_LOOP_SCHEDULE exp_max=    154.2 s nominal=3600 ratio=  23.34
+  main7b/E3/RHO092                              POISSON_RHO    runs=  8 src=OPEN_LOOP_SCHEDULE exp_max=    142.5 s nominal=3600 ratio=  25.26
+  main7b/E6/BURST075                            GAMMA_RENEWAL  runs=  6 src=OPEN_LOOP_SCHEDULE exp_max=    174.8 s nominal=3600 ratio=  20.59
+  worst: main7b/E3/RHO020 ratio 5.49
+== configs/nvidia-campaign-v4-dev-replacement.toml
+  main7b/OPEN-DEV/RHO040                        POISSON_RHO    runs=  3 src=OPEN_LOOP_SCHEDULE exp_max=    327.8 s nominal=3600 ratio=  10.98
+  main7b/OPEN-DEV/RHO075                        POISSON_RHO    runs=  3 src=OPEN_LOOP_SCHEDULE exp_max=    174.8 s nominal=3600 ratio=  20.59
+  main7b/OPEN-DEV/RHO092                        POISSON_RHO    runs=  3 src=OPEN_LOOP_SCHEDULE exp_max=    142.5 s nominal=3600 ratio=  25.26
+  worst: main7b/OPEN-DEV/RHO040 ratio 10.98
+== configs/nvidia-campaign-v4-dev-topup.toml
+  external3b/CL-MIX1-3B/K01                     SEQUENTIAL     runs=  1 src=PRIOR_STAGE_BOUND  exp_max=    865.2 s nominal=3600 ratio=   4.16
+  external3b/CL-MIX1-3B/K02                     CLOSED_LOOP    runs=  1 src=PRIOR_STAGE_BOUND  exp_max=    432.6 s nominal=3600 ratio=   8.32
+  external3b/CL-MIX1-3B/K04                     CLOSED_LOOP    runs=  1 src=PRIOR_SAME_CELL    exp_max=    216.3 s nominal=3600 ratio=  16.64
+  external3b/CL-MIX1-3B/K08                     CLOSED_LOOP    runs=  1 src=PRIOR_STAGE_BOUND  exp_max=    216.3 s nominal=3600 ratio=  16.64
+  external3b/CL-MIX1-3B/K12                     CLOSED_LOOP    runs=  1 src=PRIOR_STAGE_BOUND  exp_max=    216.3 s nominal=3600 ratio=  16.64
+  external3b/CL-MIX1-3B/K16                     CLOSED_LOOP    runs=  1 src=PRIOR_STAGE_BOUND  exp_max=    216.3 s nominal=3600 ratio=  16.64
+  external3b/OPEN-DEV-3B/RHO020                 POISSON_RHO    runs=  1 src=OPEN_LOOP_SCHEDULE exp_max=    412.7 s nominal=3600 ratio=   8.72
+  external3b/OPEN-DEV-3B/RHO040                 POISSON_RHO    runs=  1 src=OPEN_LOOP_SCHEDULE exp_max=    206.4 s nominal=3600 ratio=  17.44
+  external3b/OPEN-DEV-3B/RHO075                 POISSON_RHO    runs=  1 src=OPEN_LOOP_SCHEDULE exp_max=    110.1 s nominal=3600 ratio=  32.71
+  external3b/OPEN-DEV-3B/RHO085                 POISSON_RHO    runs=  1 src=OPEN_LOOP_SCHEDULE exp_max=     97.1 s nominal=3600 ratio=  37.07
+  main7b/CL-MIX1/K01                            SEQUENTIAL     runs=  1 src=PRIOR_SAME_CELL    exp_max=   1559.7 s nominal=3600 ratio=   2.31
+  main7b/CL-MIX1/K02                            CLOSED_LOOP    runs=  1 src=PRIOR_STAGE_BOUND  exp_max=   1559.7 s nominal=3600 ratio=   2.31
+  main7b/CL-MIX1/K04                            CLOSED_LOOP    runs=  1 src=PRIOR_SAME_CELL    exp_max=    410.7 s nominal=3600 ratio=   8.76
+  main7b/CL-MIX1/K08                            CLOSED_LOOP    runs=  1 src=PRIOR_STAGE_BOUND  exp_max=   1559.7 s nominal=3600 ratio=   2.31
+  main7b/CL-MIX1/K12                            CLOSED_LOOP    runs=  1 src=PRIOR_STAGE_BOUND  exp_max=   1559.7 s nominal=3600 ratio=   2.31
+  main7b/CL-MIX1/K16                            CLOSED_LOOP    runs=  1 src=PRIOR_SAME_CELL    exp_max=    127.9 s nominal=3600 ratio=  28.14
+  main7b/OPEN-DEV/RHO020                        POISSON_RHO    runs=  1 src=OPEN_LOOP_SCHEDULE exp_max=    655.6 s nominal=3600 ratio=   5.49
+  main7b/OPEN-DEV/RHO040                        POISSON_RHO    runs=  1 src=OPEN_LOOP_SCHEDULE exp_max=    327.8 s nominal=3600 ratio=  10.98
+  main7b/OPEN-DEV/RHO075                        POISSON_RHO    runs=  1 src=OPEN_LOOP_SCHEDULE exp_max=    174.8 s nominal=3600 ratio=  20.59
+  main7b/OPEN-DEV/RHO092                        POISSON_RHO    runs=  1 src=OPEN_LOOP_SCHEDULE exp_max=    142.5 s nominal=3600 ratio=  25.26
+  worst: main7b/CL-MIX1/K01 ratio 2.31
