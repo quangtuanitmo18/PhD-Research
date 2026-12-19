@@ -1416,3 +1416,10 @@ Answer `docs/evidence/s11-frozen-chain-2026-12/round-37-answer.md` (`df4f2f5`), 
 2026-12-18. Work: tests `b787406`; mu seed study `6ace716` (2-SE stop fired); S11 `687c502` (H1 of W1 INCONCLUSIVE,
 A3 on WP = STOP); P1 `d2a5dde` on the records branch (unsigned). Waiting for the reviewer's ruling; no signature, no
 "go", no rental before it.
+
+## Round 38 (2026-12-19) — answered
+
+Answer `docs/evidence/round-38-answer-2026-12-19/round-38-answer.md`. Work: known-flaky `d7b8847`; W1 signed design
+`947836b` (rule 2(c): continue); mu reproduction `2cbb607`; A3 analysis `efb6efa`; records branch: A3 record DRAFT
+`f42485d` (unsigned), P1 `4a0ae92` (unsigned; whole cap 278.6 -> 280.1 h pending reviewer). Next: reviewer reads ->
+researcher signs the A3 record naming it -> reviewer reads P1 -> P1 signature -> "go".
