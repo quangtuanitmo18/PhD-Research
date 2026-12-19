@@ -104,7 +104,7 @@ synthetic SD.
 
 | Role | Name | Date | Words used |
 |---|---|---|---|
-| Reviewer | | | |
+| Reviewer | reviewer (round 39) | 2026-12-19 | "Đã đọc bản ở f42485d ngày 2026-12-19 (vòng 39); không phản đối; khuyên phương án (i)." |
 | Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
 
 Option chosen: ______ (i) / (ii). Left blank: this record is a DRAFT and is not signed.
