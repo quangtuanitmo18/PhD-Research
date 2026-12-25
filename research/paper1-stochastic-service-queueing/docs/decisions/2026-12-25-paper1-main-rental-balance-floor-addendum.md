@@ -1,4 +1,4 @@
-# Addendum to P1: lower balance floor for the rest of the FINAL stage (2026-12-25)
+# Addendum to P1: lower balance floor (15 USD, hourly reads) for the rest of the FINAL stage (2026-12-25)
 
 - **Amends:** `docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md` (P1, signed), §5.1 balance rows
   (floor action, floor, missed read) and §8 item 13; through it, the sample-size record §6C / 6D.9 floor values.
@@ -21,17 +21,19 @@ Moscow on 26/12, before the 7B block ends and before 3B starts.
   export, copy, verify).
 - With reads every 3 h a read can land up to about 6.7 USD below the previous one; that gap and a margin are why the
   floor action sat at 33 USD.
-- The researcher's 2026-12-15 request to stop at 10 USD was not adopted (round 20 C.1 item 2): 10 USD is below the 15.8 USD
-  needed to finish safely. This addendum keeps that lower bound.
+- The 15.8 USD of §6C point 4 is 6.6 (3-hourly read lag) + 7.0 (finish the longest run at its 1.3× cap) + 2.2 (export, copy,
+  terminate). With hourly reads the read lag is 2.2, so the need is 11.4 USD with no margin.
+- The researcher's 2026-12-15 request to stop at 10 USD was not adopted (round 20 C.1 item 2): 10 USD is below that need.
+  15 USD keeps a 3.6 USD margin (about 1.6 h of pod time); below about 12 USD there is none.
 
 ## 3. New rule (replaces the three §5.1 rows and §8 item 13 for this pod)
 
 | Row | Old | New |
 |---|---|---|
 | balance reads | every 3 h | **every 1 h** (Runpod MCP `get-balance`, logged with `mr-mac.sh balance <usd>`) |
-| floor action | first read ≤ about 33 USD | **first read ≤ 20 USD** (15.8 safe-finish need + 2.2 one-hour read gap + 2.0 margin) |
-| floor | 26 USD | **16 USD** |
-| missed read | gap > 3 h → 26 + 2.19 × hours | **gap > 1 h → 16 + 2.19 × hours since the last read** |
+| floor action | first read ≤ about 33 USD | **first read ≤ 15 USD** (finish the longest run at its 1.3× cap 7.0 + export, copy, terminate 2.2 + one-hour read gap 2.2 = 11.4; margin 3.6) |
+| floor | 26 USD | **11 USD** |
+| missed read | gap > 3 h → 26 + 2.19 × hours | **gap > 1 h → 11 + 2.19 × hours since the last read** |
 
 - `mr_checks.py` is pinned and is **not edited**. Its `FLOOR` verdict at 33 USD is read as advisory for this pod; the operator
   applies the table above and writes each decision in `deviations.md`.
@@ -41,8 +43,8 @@ Moscow on 26/12, before the 7B block ends and before 3B starts.
 ## 4. Consequences the researcher accepts
 
 1. Total rental cost does not change (about 356 USD expected, 345–365 range). Only the reserve kept in the account changes:
-   about 20 USD instead of 33 USD at the floor. Money left in the account is not spent.
-2. Minimum top-up to finish without a floor action: about **20 USD** (instead of about 30 USD), if the remaining time is as
+   about 15 USD instead of 33 USD at the floor. Money left in the account is not spent.
+2. Minimum top-up to finish without a floor action: about **15 USD** (instead of about 30 USD), if the remaining time is as
    expected. Each extra hour of pod time costs about 2.2 USD.
 3. If the Mac or the session misses reads, the missed-read formula raises the level at 2.19 USD per hour of gap; a long gap
    can still trigger the floor action. A gap that lets the balance reach 0 loses the pod and any unpulled data.
