@@ -3,7 +3,7 @@
 - **Amends:** `docs/decisions/2026-12-15-paper1-main-rental-pre-authorization.md` (P1, signed), §5.1 balance rows
   (floor action, floor, missed read) and §8 item 13; through it, the sample-size record §6C / 6D.9 floor values.
 - **Scope:** the main rental pod `6vzgyrza5jycfn`, from signature until the pod is deleted. Nothing else changes.
-- **Status:** DRAFT, awaits the researcher's signature. The reviewer has not read it.
+- **Status:** SIGNED by the researcher 2026-12-25T20:40:58Z (text at signing: commit `b519ec1`, SHA-256 `d4aeb76e581f126c8d7a81a4b7ac20395e159d29e9031126cb193fefa5a944e1`). The reviewer has not read it.
 - **Not touched:** measurements, estimators, splits, thresholds, run plan, caps, the 60 USD alert, the spool rule (12 h
   without a pulled unit → floor action), the KEEP delete rule, any frozen file or pinned script.
 
@@ -54,4 +54,4 @@ Moscow on 26/12, before the 7B block ends and before 3B starts.
 
 | Role | Name | Date | Statement |
 |---|---|---|---|
-| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | | |
+| Researcher | Nguyen Quang Tuan (quangtuanitmo18) | 2026-12-25T20:40:58Z | "Tôi ký phụ lục 2026-12-25-paper1-main-rental-balance-floor-addendum.md, sàn 15 USD, đọc số dư mỗi giờ." (chat) |
