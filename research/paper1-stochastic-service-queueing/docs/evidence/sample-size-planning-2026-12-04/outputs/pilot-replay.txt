@@ -1,0 +1,2 @@
+main7b-OPEN-DEV-LONG-RHO092-NATURAL_EOS-seed47 n 5500 share W>0 measured 0.673 | corr W (16-slot admission kernel) 0.988 | corr W (dynamic world) 0.990 | mean W meas 5.35 s, kernel 4.79 s, world 4.97 s | mean T meas 15.75, kernel 15.12, world 15.30
+main7b-OPEN-DEV-LONG-RHO075-NATURAL_EOS-seed11 n 5500 share W>0 measured 0.216 | corr W (16-slot admission kernel) 0.957 | corr W (dynamic world) 0.977 | mean W meas 0.49 s, kernel 0.40 s, world 0.47 s | mean T meas 10.26, kernel 10.06, world 10.13

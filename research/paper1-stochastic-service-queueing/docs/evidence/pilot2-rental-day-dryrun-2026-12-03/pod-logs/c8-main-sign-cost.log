@@ -1,0 +1,25 @@
+== c8-main-sign-cost start 2026-12-03T11:47:13Z host 09ae1548af75 dryrun=1
+STOP: 1.3x-plan: elapsed since C1 32102 s, limit 32053 s (1.3 x 24656 s): do not authorize collect; report (§7.3 rule 3)
+STOP: c8-main-sign-cost: elapsed since C1 is over 1.3 x plan (32 053 s): do not authorize collect; report (rev. 2 §7.3 rule 3)
+== c8-main-sign-cost start 2026-12-03T11:48:06Z host 09ae1548af75 dryrun=1
+OK 1.3x-plan: elapsed since C1 7837 s, limit 32053 s (1.3 x 24656 s)
+typed confirmation: not asked (dry-run substitution)
+/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/operator-cost-approval.json
+dry-run substitution: fake vLLM (service 20 ms + 1 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+$ python3 /opt/paper1/environment/nvidia/prepare-operator-inputs.py candidate-main --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns --cost-approval /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/operator-cost-approval.json --output-dir /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-main
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.
+{"approvals_request_path": "/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-main/approvals.request.json", "campaign_id": "nvidia-campaign-v4-pilot", "candidate_main_path": "/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-main/candidate-main.json", "feasibility_report_path": "/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-main/feasibility-report.json", "main_authorization_request_path": "/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-main/main-authorization.request.json", "manifest_sha256": "b058742bb91aca287d4eebb266e027f85fd0922e713ca54277fd7375aa9a317e", "schema_version": "paper1-nvidia-prepared-candidate-main-v1"}
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "cost_approved_by": "T3 chain test (not a researcher signature)",
+  "hourly_rate_usd": 2.19,
+  "manifest_sha256": "b058742bb91aca287d4eebb266e027f85fd0922e713ca54277fd7375aa9a317e",
+  "max_seconds": 56000.0,
+  "max_usd": 35.0,
+  "operator_cost_approved": true,
+  "request_status": "UNSIGNED_HUMAN_CHECKPOINT_REQUIRED",
+  "schema_version": "paper1-nvidia-approvals-request-v1",
+  "target_schema_version": "paper1-nvidia-approvals-v2"
+}
+candidate-main.json /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-main/candidate-main.json runs 0
+OK c8-main-sign-cost: cost approval written and candidate-main ready; read approvals.request.json (26 runs), then p2-mac.sh c8-sign

@@ -12,22 +12,26 @@
 
 ## Giá trị hiện hành (đọc ở đây trước; thêm 2026-11-24 sau T9 trên 2h)
 
-`src` đóng băng cho pilot: image 2h là image của ngày thuê. Đổi `src` nào cũng phải build lại, rồi T8 và
+**Pilot 2 (ruling thứ hai, 2026-12-03):** ngày thuê pilot 2 chỉ chạy lệnh từ bộ script `docs/plans/2026-12-03-paper1-pilot2-rental-day-scripts/` (sheet `docs/plans/2026-12-03-paper1-pilot2-rental-day-sheet-plan.md`); tài liệu này là văn bản tham chiếu. Bảng run và luật ở bản 3 (chưa ký).
+
+**Cập nhật 2026-12-03 (ruling sau K1–K5, số 10):** các trần dưới đây theo AMD B3 (ký 2026-11-25) và ruling 2026-12-03; bảng run, trần và lịch ngày thuê pilot 2 ở `docs/decisions/2026-12-02-paper1-pilot2-run-table-draft.md` (bản 2, chưa ký). Dòng đầu tài liệu "có chép `raw/` về Mac định kỳ trong lúc `collect` chạy" **không còn áp dụng**: luật dừng 13 (addendum §7) cấm mọi tiến trình chạm thư mục campaign trong lúc collect; chỉ chép ở C10.
+
+`src` đóng băng cho pilot: image 2k là image của ngày thuê (cập nhật 2026-11-30, build 2k cho D4 + D3 + R2; push 2026-12-01, `docs/evidence/pass2k-build-2026-11/PUSH.md`). Đổi `src` nào cũng phải build lại, rồi T8 và
 T9. Bảng này là nguồn duy nhất; giá trị cũ ở phụ lục "Lịch sử image", chỉ để tra.
 
 | Mục | Giá trị |
 |---|---|
-| Image | `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` (pass 2h; image manifest, không phải index; repo Docker Hub Private; `docs/evidence/pass2h-build-2026-11/PUSH.md`) |
-| Release (`shasum -a 256 environment/nvidia/release.json`, C0, C8R7, C12) | `f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c` (93 tệp) |
-| Template Runpod | id `iqohd78gsq`, tên `paper1-harness-2h` |
+| Image | `tuanquang1811/paper1-nvidia-harness@sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528` (pass 2k, build 2026-11-30; image manifest, không phải index; repo Docker Hub Private; push 2026-12-01, digest trên registry bằng giá trị này: `docs/evidence/pass2k-build-2026-11/PUSH.md`) |
+| Release (`shasum -a 256 environment/nvidia/release.json`, C0, C8R7, C12) | `ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff` (99 tệp, thêm `budget_writer.py`; nhánh `feature/paper1-v4-run-limits`, worktree `paper1-v4-run-limits`) |
+| Template Runpod | id `w2dkxotzfs`, tên `paper1-harness-2k` (tạo 2026-12-01, đọc lại). Cũ: `sy54lcl3fo` = 2j, `ek99e8rcua` = 2i, `iqohd78gsq` = 2h, giữ lại để tra |
 | Chuỗi người ký (mọi file ký) | `Nguyen Quang Tuan (quangtuanitmo18)` |
 | SHA hàm ký `/workspace/p1-sign-helpers.sh` (C4) | `ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8` |
-| Trần qualify (C6) | 7200 s / 5 USD |
-| Trần estimate (C7) | 14 400 s / 10 USD |
-| Trần collect pilot (C8 chấp thuận chi phí, C9; D4b) | 86 400 s / 55 USD; kiểm trước C9: ETA ≤ min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s) |
-| Trần collect diễn tập (C8R3; code tự ép) | 2700 s / 2 USD |
-| Trần cả lần thuê (anh tự theo dõi; diễn tập tính vào đây) | 36 giờ / 85 USD |
-| Số dư Runpod trước khi tạo pod (A1, C0) | **ít nhất 90 USD** (trần 85 USD cộng biên) |
+| Trần qualify (C6) | **19 800 s / 12,1 USD** ở 2,19 USD/giờ (USD = 19 800 s × `<giá>`, làm tròn lên 0,1; AMD B3: ít nhất 1,5 × 9 900 s; ruling 2026-12-03 số 11). **Chưa ký**: ký sau bản 2 của bảng run pilot 2 và báo cáo dry-run |
+| Trần estimate (C7) | **21 600 s / 14 USD** (AMD B3 tối thiểu, đã ký 2026-11-25; ruling 2026-12-03 số 11) |
+| Trần collect pilot (C8 chấp thuận chi phí, C9; D4b) | **56 000 s / 35 USD** (ruling 2026-12-03 số 11; **chưa ký**). Kiểm ở C7 và trước C9: ETA ≤ min(39 200 s, 24,5 USD ÷ `<giá>` × 3 600 s) (0,7 × 56 000 s và 0,7 × 35 USD) |
+| Trần collect diễn tập (C8R3; code tự ép) | **15 600 s / 10 USD** (AMD B3; `src/paper1/nvidia_rehearsal.py:37-38` trong image 2k) |
+| Trần cả lần thuê (anh tự theo dõi; diễn tập tính vào đây) | **Dừng khi đã tiêu 60 USD** (= `<giá>` × số giờ kể từ C1; ở 2,19 USD/giờ là 27,4 giờ): dừng stage đang chạy, export, chép, `verify-copy`, rồi mới Terminate. **Trước khi ký collect (C8):** nếu thời gian đã dùng quá 1,3 × kế hoạch (24 656 s → quá 32 053 s ≈ 8 giờ 54 phút sau C1) thì dừng và báo cáo, không ký (ruling 2026-12-03 số 2) |
+| Số dư Runpod trước khi tạo pod (A1, C0) | **ít nhất 70 USD** (ruling 2026-12-03 số 2). Số dư về 0 thì RunPod dừng mọi pod; pod không có network volume (như pod pilot) bị **terminate, mất dữ liệu** (docs RunPod, đọc 2026-12-03) |
 | Giá/giờ `<giá>` | giá niêm yết của pod lúc tạo (ghi ở C1); khai ở mỗi `stage` (`--hourly-rate-usd`) và trong chấp thuận chi phí C8 |
 | Giới hạn file mở (C3) | `ulimit -Hn` ít nhất 2304 (hoặc `unlimited`); thấp hơn → Terminate, tạo pod khác |
 | GPU (C1, C3) | `NVIDIA A100-SXM4-80GB` × 1, `minVcpuCountPerGpu` 20, Secure; `probe_vcpu` ít nhất 16, `ram_gb` ít nhất 64 |
@@ -57,9 +61,9 @@ username `tuanquang1811`, password = token. Không dán token vào chat.
 
 | Ô | Giá trị |
 |---|---|
-| Name | `paper1-harness-2h` (id `iqohd78gsq`; tên cũ ở phụ lục "Lịch sử image") |
+| Name | `paper1-harness-2k` (id `w2dkxotzfs`; template cũ ở phụ lục "Lịch sử image") |
 | Visibility / Compute type | Private / NVIDIA GPU |
-| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` (pass 2h; các image cũ ở phụ lục "Lịch sử image") |
+| Container image | `tuanquang1811/paper1-nvidia-harness@sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528` (pass 2k; các image cũ ở phụ lục "Lịch sử image") |
 | Registry credentials | mục ở A2 |
 | Container start command | để trống |
 | Container disk | 80 GB |
@@ -90,6 +94,12 @@ ssh root@<ip> -p <port> -i ~/.ssh/id_rsa
 
 Vào được thì gõ ngay `tmux` (mất kết nối: SSH lại rồi `tmux attach`).
 
+**Chế độ shell (reviewer A5, 2026-11-27).**
+- Mọi lệnh `[Pod]` trong guide chạy trong **phiên SSH tương tác** (login shell) đã `source environment/nvidia/session.env` (B1, C3). `collect` chạy trong `tmux` mở từ chính phiên đó.
+- Lệnh SSH **không tương tác** chỉ dùng cho các bước `[Mac]`: `cat >` (B6) và `rsync` (C8R6, C9, C12). Không bước nào gọi `paper1ctl` theo kiểu `ssh … 'paper1ctl …'`.
+- Lý do: một lệnh không tương tác không có biến `PAPER1_*` và không có `paper1ctl` trên PATH (`command not found`). Kể từ image 2j, `release_root()` báo `RELEASE_ROOT_NOT_FOUND` thay vì chạy trên một đường dẫn sai.
+- Bằng chứng: các lệnh B1–B8, C3, C5, C7 được chạy nguyên văn theo cả hai chế độ trong image 2j, ở `docs/evidence/pass2j-build-2026-11/a5/`.
+
 **B1 [Pod] Mở phiên:**
 
 ```bash
@@ -114,7 +124,7 @@ nproc; free -g | head -2; df -h /workspace | tail -1; which paper1ctl hf
 paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" --descriptor-only --offline
 ```
 
-Đạt: `"descriptor_verified": true`, `"verified_file_count": 92`, `"errors": []`.
+Đạt: `"descriptor_verified": true`, `"verified_file_count": 99`, `"errors": []`.
 
 **B4 [Pod] Tải model (khoảng 21,4 GB, 10–30 phút):**
 
@@ -168,8 +178,8 @@ paper1ctl prepare-assets --release "${PAPER1_RELEASE_MANIFEST}" --asset-root "${
 **B6 [Mac] Chép biên nhận build và hàm ký lên pod:**
 
 ```bash
-cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing
-ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/release-build-receipt.json' < docs/evidence/pass2h-build-2026-11/release-build-receipt.json
+cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v4-run-limits/research/paper1-stochastic-service-queueing
+ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/release-build-receipt.json' < docs/evidence/pass2k-build-2026-11/release-build-receipt.json
 ssh -p <port> -i ~/.ssh/id_rsa root@<ip> 'cat > /workspace/p1-sign-helpers.sh' < docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh
 ```
 
@@ -211,17 +221,17 @@ ký). Trong `collect` chỉ cần kiểm vài giờ một lần.
 - Trên Mac, kiểm nguồn khớp image:
 
 ```bash
-cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json
+cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v4-run-limits/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json
 ```
 
-Đạt: dòng thứ hai bắt đầu bằng `f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c` (pass 2h,
-93 tệp; `docs/evidence/pass2h-build-2026-11/`). Các release cũ: phụ lục "Lịch sử image".
+Đạt: dòng thứ hai bắt đầu bằng `ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff` (pass 2k,
+99 tệp; `docs/evidence/pass2k-build-2026-11/`). Các release cũ: phụ lục "Lịch sử image".
 
 **C1 [Claude Code qua MCP] Tạo pod** (quyết định 2026-11-20, bằng chứng
 `docs/evidence/stage-c-cpu-quota-2026-11/`). Console ghi "16 vCPU" nhưng quota cgroup thật là khoảng
 0,85 × số vCPU được cấp (US-MD-1 cho 13,6 → preflight từ chối). Lệnh tạo qua API có bộ lọc
 `gpu.minVcpuCountPerGpu` mà console không có, nên pod được tạo qua MCP, **sau khi anh nói "tạo" trong
-chat**: `templateId` `iqohd78gsq` (`paper1-harness-2h`, image `tuanquang1811/paper1-nvidia-harness@sha256:66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67`, pass 2h), `cloud` SECURE,
+chat**: `templateId` `w2dkxotzfs` (`paper1-harness-2k`, image `tuanquang1811/paper1-nvidia-harness@sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528`, pass 2k), `cloud` SECURE,
 `gpu` `{"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}`, các data center đang
 có hàng, không network volume (volume disk 200 GB của template). **Ghi giờ bắt đầu, data center và
 giá/giờ.** Nếu MCP không dùng được: tạo trên console như cũ, và C3 sẽ quyết định.
@@ -262,6 +272,12 @@ source /workspace/p1-sign-helpers.sh
 dồn của cả campaign** (giây, USD, theo từng authorization) trước khi ghi file ký: đọc nó trước khi cấp
 thêm ngân sách, note ngân sách B1 ký 2026-11-23.)
 
+**C4b [Pod] Điều kiện được kiểm: loại storage của thư mục campaign (ruling 2026-11-28, N7).**
+`persist()` nằm trên đường gửi vòng mở, nên **tốc độ đĩa chứa campaign là một điều kiện của phép đo**. Lần thuê 1, `/workspace` là FS phân tán (189 153 GB trống), không phải đĩa cục bộ.
+- Chạy L1 (addendum §11.6, bước a–d) **trước C5**.
+- Loại storage của `${PAPER1_REMOTE_CAMPAIGN_ROOT}` (`findmnt -T`) phải đúng loại mà bảng run pilot 2 ghi tên.
+- Khác loại, hoặc L1 không đạt → **dừng và báo cáo, không qualify.**
+
 **C5 [Pod] O06 — khởi tạo và preflight:**
 
 ```bash
@@ -285,15 +301,15 @@ Dán `preflight.json`. Có lỗi → dừng, sang C11.
 (`--hourly-rate-usd`) và trong chấp thuận chi phí (C8), được ký cùng, và sổ ngân sách dùng đúng số này
 (note D4). Không có giá → `stage` và `collect` từ chối.
 
-**C6 [Pod] O07 — qualify (trần 2 giờ / 5 USD):**
+**C6 [Pod] O07 — qualify (pilot 2: trần 19 800 s / `<usd_qualify>` = ⌈19 800 ÷ 3 600 × `<giá>`, 0,1⌉ USD, bản 2 §7.2, chưa ký; lần thuê 1 dùng 7 200 s / 5 USD). Ngày thuê pilot 2 chạy bằng `p2-mac.sh c6-*` của bộ script `docs/plans/2026-12-03-paper1-pilot2-rental-day-scripts/`; khối lệnh dưới đây là cùng lệnh, viết tay:**
 
 ```bash
-python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 7200 --max-usd 5.0 --hourly-rate-usd <giá> --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope qualify --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 19800 --max-usd <usd_qualify> --hourly-rate-usd <giá> --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify"
 python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="qualify", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-qualify" / "stage-manifest.json")'
 cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json"
 ```
 
-Đọc: `stage_scope` là `qualify`, `max_seconds` 7200, `max_usd` 5, `hourly_rate_usd` đúng `<giá>`. Rồi ký và chạy:
+Đọc: `stage_scope` là `qualify`, `max_seconds` 19800, `max_usd` `<usd_qualify>` (2,19 USD/giờ → 12,1), `hourly_rate_usd` đúng `<giá>`. Rồi ký và chạy:
 
 ```bash
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-qualify/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/qualify-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
@@ -304,15 +320,22 @@ paper1ctl qualify --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAM
 (từ 2026-11-21 nó ghi đủ các cận C/B, B/A theo model × burst và 72 hàng đo: biết trượt bao xa), rồi C11
 (giữ bằng chứng lỗi), không sang estimate.
 
-**C7 [Pod] O08 — estimate (trần 4 giờ / 10 USD):**
+**C7 [Pod] O08 — estimate (pilot 2: trần 21 600 s / 14 USD, ruling 2026-12-03 số 11; lần thuê 1 dùng 14 400 s / 10 USD; script `p2-mac.sh c7-*`):**
 
 ```bash
-python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope estimate --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 14400 --max-usd 10.0 --hourly-rate-usd <giá> --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate"
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" stage --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --scope estimate --release "${PAPER1_RELEASE_MANIFEST}" --max-seconds 21600 --max-usd 14.0 --hourly-rate-usd <giá> --output-dir "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate"
 python3 -c 'import importlib.util, os, pathlib; spec = importlib.util.spec_from_file_location("prep", os.environ["PAPER1_PREPARE_INPUTS_SCRIPT"]); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); mod.install_active_stage_manifest(pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]), campaign_id=os.environ["PAPER1_CAMPAIGN_ID"], stage_scope="estimate", candidate_stage_manifest=pathlib.Path(os.environ["PAPER1_CAMPAIGN_DIR"]) / "manifest" / "prepared-estimate" / "stage-manifest.json")'
 cat "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json"
 p1_sign_auth "${PAPER1_CAMPAIGN_DIR}/manifest/prepared-estimate/authorization.request.json" "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" "Nguyen Quang Tuan (quangtuanitmo18)"
-paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json"; echo "estimate rc=$?"
+paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}"; echo "estimate rc=$?"
 ```
+
+`--release` là bắt buộc với campaign v4 từ image 2j (ruling X1 ngày 2026-11-27, giống `collect`).
+- `estimate refused: RELEASE_ARGUMENT_REQUIRED`: thiếu `--release`.
+- `estimate refused: RELEASE_NOT_FOUND`: `${PAPER1_RELEASE_MANIFEST}` rỗng, tức shell chưa `source` `session.env` (C4).
+- `estimate refused: RELEASE_ROOT_NOT_FOUND`: `--release` trỏ vào một file nằm ngoài cây release, ví dụ bản sao `manifest/release.json` của campaign.
+
+Trong cả ba trường hợp: `source` lại `session.env` rồi chạy lại đúng lệnh trên. Chưa có replicate nào chạy nên không mất gì.
 
 Không đạt → **dán `${PAPER1_CAMPAIGN_DIR}/qualification/estimate-failure.json`** (capacity report, mọi
 probe với lý do, lag p99, hàng đợi) và `cat /sys/fs/cgroup/cpu.stat` (`nr_throttled`: trượt vì throttle
@@ -331,7 +354,7 @@ python3 - <<'P'
 import json, os
 path = os.path.join(os.environ["PAPER1_CAMPAIGN_DIR"], "manifest", "operator-cost-approval.json")
 payload = {"schema_version": "paper1-nvidia-cost-approval-v1", "campaign_id": os.environ["PAPER1_CAMPAIGN_ID"],
-           "max_seconds": 86400.0, "max_usd": 55.0, "hourly_rate_usd": <giá>, "operator_cost_approved": True, "approved_by": "Nguyen Quang Tuan (quangtuanitmo18)"}
+           "max_seconds": 56000.0, "max_usd": 35.0, "hourly_rate_usd": <giá>, "operator_cost_approved": True, "approved_by": "Nguyen Quang Tuan (quangtuanitmo18)"}
 with open(path, "x", encoding="utf-8") as fh:
     fh.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 print(path)
@@ -418,7 +441,7 @@ paper1ctl export --campaign "${PAPER1_CAMPAIGN_ID}" --root /workspace/rehearsal 
 **C8R6 [Mac] Chép về và kiểm (đích bắt buộc dưới `~/paper1-results/rehearsal/`):**
 
 ```bash
-cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing
+cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v4-run-limits/research/paper1-stochastic-service-queueing
 R=~/paper1-results/rehearsal; mkdir -p "$R/rehearsal-001" "$R/receipts"
 rsync -avP -e "ssh -p <port> -i ~/.ssh/id_rsa" "root@<ip>:/workspace/rehearsal/exports/rehearsal-001/" "$R/rehearsal-001/"
 PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands verify-copy --archive "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar" --sums "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.SHA256SUMS" --receipt-out "$R/receipts/copy-receipt-rehearsal-001.json"
@@ -439,15 +462,15 @@ Sửa 2026-11-23 (G-1, T9 trên image 2g): report đọc **inventory đo của c
 - Với image 2g (export chưa có `workload/`), report diễn tập **không chạy được** theo bước này; đó là
   lý do phải build image mới.
 - Trước khi chạy, mã report trên Mac phải là mã của release đang thuê: `release.json` phải là release
-  của C0 (pass 2h: `f054e2a9…`; image kế tiếp đổi giá trị này, C0 ghi giá trị mới), và `release-check`
-  phải qua. Phải thấy `RELEASE-OK` và hai dòng `true`/`93`; nếu khác thì **không chạy report**.
+  của C0 (pass 2k: `ea14a2cf…`; image kế tiếp đổi giá trị này, C0 ghi giá trị mới), và `release-check`
+  phải qua. Phải thấy `RELEASE-OK` và hai dòng `true`/`99`; nếu khác thì **không chạy report**.
 
 ```bash
 mkdir -p "$R/extract" && tar -xf "$R/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar" -C "$R/extract"
 PY="/Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python"
-C0_RELEASE=f054e2a93a26c3ff4ab1df5c9597178421e6e40e3d83916e35f21aa6a017be2c  # = C0 (pass 2h); đổi cùng C0
+C0_RELEASE=ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff  # = C0 (pass 2k); đổi cùng C0
 shasum -a 256 environment/nvidia/release.json | grep -q "^${C0_RELEASE} " && echo RELEASE-OK
-PYTHONPATH=src $PY -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline | grep -E '"descriptor_verified": true|"verified_file_count": 93'
+PYTHONPATH=src $PY -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline | grep -E '"descriptor_verified": true|"verified_file_count": 99'
 ls "$R/extract/workload/manifest.json" "$R/extract/workload/workloads/measurement-closed-inventory.jsonl" "$R/extract/workload/workloads/measurement-open-skeleton.jsonl"
 PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root "$R/extract/workload" --out "$R/report-noflag.json"; echo "no-flag rc=$? (must be 2)"
 PYTHONPATH=src:. $PY -m analysis.preregistered.measurement_report_v4 --campaign-dir "$R/extract" --asset-root environment/nvidia/release-assets-v2 --out "$R/report-repo-root.json" --rehearsal; echo "repo-root rc=$? (must be 2, ASSET_ROOT_NOT_CAMPAIGN_INVENTORY)"
@@ -496,12 +519,12 @@ trị đọc được, kết luận GO / NO-GO / INCONCLUSIVE. Commit và push, 
 **Kiểm trước C9 (đề xuất của người rà, 2026-11-20).** Một run bị trần cắt giữa chừng thành `PARTIAL` và
 **không bao giờ được chạy lại** (test `test_rehearsal_resume_after_the_cap`). Vì vậy, từ output của O08
 (C7), đọc ETA và chi phí dự kiến của collect pilot. Chỉ chạy C9 khi cả hai **≤ khoảng 70 %** của **phần
-ngân sách còn lại của authorization collect** (note ngân sách B4, ký 2026-11-23). Theo B1, trần collect
-86 400 s / 55 USD (D4b) chỉ tính thời gian chạy dưới authorization collect, nên **trước lần collect đầu
-tiên** phần còn lại là đủ 86 400 s / 55 USD, tức ETA ≤ **min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s)**.
-Nếu đã có collect chạy dưới authorization này (ví dụ resume), dùng `remaining_seconds` và
+ngân sách còn lại của authorization collect** (note ngân sách B4, ký 2026-11-23). Theo B1, trần collect chỉ tính thời gian chạy dưới authorization collect. **Pilot 2 (bản 2 §7.2, chưa ký):**
+trần collect 56 000 s / 35 USD, nên **trước lần collect đầu tiên** ETA ≤ **min(39 200 s, 24,5 USD ÷ `<giá>` × 3 600 s)**
+(script `p2_checks.py pre-c9`). Nếu đã có collect chạy dưới authorization này (ví dụ resume), dùng `remaining_seconds` và
 `by_authorization` trong `manifest/budget-usage.json`: ETA ≤ 0,7 × phần còn lại. Ở 2,19 USD/giờ:
-38,5 ÷ 2,19 ≈ 17,6 giờ, nên **giới hạn thời gian 16,8 giờ chạm trước**, đúng mục đích của D4b. Ghi kèm
+24,5 ÷ 2,19 ≈ 11,2 giờ = 40 274 s, nên **giới hạn thời gian 39 200 s chạm trước**. (Lần thuê 1: 86 400 s / 55 USD, ETA ≤
+min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s).) Ghi kèm
 **chi phí cộng dồn của cả campaign** lúc C9 (hàm ký in ra, hoặc `cumulative_estimated_usd`) để luôn thấy
 tổng của lần thuê. Không đạt → **dừng, hỏi anh**, không chạy C9.
 
@@ -656,10 +679,10 @@ Không thử lại trên pod (trừ một lần resume theo cây quyết định
 **C12 [Mac] O12 — chép về, kiểm, sao lưu:**
 
 ```bash
-cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v14-b3/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json && PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline
+cd /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v4-run-limits/research/paper1-stochastic-service-queueing && git rev-parse HEAD && shasum -a 256 environment/nvidia/release.json && PYTHONPATH=src /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/bin/python -m paper1.nvidia_commands release-check --release environment/nvidia/release.json --descriptor-only --offline
 ```
 
-Đạt: `release.json` bắt đầu bằng release của C0 (pass 2h: `f054e2a9…`), `release-check` qua với 93 tệp. Rồi:
+Đạt: `release.json` bắt đầu bằng release của C0 (pass 2k: `ea14a2cf…`), `release-check` qua với 99 tệp. Rồi:
 
 ```bash
 D=~/paper1-results/nvidia-campaign-v4-pilot-rental1; mkdir -p "$D/export-001" "$D/receipts"
@@ -723,6 +746,15 @@ riêng (`id_rsa`), không dán nội dung prompt.
 - **Build 2h (2026-11-23), đã điền:** C0 release `f054e2a9…be2c`; C1 template `iqohd78gsq`
   (`paper1-harness-2h`), image `tuanquang1811/paper1-nvidia-harness@sha256:66d430de…9c67`; B6 biên nhận
   `docs/evidence/pass2h-build-2026-11/release-build-receipt.json`.
+- **Build 2i (2026-11-27), đã điền:** C0 release `83dd821e…15ff3` (98 tệp, worktree `paper1-v4-run-limits`); C1
+  template `ek99e8rcua` (`paper1-harness-2i`), image `tuanquang1811/paper1-nvidia-harness@sha256:2aa33e4d…be7d`; B6 biên
+  nhận `docs/evidence/pass2i-build-2026-11/release-build-receipt.json`.
+- **Build 2j (2026-11-27), đã điền:** C0 release `044b1fd7…2eeb` (98 tệp); C1 template `sy54lcl3fo`
+  (`paper1-harness-2j`), image `tuanquang1811/paper1-nvidia-harness@sha256:4def3ac2…a53ad`; B6 biên
+  nhận `docs/evidence/pass2j-build-2026-11/release-build-receipt.json`.
+- **Build 2k (2026-11-30, push 2026-12-01), đã điền:** C0 release `ea14a2cf…24ff` (99 tệp); image
+  `tuanquang1811/paper1-nvidia-harness@sha256:ff1e9ef0…9528`; B6 biên nhận
+  `docs/evidence/pass2k-build-2026-11/release-build-receipt.json`; C1 template `w2dkxotzfs` (`paper1-harness-2k`).
 - **Không thuê A100 trước khi T9 (pod CPU) xanh** (quyết định 2026-11-22).
 - **Stop "không xác nhận"** (note `2026-11-21-paper1-v4-unconfirmed-stop-resolution-note.md`, U1–U7, ký
   2026-11-21): bước mới C8R3b (diễn tập) và đoạn mới ở C11 (pilot), lệnh `resolve-unconfirmed-stop` trước
@@ -744,7 +776,10 @@ mỗi image: `paper1-harness-2c` → `2d` (2026-11-20) → `2e` → `2f` (2026-1
 | 2e | `e4c8867c7ede7245693f618f8a18788dcfa36fa72c368468dde1e6d3487c6e19` | `dd44037e…b553` | 2026-11-22 | `docs/evidence/pass2e-build-2026-11/` |
 | 2f | `dbf7e1fb0fe9342ea6c37714dbf0de85f9def2fcbc613d551d64c3e7bd994d60` | `93aa54ac…b3a1` | 2026-11-23 | `docs/evidence/pass2f-build-2026-11/` |
 | 2g | `478acd922c63e4199c930720c2eb17052456ef252473ab3e446a9f9cea8b2a85` | `8ab788a6…fdb8` | 2026-11-23 | `docs/evidence/pass2g-build-2026-11/` |
-| **2h (hiện hành)** | `66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` | `f054e2a9…be2c` | — | `docs/evidence/pass2h-build-2026-11/` |
+| 2h | `66d430de3a9567652ca848e73f6ab32e355a5de478fb9dbbbffb2eb6f8bd9c67` | `f054e2a9…be2c` | 2026-11-27 | `docs/evidence/pass2h-build-2026-11/` (template `iqohd78gsq` giữ tên `paper1-harness-2h`) |
+| 2i | `2aa33e4ddce48d0eb79dd33295d888685d37aefec8bb99b04d1cbd4feffabe7d` | `83dd821e…15ff3` | 2026-11-27 | `docs/evidence/pass2i-build-2026-11/` (template `ek99e8rcua` = `paper1-harness-2i`) |
+| 2j | `4def3ac2ca776d6678c7a24f4d39e9062c9ee27e23e7421faf1ea02d8c9a53ad` | `044b1fd7…2eeb` | 2026-11-30 | `docs/evidence/pass2j-build-2026-11/` (template `sy54lcl3fo` = `paper1-harness-2j`) |
+| **2k (hiện hành)** | `ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528` | `ea14a2cf…24ff` | — | `docs/evidence/pass2k-build-2026-11/` (template `w2dkxotzfs` = `paper1-harness-2k`) |
 
 Khác: dòng `C0_RELEASE=` ở C8R7 còn `8ab788a6…` của 2g đến 2026-11-24 (pin cũ, bắt được ở T9 trên 2h, O1).
 

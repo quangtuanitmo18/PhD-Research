@@ -1,0 +1,5 @@
+true mu(16) 1.5273 rps; runs 40 x 10 000 completions at c = 16
+mean mu_hat 1.5266; true relative SD per run 0.5025%
+Wald relative SE per run 1/sqrt(D) 1.0000%; batch-means relative SE per run 0.4674%
+two TRAIN runs pooled (D about 2 x 10 000 here; about 16 000 with real ramp and gaps): Wald 0.7071%, at D = 16 000 0.7906%, 95 % half-width 1.5495%
+pooled true relative SD of two runs 0.3553%

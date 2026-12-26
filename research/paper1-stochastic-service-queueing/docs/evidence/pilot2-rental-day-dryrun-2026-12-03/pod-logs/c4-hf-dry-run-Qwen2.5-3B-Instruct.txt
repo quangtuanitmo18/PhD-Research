@@ -1,0 +1,16 @@
+[dry-run] Fetching 12 files:   0%|          | 0/12 [00:00<?, ?it/s][dry-run] Fetching 12 files: 100%|██████████| 12/12 [00:00<00:00, 869.90it/s]
+[dry-run] Will download 0 files (out of 12) totalling 0.0.
+FILE                             SIZE
+-------------------------------- ----
+.gitattributes                   -   
+LICENSE                          -   
+README.md                        -   
+config.json                      -   
+generation_config.json           -   
+merges.txt                       -   
+model-00001-of-00002.safetensors -   
+model-00002-of-00002.safetensors -   
+model.safetensors.index.json     -   
+tokenizer.json                   -   
+tokenizer_config.json            -   
+vocab.json                       -   

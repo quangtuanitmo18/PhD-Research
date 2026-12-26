@@ -11,6 +11,7 @@ import itertools
 import json
 import math
 import os
+import platform
 import re
 import time
 from collections.abc import Collection, Mapping, Sequence
@@ -511,13 +512,102 @@ def validate_raw_file_inventory(inventory: Mapping[str, object]) -> dict[str, st
     return normalized
 
 
+HOST_CPU_FIELDS = (
+    "cpu_model_name",
+    "cpu_sockets",
+    "cpu_physical_cores",
+    "cpu_logical_cpus",
+    "kernel_release",
+)
+
+
+def parse_host_cpu(cpuinfo_text: str | None, kernel_release: str | None) -> dict[str, object]:
+    """Pure parser for the host CPU identity (diagnostic only; never raises).
+
+    Takes the text of ``/proc/cpuinfo`` and ``os.uname().release``. A value that cannot be read is
+    ``None`` and the reason is recorded in ``error`` (``None`` when everything was read).
+    """
+    errors: list[str] = []
+    out: dict[str, object] = {name: None for name in HOST_CPU_FIELDS}
+    out["kernel_release"] = str(kernel_release) if kernel_release else None
+    if not kernel_release:
+        errors.append("KERNEL_RELEASE_UNAVAILABLE")
+    models: list[str] = []
+    physical_ids: set[str] = set()
+    core_pairs: set[tuple[str, str]] = set()
+    logical = 0
+    for block in str(cpuinfo_text or "").split("\n\n"):
+        fields: dict[str, str] = {}
+        for line in block.splitlines():
+            key, sep, value = line.partition(":")
+            if sep and key.strip() not in fields:
+                fields[key.strip()] = value.strip()
+        if "processor" not in fields:
+            continue
+        logical += 1
+        model = fields.get("model name")
+        if model and model not in models:
+            models.append(model)
+        phys = fields.get("physical id")
+        if phys is not None:
+            physical_ids.add(phys)
+            core = fields.get("core id")
+            if core is not None:
+                core_pairs.add((phys, core))
+    if logical == 0:
+        errors.append("CPUINFO_UNPARSEABLE")
+    else:
+        out["cpu_logical_cpus"] = logical
+        if models:
+            out["cpu_model_name"] = models[0] if len(models) == 1 else " | ".join(models)
+        else:
+            errors.append("CPU_MODEL_NAME_MISSING")
+        if physical_ids:
+            out["cpu_sockets"] = len(physical_ids)
+        else:
+            errors.append("CPU_PHYSICAL_ID_MISSING")
+        if core_pairs:
+            out["cpu_physical_cores"] = len(core_pairs)
+        else:
+            errors.append("CPU_CORE_ID_MISSING")
+    out["error"] = ";".join(errors) if errors else None
+    return out
+
+
+def read_host_cpu(
+    cpuinfo_path: str | os.PathLike[str] = "/proc/cpuinfo",
+    *,
+    system: str | None = None,
+) -> dict[str, object]:
+    """Read the host CPU identity. Fail-soft: non-Linux gives nulls with ``UNSUPPORTED_PLATFORM``."""
+    try:
+        if (system or platform.system()) != "Linux":
+            res = parse_host_cpu(None, None)
+            res["error"] = "UNSUPPORTED_PLATFORM"
+            return res
+        err: str | None = None
+        try:
+            text = Path(cpuinfo_path).read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            text = ""
+            err = f"CPUINFO_READ_FAILED:{type(exc).__name__}"
+        res = parse_host_cpu(text, os.uname().release)
+        if err:
+            res["error"] = err
+        return res
+    except Exception as exc:  # noqa: BLE001 - diagnostic probe must never fail a run
+        res = parse_host_cpu(None, None)
+        res["error"] = f"HOST_CPU_PROBE_FAILED:{type(exc).__name__}"
+        return res
+
+
 def preflight_report_payload(report: Any) -> dict[str, object]:
     """Build the canonical dictionary for a PreflightReport excluding evidence_sha256."""
     evidence = getattr(report, "evidence", None)
     release_id = getattr(report, "release_id", None)
     if evidence is None or type(release_id) is not str or not release_id.strip():
         raise ValueError("PreflightReport missing underlying RuntimeEvidence or release_id")
-    return {
+    payload: dict[str, object] = {
         "schema_version": "paper1-nvidia-preflight-v2",
         "release_id": release_id,
         "captured_on_gpu_host": bool(evidence.captured_on_gpu_host),
@@ -548,6 +638,12 @@ def preflight_report_payload(report: Any) -> dict[str, object]:
         ).hexdigest(),
         "gpu_health_checked": bool(evidence.gpu_health_checked),
     }
+    # Backward compatible: the key joins the digest only when captured, so the digest of evidence
+    # written before the field existed is unchanged.
+    host_cpu = getattr(evidence, "host_cpu", None)
+    if host_cpu:
+        payload["host_cpu"] = dict(host_cpu)
+    return payload
 
 
 def verify_preflight_report(report: Any) -> str:
@@ -665,6 +761,33 @@ def capacity_report_payload(report: Any) -> dict[str, object]:
                 nonfinite.append(f"probes[{i}].observation.window_mean_q[{j}]")
     bracket = getattr(report, "bracket", None)
     raw_inv = validate_raw_file_inventory(getattr(report, "raw_file_inventory", {}) or {})
+    if getattr(report, "schema_version", "paper1-nvidia-capacity-v2") == "paper1-nvidia-capacity-v3":
+        # Signed uniform-cap amendment B2 (2026-11-25): closed-loop mu_hat(16) qualification. No R0
+        # and no bracket; lambda_cap_hat is the mean of the replicates' mu16_rps. Replicate values
+        # are finite or null (P10: halves null with ``halves_note``), never NaN.
+        lam = getattr(report, "lambda_cap_hat", None)
+        diff = getattr(report, "replicate_relative_diff", None)
+        payload_v3: dict[str, object] = {
+            "schema_version": "paper1-nvidia-capacity-v3",
+            "method": str(report.method),
+            "model_id": str(report.model_id),
+            "status": str(report.status),
+            "lambda_cap_hat_rps": float(lam) if lam is not None else None,
+            "bracket_rps": None,
+            "replicates": [dict(r) for r in getattr(report, "replicates", ())],
+            "replicate_relative_diff": float(diff) if diff is not None else None,
+            "qualification_completions": getattr(report, "qualification_completions", None),
+            "next_qualification_completions": getattr(report, "next_qualification_completions", None),
+            "probe_count": int(report.probe_count),
+            "source_sha256": str(getattr(report, "source_sha256", "")),
+            "config_sha256": str(getattr(report, "config_sha256", "")),
+            "runtime_sha256": str(getattr(report, "runtime_sha256", "")),
+            "raw_file_inventory": raw_inv,
+            "probes": probes_list,
+        }
+        if nonfinite:
+            payload_v3["nonfinite_fields"] = nonfinite
+        return payload_v3
     payload: dict[str, object] = {
         "schema_version": "paper1-nvidia-capacity-v2",
         "model_id": str(report.model_id),
@@ -686,10 +809,19 @@ def capacity_report_payload(report: Any) -> dict[str, object]:
     return payload
 
 
-def verify_capacity_report(report: Any) -> str:
-    """Recompute and verify CapacityReport.evidence_sha256 from all probe observations."""
-    if getattr(report, "status", "") != "RESOLVED" or getattr(report, "lambda_cap_hat", None) is None:
-        raise ValueError(f"CapacityReport for {getattr(report, 'model_id', '?')} is not RESOLVED")
+def verify_capacity_report(report: Any, *, require_resolved: bool = True) -> str:
+    """Recompute and verify CapacityReport.evidence_sha256 from all probe observations.
+
+    ``require_resolved=False`` only verifies the digest (a v3 report is read back whatever its
+    status, so that a CAPACITY_REPLICATES_DISAGREE file cannot be edited into RESOLVED unnoticed).
+    """
+    if require_resolved and (
+        getattr(report, "status", "") != "RESOLVED" or getattr(report, "lambda_cap_hat", None) is None
+    ):
+        raise ValueError(
+            f"CapacityReport for {getattr(report, 'model_id', '?')} is not RESOLVED "
+            f"(status {getattr(report, 'status', '?')})"
+        )
     recorded = require_sha256_hex(
         getattr(report, "evidence_sha256", ""),
         field_name="CapacityReport.evidence_sha256",
@@ -701,6 +833,34 @@ def verify_capacity_report(report: Any) -> str:
             f"recorded={recorded} recomputed={recomputed}"
         )
     return recomputed
+
+
+_WARMUP_TIMEOUT_SOURCES = frozenset({"PRIOR_SAME_CELL", "OPEN_LOOP_SCHEDULE", "PRIOR_STAGE_BOUND"})
+
+
+def normalize_warmup_timeouts(timeouts: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Canonical form of the frozen per-run warm-up timeouts (run-limits record L2, T-b)."""
+    if not isinstance(timeouts, Mapping):
+        raise ValueError("warmup_timeouts must be a mapping")  # noqa: TRY004
+    out: dict[str, dict[str, Any]] = {}
+    for run_id, entry in sorted(timeouts.items()):
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"warmup_timeouts[{run_id!r}] must be a mapping")  # noqa: TRY004
+        timeout = entry.get("timeout_s")
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
+            raise ValueError(f"warmup_timeouts[{run_id!r}].timeout_s must be a positive integer")
+        source = entry.get("source")
+        if source not in _WARMUP_TIMEOUT_SOURCES:
+            raise ValueError(f"warmup_timeouts[{run_id!r}].source is unknown: {source!r}")
+        t_hat = entry.get("t_hat_s")
+        out[str(run_id)] = {
+            "expected_warmup_s": float(entry["expected_warmup_s"]),
+            "timeout_s": int(timeout),
+            "source": str(source),
+            "t_hat_s": None if t_hat is None else float(t_hat),
+            "expected_drain_s": float(entry["expected_drain_s"]),
+        }
+    return out
 
 
 def scenario_freeze_payload(freeze: Any) -> dict[str, object]:
@@ -730,6 +890,24 @@ def scenario_freeze_payload(freeze: Any) -> dict[str, object]:
             grid = [float(x) for x in freeze.deadline_grids.get(model, ())]
             if any(value not in grid for value in labels.values()):
                 raise ValueError(f"deadline_quantiles_ms[{model!r}] has a value outside the deadline grid")
+    timeouts = getattr(freeze, "warmup_timeouts", None)
+    if timeouts is not None:
+        # Run-limits record L2 (T-b). Absent for campaigns frozen without a timing prior: their
+        # payload and digest are unchanged.
+        labelled["warmup_timeouts"] = normalize_warmup_timeouts(timeouts)
+    prior_sha = getattr(freeze, "timing_prior_sha256", None)
+    if prior_sha is not None:
+        # Ruling R9: provenance of the timeouts; absent when no prior was used.
+        labelled["timing_prior_sha256"] = require_sha256_hex(
+            prior_sha, field_name="ScenarioFreeze.timing_prior_sha256"
+        )
+    report_sha = getattr(freeze, "feasibility_report_sha256", None)
+    if report_sha is not None:
+        # Run-limits record L6 (ruling R13): the feasibility report the freeze passed; absent when
+        # no timing prior was used.
+        labelled["feasibility_report_sha256"] = require_sha256_hex(
+            report_sha, field_name="ScenarioFreeze.feasibility_report_sha256"
+        )
     return {
         **labelled,
         "schema_version": "paper1-nvidia-scenario-freeze-v2",
@@ -1768,12 +1946,23 @@ def verify_manifest_integrity(
                 cap_ev_map[m_id],
                 label=f"manifest.capacity_evidence[{m_id!r}]",
             )
+            cap_schema = cap_ev.get("schema_version")
             if (
-                cap_ev.get("schema_version") != "paper1-nvidia-capacity-v2"
+                cap_schema not in {"paper1-nvidia-capacity-v2", "paper1-nvidia-capacity-v3"}
                 or cap_ev.get("model_id") != m_id
                 or cap_ev.get("status") != "RESOLVED"
                 or not isinstance(cap_ev.get("probes"), list)
-                or len(cap_ev["probes"]) == 0
+                # v2: the CAP-CAL probes; v3 (B2, closed-loop mu_hat(16)): the probes list holds at
+                # most the check probe, and the replicates carry the evidence
+                or (cap_schema == "paper1-nvidia-capacity-v2" and len(cap_ev["probes"]) == 0)
+                or (
+                    cap_schema == "paper1-nvidia-capacity-v3"
+                    and (
+                        cap_ev.get("method") != "CLOSED_LOOP_MU16"
+                        or not isinstance(cap_ev.get("replicates"), list)
+                        or len(cap_ev["replicates"]) == 0
+                    )
+                )
             ):
                 raise ValueError(f"main manifest contains unresolved capacity_evidence for {m_id!r}")
             require_positive_finite_number(

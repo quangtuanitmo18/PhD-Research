@@ -1,0 +1,6 @@
+k2-fast-default rc=0 3 passed in 8.51s
+k2-slow-default rc=1 3 failed in 35.68s
+k2-slow-latewait30 rc=1 3 failed in 95.95s (0:01:35)
+k2-slow-x2 rc=1 3 failed in 96.79s (0:01:36)
+k2-slow-x3 rc=0 3 passed in 21.61s
+done

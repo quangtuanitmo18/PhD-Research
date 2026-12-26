@@ -1,0 +1,4 @@
+token_linear n 15 max|b4-brute| 1.33e-15 max|cur-brute| 3.47e-13 b4 closer on 15 max res_diff 2.7e-15 max outer 2.1e-18 cur err max 2.6e-12
+lognormal n 15 max|b4-brute| 2.22e-15 max|cur-brute| 3.47e-13 b4 closer on 15 max res_diff 2.2e-16 max outer 3.9e-25 cur err max 3.5e-12
+weibull n 15 max|b4-brute| 5.55e-16 max|cur-brute| 3.66e-10 b4 closer on 15 max res_diff 1.1e-16 max outer 1.3e-17 cur err max 3.0e-11
+gamma n 15 max|b4-brute| 2.66e-15 max|cur-brute| 5.60e-13 b4 closer on 15 max res_diff 2.7e-15 max outer 1.6e-37 cur err max 3.4e-11

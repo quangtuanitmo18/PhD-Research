@@ -1,0 +1,12 @@
+$ /opt/paper1-harness-venv/bin/paper1ctl estimate --campaign nvidia-campaign-v4-pilot --root /workspace/t3-tmp/estimate-scenarios0/t3/campaigns --authorization /workspace/t3-tmp/estimate-scenarios0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/estimate-authorization.json --release /opt/paper1/environment/nvidia/release.json
+rc=2
+--- stdout
+
+--- stderr
+CHECK_PROBE_HARD_OVERLOAD: MODEL_OR_SERVER_ERROR (main7b, check probe at 10.5241 rps = 0.80 x lambda_cap_hat)
+estimate capacity search:
+  main7b: capacity RESOLVED, 1 probe(s)
+    replicate 1 (seed 1101): RESOLVED , D16 1601, mu16 13.108749132878248 rps, completed 1859/1859
+    replicate 2 (seed 1102): RESOLVED , D16 1601, mu16 13.201420642997071 rps, completed 1844/1844
+    rate 10.524067910350128 rps: passed False, reasons ['MODEL_OR_SERVER_ERROR', 'DISPATCH_LAG_EXCEEDED'], completed 5051/5052, lag p99 0.011263345354791454 s, samples 480, queue [0.35833333333333334, 0.525, 0.7666666666666667, 0.35]
+estimate refused: CHECK_PROBE_HARD_OVERLOAD: model main7b: see the CHECK_PROBE_HARD_OVERLOAD line above and capacity-main7b.json

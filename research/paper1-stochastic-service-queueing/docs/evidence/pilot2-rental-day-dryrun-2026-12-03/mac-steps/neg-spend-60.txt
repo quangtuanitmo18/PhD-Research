@@ -1,0 +1,14 @@
+== simulated C1 epoch now - 99 000 s
+rate 2.19 USD/h; C1 2026-12-02T08:18:02Z; now 2026-12-03T11:48:02Z
+elapsed since C1: 99000 s (27.50 h); spend = rate x hours = 60.22 USD
+60 USD stop at 2026-12-03T11:41:52Z (-0.10 h from now)
+1.3 x plan to C8: elapsed 99000 s against 32053 s (OVER; binds only at Sign 3)
+STOP: spend: 60.22 USD >= 60 USD: stop the running stage, then C10-C12, terminate after COPY_VERIFIED (§7.3 rule 2; stop rule 12)
+rc=3
+rate 2.19 USD/h; C1 2026-12-02T08:18:02Z; now 2026-12-03T11:48:02Z
+elapsed since C1: 99000 s (27.50 h); spend = rate x hours = 60.22 USD
+60 USD stop at 2026-12-03T11:41:52Z (-0.10 h from now)
+1.3 x plan to C8: elapsed 99000 s against 32053 s (OVER; binds only at Sign 3)
+STOP: spend: 60.22 USD >= 60 USD: stop the running stage, then C10-C12, terminate after COPY_VERIFIED (§7.3 rule 2; stop rule 12)
+STOP: the whole-rental stop applies; do not sign
+rc=3

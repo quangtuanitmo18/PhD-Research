@@ -1,0 +1,11 @@
+RELEASE-OK
+  "descriptor_verified": true,
+  "verified_file_count": 98,
+/Users/quangtuan/paper1-results/rehearsal/n4-local-2026-11-28/extract/workload/manifest.json
+/Users/quangtuan/paper1-results/rehearsal/n4-local-2026-11-28/extract/workload/workloads/measurement-closed-inventory.jsonl
+/Users/quangtuan/paper1-results/rehearsal/n4-local-2026-11-28/extract/workload/workloads/measurement-open-skeleton.jsonl
+no-flag rc=2 (must be 2)
+ASSET_ROOT_NOT_CAMPAIGN_INVENTORY
+repo-root rc=2 (must be 2, ASSET_ROOT_NOT_CAMPAIGN_INVENTORY)
+report rc=1
+diagnostics rc=0

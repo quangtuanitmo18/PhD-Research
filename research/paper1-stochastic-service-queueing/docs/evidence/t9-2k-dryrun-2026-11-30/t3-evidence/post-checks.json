@@ -1,0 +1,262 @@
+{
+  "pilot_campaign": "/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot",
+  "no_orphan": {
+    "server_pid_files": [],
+    "vllm_processes": [],
+    "port_8000_free": true,
+    "stop_owned_rc": 0,
+    "stop_owned_stdout": "{\"lifecycle_servers\": {\"failed\": [], \"port\": 8000, \"port_free\": true, \"port_holders_after\": [], \"stopped\": []}}\n"
+  },
+  "pilot_ledger": {
+    "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": [
+      "COMPLETE",
+      "OK"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K01-NATURAL_EOS-seed11": [
+      "STARTED",
+      "in_progress"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11": [
+      "PARTIAL",
+      "SIGNAL_TERMINATED"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed11": [
+      "COMPLETE",
+      "OK"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed11": [
+      "COMPLETE",
+      "OK"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": [
+      "COMPLETE",
+      "OK"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": [
+      "COMPLETE",
+      "OK"
+    ],
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11": [
+      "PARTIAL",
+      "previously_started_unclean_exit"
+    ]
+  },
+  "warmup": {
+    "pilot": {
+      "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": {
+        "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)",
+        "engine_warmth_gate": "PASSED",
+        "engine_warmth_ratio": 0.999822,
+        "engine_warmth_window_counts": {
+          "completed_requests": 100,
+          "first_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "last_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "min_per_window": 10,
+          "missing_share": 0.0,
+          "per_token_times": 100
+        }
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed11": {
+        "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)",
+        "engine_warmth_gate": "PASSED",
+        "engine_warmth_ratio": 1.020014,
+        "engine_warmth_window_counts": {
+          "completed_requests": 100,
+          "first_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "last_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "min_per_window": 10,
+          "missing_share": 0.0,
+          "per_token_times": 100
+        }
+      },
+      "nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed11": {
+        "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)",
+        "engine_warmth_gate": "PASSED",
+        "engine_warmth_ratio": 1.003655,
+        "engine_warmth_window_counts": {
+          "completed_requests": 100,
+          "first_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "last_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "min_per_window": 10,
+          "missing_share": 0.0,
+          "per_token_times": 100
+        }
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": {
+        "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)",
+        "engine_warmth_gate": "PASSED",
+        "engine_warmth_ratio": 1.000513,
+        "engine_warmth_window_counts": {
+          "completed_requests": 100,
+          "first_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "last_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "min_per_window": 10,
+          "missing_share": 0.0,
+          "per_token_times": 100
+        }
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": {
+        "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)",
+        "engine_warmth_gate": "PASSED",
+        "engine_warmth_ratio": 0.999711,
+        "engine_warmth_window_counts": {
+          "completed_requests": 100,
+          "first_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "last_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "min_per_window": 10,
+          "missing_share": 0.0,
+          "per_token_times": 100
+        }
+      }
+    },
+    "rehearsal": {
+      "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": {
+        "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)",
+        "engine_warmth_gate": "PASSED",
+        "engine_warmth_ratio": 0.999763,
+        "engine_warmth_window_counts": {
+          "completed_requests": 100,
+          "first_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "last_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "min_per_window": 10,
+          "missing_share": 0.0,
+          "per_token_times": 100
+        }
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+        "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)",
+        "engine_warmth_gate": "PASSED",
+        "engine_warmth_ratio": 0.999809,
+        "engine_warmth_window_counts": {
+          "completed_requests": 100,
+          "first_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "last_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "min_per_window": 10,
+          "missing_share": 0.0,
+          "per_token_times": 100
+        }
+      },
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+        "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)",
+        "engine_warmth_gate": "PASSED",
+        "engine_warmth_ratio": 1.00051,
+        "engine_warmth_window_counts": {
+          "completed_requests": 100,
+          "first_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "last_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "min_per_window": 10,
+          "missing_share": 0.0,
+          "per_token_times": 100
+        }
+      },
+      "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11": {
+        "warmup_rule": "W-e fixed warmup_min; engine-warmth gate on per-token time (signed 2026-11-23); W-1 >= 10 per-token times in each of the first and last 50 dispatched (signed 2026-11-23)",
+        "engine_warmth_gate": "PASSED",
+        "engine_warmth_ratio": 1.000483,
+        "engine_warmth_window_counts": {
+          "completed_requests": 100,
+          "first_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "last_window": {
+            "per_token_times": 50,
+            "requests": 50
+          },
+          "min_per_window": 10,
+          "missing_share": 0.0,
+          "per_token_times": 100
+        }
+      }
+    }
+  },
+  "warmup_missing_share_above_0_10": [],
+  "cap_on_the_wire": {
+    "checked": {
+      "nvidia-campaign-v4-pilot-external3b-CAP-QUAL-rep1-seed1101": "MIX1",
+      "nvidia-campaign-v4-pilot-external3b-CAP-QUAL-rep2-seed1102": "MIX1",
+      "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": "MIX1",
+      "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": "MIX1",
+      "nvidia-campaign-v4-pilot-main7b-CAP-QUAL-rep1-seed1101": "MIX1",
+      "nvidia-campaign-v4-pilot-main7b-CAP-QUAL-rep2-seed1102": "MIX1",
+      "nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed11": "E1",
+      "nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed11": "E1",
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": "MIX1",
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": "MIX1",
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": "MIX1",
+      "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": "MIX1",
+      "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11": "MIX1"
+    },
+    "problems": []
+  },
+  "rehearsal_export": {
+    "archive": "/workspace/rehearsal/exports/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar",
+    "present": [
+      "workload/manifest.json",
+      "workload/workloads/measurement-closed-inventory.jsonl",
+      "workload/workloads/measurement-open-skeleton.jsonl"
+    ],
+    "other_workload_members": [],
+    "inventory_matches": {
+      "workload/manifest.json": true,
+      "workload/workloads/measurement-closed-inventory.jsonl": true,
+      "workload/workloads/measurement-open-skeleton.jsonl": true
+    },
+    "manifest_equals_freeze_pin": true
+  },
+  "checks": {
+    "no orphan, port free, stop-owned rc 0": true,
+    "W-1 window counts recorded for every run": true,
+    "warmup_rule names W-1": true,
+    "R3 cap on the wire (MIX1 NATURAL_EOS 1024 without min_tokens; E1 fixed pairs)": true,
+    "rehearsal export holds the workload manifest and inventories, chained to the freeze pin": true
+  }
+}

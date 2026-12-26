@@ -1,0 +1,1 @@
+refused: ASSET_ROOT_NOT_CAMPAIGN_INVENTORY: environment/nvidia/release-assets-v2/manifest.json is a8e903cce536c56ce6649a6eb3a030f2996083e37833361170f9a780a48f9686, the campaign's scenario freeze pins 835375b9c02f1db6c8e5531747b3191f395835a9155d6cc05a4339677f736f47; use --asset-root <campaign>/workload (it is in the export)

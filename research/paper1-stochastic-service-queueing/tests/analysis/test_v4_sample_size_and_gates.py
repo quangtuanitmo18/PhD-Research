@@ -284,7 +284,8 @@ def test_coverage_gates_pass_and_each_failure() -> None:
 
     rows = [{**r, "output_tokens": r["output_max_tokens"]} for r in _train_rows(per_level=200)]
     hz = cg.hazard_support_gate(rows)
-    assert hz["passed"] is False and hz["natural_stops"]["64x32"] == 0
+    # by the signed uniform-cap amendment A1 (2026-11-25)
+    assert hz["passed"] is False and hz["natural_stops"]["64x1024"] == 0
 
     cells = cg.slice_cell_gate({("4096", "TRAIN"): 258, ("4096", "SELECTION"): 63})
     assert cells["failing"] == ["4096|SELECTION"]

@@ -1,0 +1,16 @@
+7b 500 c1 mean 110.2 q05 91 min-level q05 91 P(all) 0.001 10s
+7b 1000 c1 mean 183.1 q05 160 min-level q05 160 P(all) 0.992 11s
+7b 1500 c1 mean 256.8 q05 228 min-level q05 228 P(all) 1.0 13s
+7b 2000 c1 mean 329.5 q05 298 min-level q05 298 P(all) 1.0 16s
+7b 2500 c1 mean 401.7 q05 367 min-level q05 367 P(all) 1.0 19s
+7b 3000 c1 mean 474.7 q05 437 min-level q05 437 P(all) 1.0 23s
+7b 3500 c1 mean 548.7 q05 508 min-level q05 456 P(all) 1.0 28s
+7b 4000 c1 mean 620.1 q05 574 min-level q05 456 P(all) 1.0 33s
+3b 500 c1 mean 111.3 q05 94 min-level q05 94 P(all) 0.001 44s
+3b 1000 c1 mean 184.1 q05 160 min-level q05 160 P(all) 0.994 45s
+3b 1500 c1 mean 256.8 q05 230 min-level q05 230 P(all) 1.0 47s
+3b 2000 c1 mean 330.0 q05 299 min-level q05 299 P(all) 1.0 50s
+3b 2500 c1 mean 403.8 q05 368 min-level q05 368 P(all) 1.0 54s
+3b 3000 c1 mean 476.6 q05 440 min-level q05 440 P(all) 1.0 58s
+3b 3500 c1 mean 550.1 q05 508 min-level q05 508 P(all) 1.0 63s
+3b 4000 c1 mean 621.5 q05 579 min-level q05 536 P(all) 1.0 69s

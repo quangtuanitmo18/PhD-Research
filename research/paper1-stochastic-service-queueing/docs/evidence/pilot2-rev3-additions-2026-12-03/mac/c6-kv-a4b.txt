@@ -1,0 +1,3 @@
+2026-12-03T16:03:30Z
+WAITING: KV: no 'GPU KV cache size' line in 71 vLLM log(s) yet
+2026-12-03T16:03:30Z STOP-AND-READ: KV: no 'GPU KV cache size' line in the vLLM logs within 1800 s of qualify start; read the first vLLM log of qualify by hand: below 104 000 tokens, or no line -> stop qualify and ask

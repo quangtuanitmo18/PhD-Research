@@ -1,0 +1,7 @@
+D-9 p2-mac.sh status printed the balance STOP but returned rc 0 (found by the A2 negative check); fixed: rc 3 and a closing STOP line; rerun
+D-10 p2-mac.sh wait (and c5, c5-retry, c8r3) printed the stage rc but returned 0 (found when the forced preflight failure gave c5 rc=3 and the Mac step rc 0); fixed: returns the stage rc
+D-11 c5-preflight.sh retry printed the first-run verdict text ('init rc 0 ...') although init does not run on retry; fixed (cosmetic; verdict text only, not rerun)
+D-12 c6-qualify.sh kv-watch: the WAITING line nested the parser's 'STOP: KV:' prefix ('WAITING: KV: STOP: KV: no line ...'); prefix stripped (cosmetic)
+D-13 c6-qualify.sh kv-watch exited 0 on STOP and STOP-AND-READ (the verdict was only in c6-kv.rc, which kv and status read); now exits 3 too
+O-1 after the Docker restart (ENOSPC crash), estimate on campaigns-a4 refused at start: 'clock session changed across restart (linux_btime ...); failing closed' (production behaviour, as a pod reboot; not a script defect). The A4 chain is rebuilt from c5 in a new root /workspace/campaigns-a4b; the dead root and its practice tars are deleted.
+D-14 p2-mac.sh: ssh_pod calls without stdin redirection (dryrun_pod, pod, the sign call, wait, kv, status, practice) consumed the terminal's pending input, so piped answers (and lines typed ahead) were swallowed and the exact phrase was refused (found by the A4 piped mechanism test); fixed: < /dev/null on every ssh that takes no input

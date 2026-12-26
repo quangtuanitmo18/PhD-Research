@@ -1,0 +1,25 @@
+dry-run substitution: P2_BALANCE prefilled
+rate 2.19 USD/h; C1 2026-12-03T17:35:48Z; now 2026-12-03T17:47:17Z
+elapsed since C1: 689 s (0.19 h); spend = rate x hours = 0.42 USD
+60 USD stop at 2026-12-04T20:59:38Z (27.21 h from now)
+1.3 x plan to C8: elapsed 689 s against 32053 s (within; binds only at Sign 3)
+OK spend: 0.42 USD spent, below the 60 USD stop
+balance typed 50 USD; rate 2.19 USD/h; rule any
+OK balance: 50 USD above the 10 USD stop
+c9: 1 windows (created Thu Dec  3 17:46:17 2026)
+== /workspace/p2-logs/c9-collect-run.log
+== c9-collect-run start 2026-12-03T17:46:17Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+dry-run substitution: fake vLLM (service 200 ms + 10 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+$ env PYTHONPATH=/workspace/t3:/workspace/t3/tests/t3_fake_vllm/site /opt/paper1-harness-venv/bin/python -m tests.t3_fake_vllm.reduced_collect /workspace/campaigns-a4b /workspace/campaigns-a4b/nvidia-campaign-v4-pilot/manifest/main-authorization.json /opt/paper1/environment/nvidia/release.json nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11,nvidia-campaign-v4-pilot-main7b-CL-MIX1-K04-NATURAL_EOS-seed11,nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11 22 20
+== /workspace/p2-logs/c9-collect-check.log
+dry-run substitution: campaign root /workspace/campaigns-a4b
+collect authorization used so far: 0 s, 0.00 USD; remaining 56000 s, 35.00 USD; campaign cumulative 3.743075 USD
+collect ETA 13656 s, expected 8.31 USD; limits 0.7 x remaining = 39200 s, 24.50 USD
+OK pre-C9: ETA and cost within 0.7 x the remaining collect authorization
+== KV: 2026-12-03T16:03:30Z STOP-AND-READ: KV: no 'GPU KV cache size' line in the vLLM logs within 1800 s of qualify start; read the first vLLM log of qualify by hand: below 104 000 tokens, or no line -> stop qualify and ask
+c5.rc 0
+c6-kv.rc 3
+c6.rc 0
+c7.rc 0
+c8r-r3.rc 0

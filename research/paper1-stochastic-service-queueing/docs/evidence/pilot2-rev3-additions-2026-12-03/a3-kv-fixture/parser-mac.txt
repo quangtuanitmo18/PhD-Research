@@ -1,0 +1,19 @@
+== pass-rental1-main7b-A-20261124T133509Z
+pass-rental1-main7b-A-20261124T133509Z.log: GPU KV cache size 1046448 tokens
+OK KV: every logged start has >= 104000 tokens
+rc=0
+== stop-edited-103999
+stop-edited-103999.log: GPU KV cache size 103999 tokens
+STOP: KV: below 104000 tokens: stop-edited-103999.log 103999; stop and ask (stop rule 2)
+rc=3
+== no-line-empty
+STOP: KV: no 'GPU KV cache size' line in 1 vLLM log(s) yet
+rc=3
+== no-line-other
+STOP: KV: no 'GPU KV cache size' line in 1 vLLM log(s) yet
+rc=3
+== pass and stop together
+pass-rental1-main7b-A-20261124T133509Z.log: GPU KV cache size 1046448 tokens
+stop-edited-103999.log: GPU KV cache size 103999 tokens
+STOP: KV: below 104000 tokens: stop-edited-103999.log 103999; stop and ask (stop rule 2)
+rc=3

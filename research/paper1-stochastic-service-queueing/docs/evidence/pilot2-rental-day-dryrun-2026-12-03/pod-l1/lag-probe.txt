@@ -1,0 +1,5 @@
+platform x86_64 Linux 3.12.13 /opt/paper1-harness-venv/bin/python
+sleep mean 16 ms: overshoot median 3.030 ms p99 10.889 ms
+sleep mean 160 ms: overshoot median 5.313 ms p99 10.802 ms
+dispatch 6 rps x 1.3 s service, 362 requests, peak in flight 19: lag median 5.110 ms p99 11.515 ms; limit 8.33 ms
+dispatch 12 rps x 1.3 s service, 707 requests, peak in flight 30: lag median 5.019 ms p99 11.272 ms; limit 5.00 ms

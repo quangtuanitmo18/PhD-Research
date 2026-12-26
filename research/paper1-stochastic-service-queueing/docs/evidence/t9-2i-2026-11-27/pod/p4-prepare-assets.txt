@@ -1,0 +1,7 @@
+release=83dd821e
+rc=0
+{'release_descriptor_sha256': '83dd821e1040196ebbdb163e2061bae696baa83c6a5125921b268f6a72415ff3', 'verified': True, 'full_weights_ready': True, 'execution_ready': True, 'errors': [], 'mismatched_files': []}
+external3b
+main7b
+prepared-assets-receipt.json
+seconds=45

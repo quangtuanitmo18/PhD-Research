@@ -1,0 +1,22 @@
+rate 2.19 USD/h; C1 2026-12-03T09:37:30Z; now 2026-12-03T10:17:46Z
+elapsed since C1: 2416 s (0.67 h); spend = rate x hours = 1.47 USD
+60 USD stop at 2026-12-04T13:01:20Z (26.73 h from now)
+1.3 x plan to C8: elapsed 2416 s against 32053 s (within; binds only at Sign 3)
+OK spend: 1.47 USD spent, below the 60 USD stop
+dry-run: no typed confirmation; the pod signs with the test signer
+== c7-estimate-sign start 2026-12-03T10:17:46Z host 09ae1548af75 dryrun=1
+ab8eeefa4c9778018063f40a74386cdc7f8adc35b4231688847472bc949aa4f8  /workspace/p1-sign-helpers.sh
+typed confirmation: not asked (dry-run substitution)
+campaign cost so far: 817 s, 0.50 USD (all authorizations, from /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/budget-usage.json)
+  authorization 0f4142b0a292: 817 s, 0.50 USD
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "stage_scope": "estimate",
+  "manifest_sha256": "c9d3c1a66d68e97846cf6644a4e0b31675d5124494866d92eb1e6e907eed0c0a",
+  "max_seconds": 21600.0,
+  "max_usd": 14.0,
+  "hourly_rate_usd": 2.19,
+  "authorized_by": "T3 chain test (not a researcher signature)"
+}
+OK c7-estimate-sign: estimate authorization signed: /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/estimate-authorization.json
+rc=0

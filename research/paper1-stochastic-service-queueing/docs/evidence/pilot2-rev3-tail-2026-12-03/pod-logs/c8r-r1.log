@@ -1,0 +1,4 @@
+== c8r-r1 start 2026-12-03T17:37:51Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+files hashed: 280
+OK c8r-r1: pilot hashed (280 files) to /workspace/pilot-hash-before.txt

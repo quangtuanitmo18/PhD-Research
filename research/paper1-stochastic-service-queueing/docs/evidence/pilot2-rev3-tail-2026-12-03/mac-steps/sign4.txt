@@ -1,0 +1,10 @@
+dry-run substitution: P2_BALANCE prefilled
+rate 2.19 USD/h; C1 2026-12-03T17:35:48Z; now 2026-12-03T17:46:08Z
+elapsed since C1: 620 s (0.17 h); spend = rate x hours = 0.38 USD
+60 USD stop at 2026-12-04T20:59:38Z (27.23 h from now)
+1.3 x plan to C8: elapsed 620 s against 32053 s (within; binds only at Sign 3)
+OK spend: 0.38 USD spent, below the 60 USD stop
+balance typed 50 USD; rate 2.19 USD/h; rule sign4
+OK balance: Sign 4 needs >= 19 x 2.19 = 41.61 USD; typed 50
+dry-run: no typed go
+OK sign4: go for C9 recorded (/Users/quangtuan/paper1-builds/p2-dryrun-2026-12-03/mac-tail/sign4.ok); next p2-mac.sh c8s-snapshot, then c9-check and c9-run

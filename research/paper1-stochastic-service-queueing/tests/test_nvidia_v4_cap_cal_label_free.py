@@ -31,7 +31,8 @@ from paper1.nvidia_workload import PromptSpecRecord, WorkloadBundle, load_worklo
 from tests.test_cap_cal_construct_validity import fake_backend  # noqa: F401 (pytest fixture)
 from tests.test_nvidia_v4_freeze_estimate_e2e import DEV, DEV_3B, SKEL_7B, _Seeded, _tree
 
-MIX1 = ((64, 32), (256, 128), (1024, 256), (4096, 512))
+# by the signed uniform-cap amendment A1 (2026-11-25)
+MIX1 = ((64, 1024), (256, 1024), (1024, 1024), (4096, 1024))
 SRC_11 = f"{DEV}-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11"
 SRC_29 = f"{DEV}-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed29"
 K01 = f"{DEV}-main7b-CL-MIX1-K01-NATURAL_EOS-seed11"  # sorts before the named source
@@ -104,7 +105,10 @@ def test_named_source_is_open_dev_rho075_seed11_for_both_models() -> None:
 
 
 def test_the_old_default_still_refuses_an_l_bin_pool_without_weights() -> None:
-    with pytest.raises(CapCalWorkloadError, match="no MIX1 family weights"):
+    # by the signed uniform-cap amendment A1 (2026-11-25), ruling P4: the old default (v1-v3) checks the
+    # v1-v3 marks first, and the uniform-cap v4 marks are outside them, so it refuses before the
+    # family-weights guard; the pool is still never used.
+    with pytest.raises(CapCalWorkloadError, match="no construct-valid CAP-CAL prompt pool for 'main7b'"):
         select_cap_cal_prompt_pool(_bundles(), "main7b")
 
 
@@ -139,8 +143,10 @@ def test_share_boundary_is_three_points() -> None:
     check, failures = label_free_mark_share_check(
         tuple({"l_bin": p.l_bin, "output_tokens_max": p.output_tokens_max} for p in bad.prompts)
     )
-    assert check["deadline_cal_segment_mark_counts"]["64x32"] == 309
-    assert len(failures) == 1 and "DEADLINE-CAL segment" in failures[0] and "64x32" in failures[0]
+    # by the signed uniform-cap amendment A1 (2026-11-25)
+    assert check["deadline_cal_segment_mark_counts"]["64x1024"] == 309
+    # by the signed uniform-cap amendment A1 (2026-11-25)
+    assert len(failures) == 1 and "DEADLINE-CAL segment" in failures[0] and "64x1024" in failures[0]
 
 
 def test_seed_29_is_used_when_seed_11_fails_and_both_failing_is_a_refusal() -> None:
@@ -158,7 +164,10 @@ def test_seed_29_is_used_when_seed_11_fails_and_both_failing_is_a_refusal() -> N
 
 def test_replayed_mark_counts_cycle_the_pool() -> None:
     pool = [{"l_bin": MIX1[m][0], "output_tokens_max": MIX1[m][1]} for m in (0, 0, 1)]
-    assert replayed_mark_counts(pool, 5) == {"64x32": 4, "256x128": 1, "1024x256": 0, "4096x512": 0}
+    assert replayed_mark_counts(pool, 5) == {
+        # by the signed uniform-cap amendment A1 (2026-11-25)
+        "64x1024": 4, "256x1024": 1, "1024x1024": 0, "4096x1024": 0
+    }
     assert sum(replayed_mark_counts(pool, 0).values()) == 0
 
 
@@ -254,17 +263,44 @@ class _Probe:
         self._log.append(f"r0:{self._name}")
         return self._r0
 
+    def prompt_pool(self) -> tuple[dict[str, Any], ...]:
+        from tests.test_nvidia_capacity_closed_loop import _PoolRunner
+
+        return _PoolRunner().prompt_pool()
+
     def run_poisson_probe(self, rate_rps: float) -> ProbeObservation:
-        ok = rate_rps <= self._r0 * 1.25
+        # by the signed uniform-cap amendment X1 (2026-11-25): in v4 the only Poisson probe is the
+        # check probe at 0.80 x lambda_cap_hat on a 480 s window; it passes here and is logged (was: a
+        # CAP-CAL bisection fake passing up to 1.25 x r0 on a 120 s window)
+        self._log.append(f"check:{self._name}")
         return ProbeObservation(
-            rate_rps=rate_rps, attempted_requests=1200, completed_requests=1200 if ok else 900,
+            rate_rps=rate_rps, attempted_requests=1200, completed_requests=1200,
             model_or_server_errors=0, safety_cap_reached=False, dispatch_lag_p99_s=0.001,
-            window_mean_q=(1.0, 1.1, 1.2, 1.2) if ok else (2.0, 8.0, 15.0, 30.0),
-            resource_samples_count=120,
+            window_mean_q=(1.0, 1.1, 1.2, 1.2), resource_samples_count=480,
         )
 
 
-def _estimate(seeded: _Seeded, campaign_id: str, toml: Path, runners: dict[str, Any]) -> int:
+class _QualLog:
+    """The closed-loop qualification hook (B2): records the model of every replicate it runs."""
+
+    def __init__(self, log: list[str]) -> None:
+        from tests.test_nvidia_capacity_closed_loop import _SyntheticRunner
+
+        self._log, self._inner = log, _SyntheticRunner(attempts=2400)
+
+    def __call__(self, request: Any) -> Any:
+        self._log.append(f"qual:{request.model_id}")
+        return self._inner(request)
+
+
+def _estimate(seeded: _Seeded, campaign_id: str, toml: Path, runners: dict[str, Any],
+              log: list[str] | None = None) -> int:
+    # by the signed uniform-cap amendment B2 (2026-11-25): v4 estimate runs the closed-loop
+    # qualification (replicate count and D16 target from the runtime config) instead of R0 and
+    # the bisection
+    (seeded.root / campaign_id / "manifest" / "runtime-config.json").write_text(json.dumps(
+        {"capacity_qualification_replicates": 1, "capacity_qualification_completions": 1600}
+    ), encoding="utf-8")
     stage = build_stage_manifest(
         campaign_id=campaign_id, stage_scope="estimate", source_sha256=seeded.fix.source_sha256,
         config_sha256=seeded.fix.config_sha256, runtime_sha256=seeded.fix.runtime_sha256,
@@ -282,7 +318,9 @@ def _estimate(seeded: _Seeded, campaign_id: str, toml: Path, runners: dict[str, 
     return cmds.campaign_main(
         ["estimate", "--campaign", campaign_id, "--root", str(seeded.root), "--authorization", str(auth)],
         runtime_hooks={"capacity_runners": runners, "deadline_calibrations": deadline_runs,
-                       "skeletons": [], "campaign_config_path": str(toml)},
+                       "skeletons": [], "campaign_config_path": str(toml),
+                       "release_manifest": seeded.fix.release_path,  # ruling X1 (2026-11-27)
+                       "capacity_qualification_runner": _QualLog(log if log is not None else [])},
     )
 
 
@@ -311,9 +349,9 @@ def test_estimate_in_the_3b_directory_leaves_the_7b_files_untouched(tmp_path: Pa
     three_b_before = (qual / "capacity-external3b.json").read_bytes()
     log: list[str] = []
     code = _estimate(seeded, DEV_3B, toml,
-                     {"main7b": _Probe(3.0, log, "7b"), "external3b": _Probe(12.8, log, "3b")})
+                     {"main7b": _Probe(3.0, log, "7b"), "external3b": _Probe(12.8, log, "3b")}, log)
     assert code == 0
-    assert log == ["r0:3b"]
+    assert log == ["qual:external3b", "check:3b"]  # by the signed uniform-cap amendment B2 (2026-11-25): no R0; X1: one check probe
     assert {n: (qual / n).read_bytes() for n in seven_b} == seven_b
     assert (qual / "capacity-external3b.json").read_bytes() != three_b_before
     summary = json.loads((campaign_dir / "estimate.json").read_text(encoding="utf-8"))
@@ -325,8 +363,8 @@ def test_estimate_in_the_7b_directory_calibrates_7b_only(tmp_path: Path) -> None
     campaign_dir, toml = seeded.seat(DEV, drop_3b=True)
     log: list[str] = []
     code = _estimate(seeded, DEV, toml,
-                     {"main7b": _Probe(8.0, log, "7b"), "external3b": _Probe(12.8, log, "3b")})
-    assert code == 0 and log == ["r0:7b"]
+                     {"main7b": _Probe(8.0, log, "7b"), "external3b": _Probe(12.8, log, "3b")}, log)
+    assert code == 0 and log == ["qual:main7b", "check:7b"]  # by the signed uniform-cap amendment B2 (2026-11-25): no R0; X1: one check probe
     assert not (campaign_dir / "qualification" / "capacity-external3b.json").exists()
 
 
@@ -339,7 +377,7 @@ def test_workload_refusal_is_printed_before_any_calibration_starts(tmp_path: Pat
         def prompt_pool(self):
             raise CapCalWorkloadError("named CAP-CAL source run 'x' is not among the prepared bundles")
 
-    code = _estimate(seeded, DEV, toml, {"main7b": _Refusing(8.0, log, "7b")})
+    code = _estimate(seeded, DEV, toml, {"main7b": _Refusing(8.0, log, "7b")}, log)
     assert code == 2 and log == []
     assert "estimate refused: named CAP-CAL source run 'x'" in capsys.readouterr().err
 

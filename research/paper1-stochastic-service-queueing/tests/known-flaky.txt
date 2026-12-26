@@ -8,3 +8,11 @@
 # HEAD 3d6ca8d 5/5 pass; 3de5ceb (pass 2d, before any pass-2e change) 4/5, run 3 failed.
 tests/test_nvidia_raw_evidence.py::test_late_trace_append_does_not_change_captured_bytes
 tests/test_nvidia_raw_evidence.py::test_live_and_replay_share_join_on_invalid_trace
+#
+# 2026-11-27 (B3 on 83dd821e). Under CPU load the 0.03 s authorization of part 2 runs out in the
+# effective_timeout pre-check (phase startup or drain) before any worker or request; stop_confirmed
+# keeps its initial True, so line 1818 fails. Shown by running (instrumented local copy): 3/3 failures,
+# probe never called, no stop_confirmed write after the constructor. Fails at the pilot branch 23a6476
+# too (1/40 under load). Evidence: docs/evidence/known-flaky-2026-11-27-budget-before-request/.
+# Deferred to the DEV image: make it deterministic (gate the phase with an event, not a 0.03 s budget).
+tests/test_nvidia_runtime.py::test_p1_hanging_cancel_stop_and_probe_callbacks_are_bounded_and_quarantine_before_cleanup

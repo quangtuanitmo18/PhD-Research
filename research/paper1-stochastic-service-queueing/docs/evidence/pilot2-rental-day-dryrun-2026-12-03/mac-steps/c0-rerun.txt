@@ -1,0 +1,10 @@
+4a4467ec72a45a8df661645840ef549b89c56596
+ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff  environment/nvidia/release.json
+RELEASE-OK (pass 2k)
+Researcher actions before Sign 0 (not scriptable here; record the answers in the rental note):
+  1. RunPod balance >= 70 USD on the day (rev. 2 §7.3 rule 1); auto-pay off; low-balance e-mail on if wanted.
+  2. A100 SXM stock (Secure) read through the RunPod MCP (list/get GPU types) or console.runpod.io/deploy?gpu=A100+SXM.
+  3. The supervisor e-mail is sent; the C8 supervisor statement must be true.
+  4. Mac free space for ~/paper1-results (df -h ~): 56Gi free.
+OK c0: release ea14a2cf on the Mac; Sign 0 is the researcher's "tạo" in chat
+rc=0

@@ -1,0 +1,21 @@
+Warning: Permanently added '[213.173.105.94]:42189' (ED25519) to the list of known hosts.
+== C3 nofile soft 1024 hard 524288
+== nproc 32
+max 100000
+128000000000
+MemTotal:       791694196 kB
+mfs#euro.runpod.net:9421  2.3P  1.7P  605T  74% /workspace
+overlay                    80G   16M   80G   1% /
+TARGET     SOURCE                                               FSTYPE
+/workspace mfs#euro.runpod.net:9421[/networkvolumes/4gjb5ywi0r] fuse
+TARGET SOURCE  FSTYPE
+/      overlay overlay
+Linux 8f572c63ad4f 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff  /opt/paper1/environment/nvidia/release.json
+== RUNPOD markers in PID1: 0
+ls: cannot access '/paper1-local-runner': No such file or directory
+campaigns
+exports
+hf-cache
+logs
+ 18:55:57 up 15 days,  9:30,  0 users,  load average: 36.84, 38.82, 40.35

@@ -1,0 +1,4 @@
+TARGET SOURCE  FSTYPE  OPTIONS
+/      overlay overlay rw,relatime,lowerdir=740/fs:733/fs:732/fs:731/fs:730/fs:729/fs:728/fs:727/fs:726/fs:725/fs:724/fs:723/fs:722/fs:721/fs:720/fs:719/fs:33/fs:32/fs:31/fs:30/fs:29/fs:28/fs:27/fs:26/fs:25/fs:24/fs:23/fs:22/fs:21/fs:20/fs:19/fs:18/fs:17/fs:16/fs:15/fs:14/fs:13/fs:12/fs:11/fs:10/fs:9/fs:8/fs:7/fs:6/fs:5/fs:4/fs:3/fs:2/fs:1/fs,upperdir=/var/lib/desktop-containerd/daemon/io.containerd.snapshotter.v1.overlayfs/snapshots/741/fs,workdir=/var/lib/desktop-containerd/daemon/io.containerd.snapshotter.v1.overlayfs/snapshots/741/work
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         453G   38G  392G   9% /

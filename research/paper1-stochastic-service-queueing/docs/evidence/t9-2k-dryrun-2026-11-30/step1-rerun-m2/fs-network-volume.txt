@@ -1,0 +1,4 @@
+TARGET     SOURCE                                                                     FSTYPE    OPTIONS
+/workspace /run/host_mark/Users[/quangtuan/paper1-builds/pass2k-2026-11-30/dryrun/ws] fakeowner rw,nosuid,nodev,relatime,fakeowner
+Filesystem            Size  Used Avail Use% Mounted on
+/run/host_mark/Users  461G  420G   42G  92% /workspace

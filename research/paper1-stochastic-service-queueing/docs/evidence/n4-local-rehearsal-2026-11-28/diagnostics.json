@@ -1,0 +1,1227 @@
+{
+  "asset_manifest_sha256": "835375b9c02f1db6c8e5531747b3191f395835a9155d6cc05a4339677f736f47",
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "label": "PILOT: diagnostic only; never used to fit or select a model; the pilot's lambda_cap is never used for DEV or FINAL",
+  "ledger_sha256": "746ec6f81cfcfb9c39fd6b1a92b9114211b8dccac9cbb8da091123d15ac975d2",
+  "rehearsal": true,
+  "rehearsal_note": "REHEARSAL_NOT_EVIDENCE: never cited, never used for any decision",
+  "runs_excluded": [],
+  "runs_used": [
+    "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47",
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11",
+    "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11"
+  ],
+  "schema_version": "paper1-diagnostics-v4",
+  "sections": {
+    "batching_gain": {
+      "reason": "no usable TRAIN run of CL-MIX1/K01 (sequential natural-length MIX1)",
+      "status": "NOT_COMPUTED"
+    },
+    "measurement_checks": {
+      "reason": "34 rows; blocking failures: 1",
+      "report": {
+        "asset_manifest_sha256": "835375b9c02f1db6c8e5531747b3191f395835a9155d6cc05a4339677f736f47",
+        "campaign_check_names": [
+          "M8",
+          "SAMPLER_PAIR"
+        ],
+        "campaign_checks": [
+          {
+            "blocking": false,
+            "check": "M8",
+            "details": {},
+            "outcome": "NOT_COMPUTED",
+            "reason": "the asset tree has no slice manifest with a repeat subset"
+          },
+          {
+            "blocking": false,
+            "check": "SAMPLER_PAIR",
+            "details": {
+              "sampler_off_run": "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47",
+              "sampler_on_runs": []
+            },
+            "outcome": "NOT_COMPUTED",
+            "reason": "expected one OPEN-DEV-LONG run with the seed of nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47, found 0"
+          }
+        ],
+        "campaign_id": "nvidia-campaign-v4-pilot",
+        "gaps": [],
+        "ledger_sha256": "746ec6f81cfcfb9c39fd6b1a92b9114211b8dccac9cbb8da091123d15ac975d2",
+        "run_checks": [
+          "M1",
+          "M2",
+          "M3",
+          "M4",
+          "M5",
+          "M6",
+          "M7",
+          "M9"
+        ],
+        "runs": {
+          "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": {
+            "adapter_kind": "closed_loop",
+            "arrival_mode": "CLOSED_LOOP",
+            "checks": [
+              {
+                "blocking": false,
+                "check": "M1",
+                "details": {
+                  "completed_rows": 22,
+                  "consequence": null,
+                  "max_abs_gap_ms": 0.0,
+                  "rows_missing_a_component": 0,
+                  "status": "PASS",
+                  "tolerance_ms": 0.001,
+                  "violations": 0
+                },
+                "outcome": "PASS",
+                "reason": "|W + S - T| at most 0 ms on 22 completed rows (tolerance 1 microsecond)"
+              },
+              {
+                "blocking": false,
+                "check": "M2",
+                "details": {
+                  "flag_share": 0.001,
+                  "preemption_count": 0,
+                  "requests": 22,
+                  "share": 0.0,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "0 preemptions in 22 requests (reported, no gate)"
+              },
+              {
+                "blocking": false,
+                "check": "M3",
+                "details": {
+                  "failed_scrapes": 0,
+                  "peak_kv_cache_usage_perc": 0.25,
+                  "run_seconds": 33.631573015,
+                  "sample_share_of_seconds": 0.9812208303572862,
+                  "samples": 33,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "peak kv_cache_usage_perc 0.25 from 33 samples over 33.6 s (reported, no gate)"
+              },
+              {
+                "blocking": false,
+                "check": "M4",
+                "details": {
+                  "criterion_binds": false
+                },
+                "outcome": "NOT_COMPUTED",
+                "reason": "not an open-loop run (adapter closed_loop): there is no planned send time"
+              },
+              {
+                "blocking": false,
+                "check": "M5",
+                "details": {
+                  "consequence": null,
+                  "drained": true,
+                  "running": 0,
+                  "status": "PASS",
+                  "waiting": 0
+                },
+                "outcome": "PASS",
+                "reason": "drained, nothing running or waiting at the origin"
+              },
+              {
+                "blocking": false,
+                "check": "M6",
+                "details": {
+                  "events": 66,
+                  "max_running": 4,
+                  "segments": 65
+                },
+                "outcome": "PASS",
+                "reason": "running-count trajectory rebuilt from 66 events"
+              },
+              {
+                "blocking": false,
+                "check": "M7",
+                "details": {
+                  "cap_fallback_count": 0,
+                  "completed": 22,
+                  "finish_reason_length_count": 0,
+                  "share": 0.0,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "no observation on the output-cap fallback (22 completed; 0 ended at the cap with a reported count)"
+              },
+              {
+                "blocking": false,
+                "check": "M9",
+                "details": {
+                  "p99_is_lower_bound": false,
+                  "requests": 22,
+                  "share": 0.0,
+                  "status": "REPORTED",
+                  "unresolved": 0
+                },
+                "outcome": "PASS",
+                "reason": "0 of 22 requests unresolved (reported)"
+              }
+            ],
+            "model_id": "external3b",
+            "replicate_seed": 11,
+            "rho_nominal": null,
+            "send_to_queued": {
+              "joined": 22,
+              "median_ms": 2.038875,
+              "p99_ms": 5.125958,
+              "role": "REPORTED_ONLY (signed amendment C2)",
+              "share_above_100ms": 0.0,
+              "share_of_mean_t": 0.00037276408839596864,
+              "unjoined": 0
+            },
+            "split": "TRAIN",
+            "stage": "CL-MIX1-3B",
+            "usable": true
+          },
+          "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+            "adapter_kind": "open_loop_precomputed",
+            "arrival_mode": "POISSON_RHO",
+            "checks": [
+              {
+                "blocking": false,
+                "check": "M1",
+                "details": {
+                  "completed_rows": 55,
+                  "consequence": null,
+                  "max_abs_gap_ms": 0.0,
+                  "rows_missing_a_component": 0,
+                  "status": "PASS",
+                  "tolerance_ms": 0.001,
+                  "violations": 0
+                },
+                "outcome": "PASS",
+                "reason": "|W + S - T| at most 0 ms on 55 completed rows (tolerance 1 microsecond)"
+              },
+              {
+                "blocking": false,
+                "check": "M2",
+                "details": {
+                  "flag_share": 0.001,
+                  "preemption_count": 0,
+                  "requests": 55,
+                  "share": 0.0,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "0 preemptions in 55 requests (reported, no gate)"
+              },
+              {
+                "blocking": false,
+                "check": "M3",
+                "details": {},
+                "outcome": "NOT_COMPUTED",
+                "reason": "sampler off by design (the sampler-off run of the signed pair)"
+              },
+              {
+                "blocking": false,
+                "check": "M4",
+                "details": {
+                  "consequence": null,
+                  "criterion_binds": true,
+                  "limit_ms": 5.0,
+                  "max_lag_ms": 1.7224270000006925,
+                  "min_lag_ms": 0.035173000000554566,
+                  "p99_lag_ms": 1.7224270000006925,
+                  "requests": 55,
+                  "status": "PASS"
+                },
+                "outcome": "PASS",
+                "reason": "p99 generator lag 1.722 ms over 55 requests (criterion binds: rho 0.92 or above, or Gamma arrivals)"
+              },
+              {
+                "blocking": false,
+                "check": "M5",
+                "details": {
+                  "consequence": null,
+                  "drained": true,
+                  "running": 0,
+                  "status": "PASS",
+                  "waiting": 0
+                },
+                "outcome": "PASS",
+                "reason": "drained, nothing running or waiting at the origin"
+              },
+              {
+                "blocking": false,
+                "check": "M6",
+                "details": {
+                  "events": 165,
+                  "max_running": 16,
+                  "segments": 164
+                },
+                "outcome": "PASS",
+                "reason": "running-count trajectory rebuilt from 165 events"
+              },
+              {
+                "blocking": false,
+                "check": "M7",
+                "details": {
+                  "cap_fallback_count": 0,
+                  "completed": 55,
+                  "finish_reason_length_count": 0,
+                  "share": 0.0,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "no observation on the output-cap fallback (55 completed; 0 ended at the cap with a reported count)"
+              },
+              {
+                "blocking": false,
+                "check": "M9",
+                "details": {
+                  "p99_is_lower_bound": false,
+                  "requests": 55,
+                  "share": 0.0,
+                  "status": "REPORTED",
+                  "unresolved": 0
+                },
+                "outcome": "PASS",
+                "reason": "0 of 55 requests unresolved (reported)"
+              }
+            ],
+            "model_id": "main7b",
+            "replicate_seed": 47,
+            "rho_nominal": 0.92,
+            "send_to_queued": {
+              "joined": 55,
+              "median_ms": 3.341292,
+              "p99_ms": 5.509584,
+              "role": "REPORTED_ONLY (signed amendment C2)",
+              "share_above_100ms": 0.0,
+              "share_of_mean_t": 0.0005795873796666034,
+              "unjoined": 0
+            },
+            "split": "SELECTION",
+            "stage": "OPEN-DEV-NOSAMPLER",
+            "usable": true
+          },
+          "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+            "adapter_kind": "open_loop_precomputed",
+            "arrival_mode": "POISSON_RHO",
+            "checks": [
+              {
+                "blocking": false,
+                "check": "M1",
+                "details": {
+                  "completed_rows": 22,
+                  "consequence": null,
+                  "max_abs_gap_ms": 0.0,
+                  "rows_missing_a_component": 0,
+                  "status": "PASS",
+                  "tolerance_ms": 0.001,
+                  "violations": 0
+                },
+                "outcome": "PASS",
+                "reason": "|W + S - T| at most 0 ms on 22 completed rows (tolerance 1 microsecond)"
+              },
+              {
+                "blocking": false,
+                "check": "M2",
+                "details": {
+                  "flag_share": 0.001,
+                  "preemption_count": 0,
+                  "requests": 22,
+                  "share": 0.0,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "0 preemptions in 22 requests (reported, no gate)"
+              },
+              {
+                "blocking": false,
+                "check": "M3",
+                "details": {
+                  "failed_scrapes": 0,
+                  "peak_kv_cache_usage_perc": 1.0,
+                  "run_seconds": 16.52412455,
+                  "sample_share_of_seconds": 1.0287988297691693,
+                  "samples": 17,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "peak kv_cache_usage_perc 1.0 from 17 samples over 16.5 s (reported, no gate)"
+              },
+              {
+                "blocking": true,
+                "check": "M4",
+                "details": {
+                  "consequence": "fix the generator before DEV",
+                  "criterion_binds": true,
+                  "limit_ms": 5.0,
+                  "max_lag_ms": 5.888585000000113,
+                  "min_lag_ms": 0.01962600000027237,
+                  "p99_lag_ms": 5.888585000000113,
+                  "requests": 22,
+                  "status": "FAIL"
+                },
+                "outcome": "FAIL",
+                "reason": "p99 generator lag 5.889 ms over 22 requests (criterion binds: rho 0.92 or above, or Gamma arrivals)"
+              },
+              {
+                "blocking": false,
+                "check": "M5",
+                "details": {
+                  "consequence": null,
+                  "drained": true,
+                  "running": 0,
+                  "status": "PASS",
+                  "waiting": 0
+                },
+                "outcome": "PASS",
+                "reason": "drained, nothing running or waiting at the origin"
+              },
+              {
+                "blocking": false,
+                "check": "M6",
+                "details": {
+                  "events": 66,
+                  "max_running": 16,
+                  "segments": 64
+                },
+                "outcome": "PASS",
+                "reason": "running-count trajectory rebuilt from 66 events"
+              },
+              {
+                "blocking": false,
+                "check": "M7",
+                "details": {
+                  "cap_fallback_count": 0,
+                  "completed": 22,
+                  "finish_reason_length_count": 0,
+                  "share": 0.0,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "no observation on the output-cap fallback (22 completed; 0 ended at the cap with a reported count)"
+              },
+              {
+                "blocking": false,
+                "check": "M9",
+                "details": {
+                  "p99_is_lower_bound": false,
+                  "requests": 22,
+                  "share": 0.0,
+                  "status": "REPORTED",
+                  "unresolved": 0
+                },
+                "outcome": "PASS",
+                "reason": "0 of 22 requests unresolved (reported)"
+              }
+            ],
+            "model_id": "main7b",
+            "replicate_seed": 11,
+            "rho_nominal": 0.92,
+            "send_to_queued": {
+              "joined": 22,
+              "median_ms": 3.4378545000000003,
+              "p99_ms": 16.444667,
+              "role": "REPORTED_ONLY (signed amendment C2)",
+              "share_above_100ms": 0.0,
+              "share_of_mean_t": 0.0006847704980152786,
+              "unjoined": 0
+            },
+            "split": "TRAIN",
+            "stage": "OPEN-DEV",
+            "usable": true
+          },
+          "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11": {
+            "adapter_kind": "open_loop_precomputed",
+            "arrival_mode": "GAMMA_RENEWAL",
+            "checks": [
+              {
+                "blocking": false,
+                "check": "M1",
+                "details": {
+                  "completed_rows": 55,
+                  "consequence": null,
+                  "max_abs_gap_ms": 0.0,
+                  "rows_missing_a_component": 0,
+                  "status": "PASS",
+                  "tolerance_ms": 0.001,
+                  "violations": 0
+                },
+                "outcome": "PASS",
+                "reason": "|W + S - T| at most 0 ms on 55 completed rows (tolerance 1 microsecond)"
+              },
+              {
+                "blocking": false,
+                "check": "M2",
+                "details": {
+                  "flag_share": 0.001,
+                  "preemption_count": 0,
+                  "requests": 55,
+                  "share": 0.0,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "0 preemptions in 55 requests (reported, no gate)"
+              },
+              {
+                "blocking": false,
+                "check": "M3",
+                "details": {
+                  "failed_scrapes": 0,
+                  "peak_kv_cache_usage_perc": 1.0,
+                  "run_seconds": 31.288101639,
+                  "sample_share_of_seconds": 0.9907919744596813,
+                  "samples": 31,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "peak kv_cache_usage_perc 1.0 from 31 samples over 31.3 s (reported, no gate)"
+              },
+              {
+                "blocking": false,
+                "check": "M4",
+                "details": {
+                  "consequence": null,
+                  "criterion_binds": true,
+                  "limit_ms": 5.0,
+                  "max_lag_ms": 1.1193790000003645,
+                  "min_lag_ms": 0.028922000000264347,
+                  "p99_lag_ms": 1.1193790000003645,
+                  "requests": 55,
+                  "status": "PASS"
+                },
+                "outcome": "PASS",
+                "reason": "p99 generator lag 1.119 ms over 55 requests (criterion binds: rho 0.92 or above, or Gamma arrivals)"
+              },
+              {
+                "blocking": false,
+                "check": "M5",
+                "details": {
+                  "consequence": null,
+                  "drained": true,
+                  "running": 0,
+                  "status": "PASS",
+                  "waiting": 0
+                },
+                "outcome": "PASS",
+                "reason": "drained, nothing running or waiting at the origin"
+              },
+              {
+                "blocking": false,
+                "check": "M6",
+                "details": {
+                  "events": 165,
+                  "max_running": 16,
+                  "segments": 164
+                },
+                "outcome": "PASS",
+                "reason": "running-count trajectory rebuilt from 165 events"
+              },
+              {
+                "blocking": false,
+                "check": "M7",
+                "details": {
+                  "cap_fallback_count": 0,
+                  "completed": 55,
+                  "finish_reason_length_count": 0,
+                  "share": 0.0,
+                  "status": "REPORTED"
+                },
+                "outcome": "PASS",
+                "reason": "no observation on the output-cap fallback (55 completed; 0 ended at the cap with a reported count)"
+              },
+              {
+                "blocking": false,
+                "check": "M9",
+                "details": {
+                  "p99_is_lower_bound": false,
+                  "requests": 55,
+                  "share": 0.0,
+                  "status": "REPORTED",
+                  "unresolved": 0
+                },
+                "outcome": "PASS",
+                "reason": "0 of 55 requests unresolved (reported)"
+              }
+            ],
+            "model_id": "main7b",
+            "replicate_seed": 11,
+            "rho_nominal": 0.75,
+            "send_to_queued": {
+              "joined": 55,
+              "median_ms": 3.076209,
+              "p99_ms": 5.189792,
+              "role": "REPORTED_ONLY (signed amendment C2)",
+              "share_above_100ms": 0.0,
+              "share_of_mean_t": 0.0005227628003155418,
+              "unjoined": 0
+            },
+            "split": "TRAIN",
+            "stage": "PILOT-E6",
+            "usable": true
+          }
+        },
+        "schema_version": "paper1-measurement-report-v4",
+        "splits_read": [
+          "TRAIN",
+          "SELECTION"
+        ],
+        "summary": {
+          "blocking_failures": [
+            "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11:M4"
+          ],
+          "not_computed_by_check": {
+            "M1": 0,
+            "M2": 0,
+            "M3": 1,
+            "M4": 1,
+            "M5": 0,
+            "M6": 0,
+            "M7": 0,
+            "M8": 1,
+            "M9": 0,
+            "SAMPLER_PAIR": 1
+          },
+          "outcomes": {
+            "FAIL": 1,
+            "NOT_COMPUTED": 4,
+            "PASS": 29
+          },
+          "rows": 34,
+          "runs": 4
+        },
+        "timeouts": {
+          "layer": "TOTAL_DEADLINE: the stream inactivity limit equals [limits] request_timeout_s and the total deadline is the remaining part of it, so the inactivity limit never fires first (note D2)",
+          "per_cell": {
+            "CL-MIX1-3B/K04": {
+              "attempts": 22,
+              "runs_with_timeouts": [],
+              "timed_out": 0
+            },
+            "OPEN-DEV-NOSAMPLER/RHO092": {
+              "attempts": 55,
+              "runs_with_timeouts": [],
+              "timed_out": 0
+            },
+            "OPEN-DEV/RHO092": {
+              "attempts": 22,
+              "runs_with_timeouts": [],
+              "timed_out": 0
+            },
+            "PILOT-E6/BURST075": {
+              "attempts": 55,
+              "runs_with_timeouts": [],
+              "timed_out": 0
+            }
+          },
+          "timed_out_total": 0,
+          "treatment": "none: no attempt timed out"
+        },
+        "warmup_per_token": {
+          "max_missing_share": 0.0,
+          "role": "DIAGNOSTIC_ONLY (signed W-1 amendment 2a)",
+          "runs": {
+            "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": {
+              "above_simulated_range": false,
+              "missing_share": 0.0,
+              "reason": "OK",
+              "source": "bundle.warmup_evidence",
+              "status": "COMPLETE",
+              "window_counts": {
+                "completed_requests": 100,
+                "first_window": {
+                  "per_token_times": 50,
+                  "requests": 50
+                },
+                "last_window": {
+                  "per_token_times": 50,
+                  "requests": 50
+                },
+                "min_per_window": 10,
+                "missing_share": 0.0,
+                "per_token_times": 100
+              }
+            },
+            "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": {
+              "above_simulated_range": false,
+              "missing_share": 0.0,
+              "reason": "OK",
+              "source": "bundle.warmup_evidence",
+              "status": "COMPLETE",
+              "window_counts": {
+                "completed_requests": 100,
+                "first_window": {
+                  "per_token_times": 50,
+                  "requests": 50
+                },
+                "last_window": {
+                  "per_token_times": 50,
+                  "requests": 50
+                },
+                "min_per_window": 10,
+                "missing_share": 0.0,
+                "per_token_times": 100
+              }
+            },
+            "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": {
+              "above_simulated_range": false,
+              "missing_share": 0.0,
+              "reason": "OK",
+              "source": "bundle.warmup_evidence",
+              "status": "COMPLETE",
+              "window_counts": {
+                "completed_requests": 100,
+                "first_window": {
+                  "per_token_times": 50,
+                  "requests": 50
+                },
+                "last_window": {
+                  "per_token_times": 50,
+                  "requests": 50
+                },
+                "min_per_window": 10,
+                "missing_share": 0.0,
+                "per_token_times": 100
+              }
+            },
+            "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11": {
+              "above_simulated_range": false,
+              "missing_share": 0.0,
+              "reason": "OK",
+              "source": "bundle.warmup_evidence",
+              "status": "COMPLETE",
+              "window_counts": {
+                "completed_requests": 100,
+                "first_window": {
+                  "per_token_times": 50,
+                  "requests": 50
+                },
+                "last_window": {
+                  "per_token_times": 50,
+                  "requests": 50
+                },
+                "min_per_window": 10,
+                "missing_share": 0.0,
+                "per_token_times": 100
+              }
+            }
+          },
+          "runs_above_simulated_range": [],
+          "runs_with_counts": 4,
+          "simulated_max_missing_share": 0.1
+        }
+      },
+      "status": "COMPUTED",
+      "summary": {
+        "blocking_failures": [
+          "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11:M4"
+        ],
+        "not_computed_by_check": {
+          "M1": 0,
+          "M2": 0,
+          "M3": 1,
+          "M4": 1,
+          "M5": 0,
+          "M6": 0,
+          "M7": 0,
+          "M8": 1,
+          "M9": 0,
+          "SAMPLER_PAIR": 1
+        },
+        "outcomes": {
+          "FAIL": 1,
+          "NOT_COMPUTED": 4,
+          "PASS": 29
+        },
+        "rows": 34,
+        "runs": 4
+      }
+    },
+    "mu_hat": {
+      "k": 16,
+      "models": {
+        "external3b": {
+          "estimate": {
+            "capacity_consistent": null,
+            "capacity_relative_gap": null,
+            "capacity_rps": 2.945056504554965,
+            "cl_levels": [
+              1,
+              2,
+              4,
+              8,
+              12,
+              16
+            ],
+            "estimator": "BIRTH_DEATH_MLE_D_OVER_TAU",
+            "isotonic_changed": true,
+            "k": 16,
+            "levels": [
+              {
+                "c": 1,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 0.5912060655309704,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": 0.6719733707382204,
+                "rel_se": 1.0,
+                "time_s": 1.4881542089999997,
+                "used": null
+              },
+              {
+                "c": 2,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 0.5912060655309704,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": 1.10556684692473,
+                "rel_se": 1.0,
+                "time_s": 0.9045133750000037,
+                "used": null
+              },
+              {
+                "c": 3,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 0.5912060655309704,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 0.3728970582733912,
+                "rel_se": 1.0,
+                "time_s": 2.681705252999999,
+                "used": null
+              },
+              {
+                "c": 4,
+                "completions": 19,
+                "interpolated": false,
+                "isotonic": 0.6653978305634871,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": 0.6653978305634871,
+                "rel_se": 0.22941573387056174,
+                "time_s": 28.554346178,
+                "used": null
+              },
+              {
+                "c": 5,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 6,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 7,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 8,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 9,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 10,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 11,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 12,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 13,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 14,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 15,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              },
+              {
+                "c": 16,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": null,
+                "rel_se": null,
+                "time_s": 0.0,
+                "used": null
+              }
+            ],
+            "n_runs": 1,
+            "reason": "level c=K=16 fails the precision gate (D=0 < 1600)",
+            "status": "NOT_QUALIFIED"
+          },
+          "lambda_cap_bracket_rps": null,
+          "lambda_cap_hat_rps": 2.945056504554965,
+          "lambda_cap_problem": null,
+          "reason": "pooled over 1 TRAIN runs; estimate NOT_QUALIFIED (level c=K=16 fails the precision gate (D=0 < 1600))",
+          "rejected_runs": [],
+          "runs": [
+            "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11"
+          ],
+          "status": "COMPUTED"
+        },
+        "main7b": {
+          "estimate": {
+            "capacity_consistent": false,
+            "capacity_relative_gap": 0.125419175593704,
+            "capacity_rps": 3.01322000130753,
+            "cl_levels": [
+              1,
+              2,
+              4,
+              8,
+              12,
+              16
+            ],
+            "estimator": "BIRTH_DEATH_MLE_D_OVER_TAU",
+            "isotonic_changed": true,
+            "k": 16,
+            "levels": [
+              {
+                "c": 1,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 0.2251472792371533,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": 0.2251472792371533,
+                "rel_se": 1.0,
+                "time_s": 4.441537128,
+                "used": null
+              },
+              {
+                "c": 2,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 0.9431625859123798,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": 1.6221762313992107,
+                "rel_se": 1.0,
+                "time_s": 0.6164558329999993,
+                "used": null
+              },
+              {
+                "c": 3,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 0.9431625859123798,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 0.6648629670153227,
+                "rel_se": 1.0,
+                "time_s": 1.5040693339999995,
+                "used": null
+              },
+              {
+                "c": 4,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 1.4666898007648932,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": 2.7566973286208007,
+                "rel_se": 1.0,
+                "time_s": 0.36275291799999987,
+                "used": null
+              },
+              {
+                "c": 5,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 1.4666898007648932,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 2.155002507636338,
+                "rel_se": 1.0,
+                "time_s": 0.46403658300000106,
+                "used": null
+              },
+              {
+                "c": 6,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 1.4666898007648932,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 42.08503221840604,
+                "rel_se": 1.0,
+                "time_s": 0.02376141700000045,
+                "used": null
+              },
+              {
+                "c": 7,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 1.4666898007648932,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 0.5328562374460936,
+                "rel_se": 1.0,
+                "time_s": 1.876678792,
+                "used": null
+              },
+              {
+                "c": 8,
+                "completions": 0,
+                "interpolated": false,
+                "isotonic": null,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": 0.0,
+                "rel_se": null,
+                "time_s": 0.10531425000000016,
+                "used": null
+              },
+              {
+                "c": 9,
+                "completions": 2,
+                "interpolated": false,
+                "isotonic": 1.6511797464944935,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 5.545611965212394,
+                "rel_se": 0.7071067811865475,
+                "time_s": 0.36064549999999884,
+                "used": null
+              },
+              {
+                "c": 10,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 1.6511797464944935,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 0.9735254220227341,
+                "rel_se": 1.0,
+                "time_s": 1.027194542000001,
+                "used": null
+              },
+              {
+                "c": 11,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 1.6511797464944935,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 4.429773664081253,
+                "rel_se": 1.0,
+                "time_s": 0.22574516800000044,
+                "used": null
+              },
+              {
+                "c": 12,
+                "completions": 2,
+                "interpolated": false,
+                "isotonic": 1.6511797464944935,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": 3.498202405840787,
+                "rel_se": 0.7071067811865475,
+                "time_s": 0.5717222069999988,
+                "used": null
+              },
+              {
+                "c": 13,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 1.6511797464944935,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 1.2278392270655796,
+                "rel_se": 1.0,
+                "time_s": 0.8144388760000005,
+                "used": null
+              },
+              {
+                "c": 14,
+                "completions": 1,
+                "interpolated": false,
+                "isotonic": 1.6511797464944935,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 0.5419248286358909,
+                "rel_se": 1.0,
+                "time_s": 1.845274375999999,
+                "used": null
+              },
+              {
+                "c": 15,
+                "completions": 2,
+                "interpolated": false,
+                "isotonic": 3.067202907328372,
+                "min_completions": 200,
+                "passes_precision": false,
+                "raw": 5.196213922141144,
+                "rel_se": 0.7071067811865475,
+                "time_s": 0.38489562399999944,
+                "used": null
+              },
+              {
+                "c": 16,
+                "completions": 5,
+                "interpolated": false,
+                "isotonic": 3.067202907328372,
+                "min_completions": 1600,
+                "passes_precision": false,
+                "raw": 2.63530443286108,
+                "rel_se": 0.4472135954999579,
+                "time_s": 1.8973140020000017,
+                "used": null
+              }
+            ],
+            "n_runs": 1,
+            "reason": "level c=K=16 fails the precision gate (D=5 < 1600)",
+            "status": "NOT_QUALIFIED"
+          },
+          "lambda_cap_bracket_rps": null,
+          "lambda_cap_hat_rps": 3.01322000130753,
+          "lambda_cap_problem": null,
+          "reason": "pooled over 1 TRAIN runs; estimate NOT_QUALIFIED (level c=K=16 fails the precision gate (D=5 < 1600))",
+          "rejected_runs": [],
+          "runs": [
+            "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11"
+          ],
+          "status": "COMPUTED"
+        }
+      },
+      "reason": "2 model(s)",
+      "stages": [
+        "CL-MIX1",
+        "OPEN-DEV"
+      ],
+      "status": "COMPUTED"
+    },
+    "tau_hat": {
+      "reason": "the campaign has no OPEN-DEV-LONG run",
+      "status": "NOT_COMPUTED"
+    }
+  },
+  "splits_read": [
+    "TRAIN",
+    "SELECTION"
+  ],
+  "summary": {
+    "batching_gain": {
+      "reason": "no usable TRAIN run of CL-MIX1/K01 (sequential natural-length MIX1)",
+      "status": "NOT_COMPUTED"
+    },
+    "measurement_checks": {
+      "reason": "34 rows; blocking failures: 1",
+      "status": "COMPUTED"
+    },
+    "mu_hat": {
+      "reason": "2 model(s)",
+      "status": "COMPUTED"
+    },
+    "tau_hat": {
+      "reason": "the campaign has no OPEN-DEV-LONG run",
+      "status": "NOT_COMPUTED"
+    }
+  }
+}

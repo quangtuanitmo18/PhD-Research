@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
 
+from paper1.generation_evidence import GenerationParamsRecorder
 from paper1.records import GenerationMode, MetricQualification, RequestStatus
 from paper1.workload import RequestSpec
 
@@ -166,6 +167,9 @@ class OpenAIStreamingBackend:
         self.enforce_usage_and_length = enforce_usage_and_length
         self.timeout_s = _validate_optional_finite_float("timeout_s", timeout_s)
         self.use_http_sse = bool(use_http_sse)
+        # Evidence of the generation parameters sent (no prompt text); the runtime resets it at the
+        # start of a run and writes its summary at the end.
+        self.generation_params_recorder = GenerationParamsRecorder()
         self._client: AsyncOpenAI | None = None
         self._clients_by_loop: weakref.WeakKeyDictionary[Any, AsyncOpenAI] = (
             weakref.WeakKeyDictionary()
@@ -467,11 +471,20 @@ class OpenAIStreamingBackend:
         if self.send_request_id_header:
             header_name = "X-Request-Id" if self.vllm_mode else "X-Paper1-Request-ID"
             payload["extra_headers"] = {header_name: spec.request_id}
-        if self._stream_factory is not None:
-            return await self._stream_factory(**payload)
-        client = self._get_client()
-        stamp_send()
-        return await client.chat.completions.create(**payload)
+        # Evidence only: recorded AFTER the send stamp (the transport call returned or failed), never
+        # before it, so the copy and the counting cannot move the open-loop send time. The recorded
+        # payload is the same final wire payload, without ``messages``.
+        try:
+            if self._stream_factory is not None:
+                return await self._stream_factory(**payload)
+            client = self._get_client()
+            stamp_send()
+            return await client.chat.completions.create(**payload)
+        finally:
+            try:
+                self.generation_params_recorder.record(payload, spec.generation_mode.value)
+            except Exception:  # noqa: BLE001, S110  # evidence only; never affects the send
+                pass
 
     def _observe_response_id(
         self,

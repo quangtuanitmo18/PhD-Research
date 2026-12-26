@@ -1,0 +1,7 @@
+rate 2.19 USD/h; C1 2026-12-03T17:35:48Z; now 2026-12-03T17:53:31Z
+elapsed since C1: 1063 s (0.30 h); spend = rate x hours = 0.65 USD
+60 USD stop at 2026-12-04T20:59:38Z (27.10 h from now)
+1.3 x plan to C8: elapsed 1063 s against 32053 s (within; binds only at Sign 3)
+OK spend: 0.65 USD spent, below the 60 USD stop
+C13 action (only after "OK c12"): terminate the pod (RunPod console, or the MCP delete-pod on the pod created at C1).
+Everything on the pod is lost. Record the end time and the total cost from the billing page in the rental note.

@@ -1,0 +1,7 @@
+1c12980b92dba1e0be19c0ba103963373dac2ce28a473d06e35e023ffe495377  /workspace/t3/docs/evidence/t9-2k-dryrun-2026-11-30/scripts/run-t9.sh
+9914e2aae888261c0e0d953dba40d21984f014704791814e733782d7a78617c6  /workspace/t3/docs/evidence/t9-2k-dryrun-2026-11-30/scripts/after-t9.sh
+a1b61c9d87afd3c0681c0538e712cc8d15bbccbf64a40d84ae38e39d45bb141c  /workspace/t3/docs/evidence/t9-2k-dryrun-2026-11-30/scripts/step1-bench.sh
+91a89d288ba41dbb18d99b2afe8a6879ba9ab9533fe685f466a8c18182f24ed4  /workspace/t3/docs/evidence/t9-2k-dryrun-2026-11-30/scripts/t9_d4_extract.py
+t3: 1 windows (created Tue Dec  1 19:01:12 2026)
+wrap: 1 windows (created Tue Dec  1 19:01:12 2026)
+2026-12-01T19:01:12Z

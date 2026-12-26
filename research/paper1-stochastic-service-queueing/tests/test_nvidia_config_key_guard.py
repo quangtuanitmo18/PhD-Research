@@ -104,12 +104,13 @@ RUNTIME_CONFIG_KEYS: dict[str, tuple[str, str]] = {
     "r0_warmup_s": (MUST_EQUAL_DEFAULT, "R0_WARMUP_SECONDS"),
     "r0_window_s": (MUST_EQUAL_DEFAULT, "R0_WINDOW_SECONDS"),
     "r0_max_requests": (MUST_EQUAL_DEFAULT, "None"),
-    "poisson_window_duration_s": (MUST_EQUAL_SECOND_SOURCE, "120 s = CalibrationConfig.window_seconds; read first"),
-    "poisson_window_seconds": (MUST_EQUAL_SECOND_SOURCE, "120 s = CalibrationConfig.window_seconds"),
-    "poisson_subwindow_seconds": (MUST_EQUAL_SECOND_SOURCE, "30 s = CalibrationConfig.subwindow_seconds"),
+    # by the signed uniform-cap amendment X1 (2026-11-25): in v4 the only Poisson probe is the check probe
+    "poisson_window_duration_s": (MUST_EQUAL_SECOND_SOURCE, "480 s = CHECK_PROBE_WINDOW_S (v4, X1); read first"),
+    "poisson_window_seconds": (MUST_EQUAL_SECOND_SOURCE, "480 s = CHECK_PROBE_WINDOW_S (v4, X1)"),
+    "poisson_subwindow_seconds": (MUST_EQUAL_SECOND_SOURCE, "120 s = CHECK_PROBE_SUBWINDOW_S (v4, X1)"),
     "poisson_probe_seed": (INTENDED_DEFAULT, "101"),
     "poisson_dispatch_duration_s": (MUST_EQUAL_SECOND_SOURCE, "= window"),
-    "poisson_telemetry_samples": (MUST_EQUAL_SECOND_SOURCE, "= window"),
+    "poisson_telemetry_samples": (MUST_EQUAL_SECOND_SOURCE, "= int(window) = 480 (v4, X1)"),
     "poisson_probe_requests": (MUST_EQUAL_DEFAULT, "built from the workload when absent"),
     "deadline_cal_time_scale": (MUST_EQUAL_DEFAULT, "1.0 (real time)"),
     "allow_compressed_calibration_time": (MUST_EQUAL_DEFAULT, "needed only when the scale is not 1"),
@@ -273,6 +274,10 @@ TOML_KEYS: dict[str, tuple[str, str]] = {
     "cells[].rho_nominal": (CONSUMED, r"\.rho_nominal\b"),
     "cells[].interarrival_shape": (CONSUMED, r"cell\.interarrival_shape\b"),
     "cells[].request_sequence_from": (CONSUMED, r"\.request_sequence_from\b"),
+    # by the signed uniform-cap amendment B2 (2026-11-25): signed values carried into the runtime
+    # config by init (signed_runtime_values) and read by estimate (ruling P18)
+    "capacity_qualification.replicates": (CONSUMED, r"cap_q\.replicates\b"),
+    "capacity_qualification.qualification_completions": (CONSUMED, r"cap_q\.qualification_completions\b"),
 }
 
 

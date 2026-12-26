@@ -1,0 +1,6 @@
+{"at": "t0_after_start_writer", "captured_count": 0, "confirm_bytes": 0, "flush_status": "IN_PROGRESS", "persisted_count": 0, "receipt_mtime_ns": 1796404573823598043, "receipt_sha256_12": "a75b600039c0", "trace_lines": 0, "trace_sha256_set": false}
+{"at": "t1_after_60_events_written", "captured_count": 0, "confirm_bytes": 0, "flush_status": "IN_PROGRESS", "persisted_count": 0, "receipt_mtime_ns": 1796404573823598043, "receipt_sha256_12": "a75b600039c0", "trace_lines": 60, "trace_sha256_set": false}
+{"at": "t2_after_flush", "captured_count": 0, "confirm_bytes": 0, "flush_status": "IN_PROGRESS", "persisted_count": 0, "receipt_mtime_ns": 1796404573823598043, "receipt_sha256_12": "a75b600039c0", "trace_lines": 60, "trace_sha256_set": false}
+{"at": "t3_after_1.5s_idle", "captured_count": 0, "confirm_bytes": 0, "flush_status": "IN_PROGRESS", "persisted_count": 0, "receipt_mtime_ns": 1796404573823598043, "receipt_sha256_12": "a75b600039c0", "trace_lines": 60, "trace_sha256_set": false}
+{"at": "t4_after_close", "captured_count": 60, "confirm_bytes": 793, "flush_status": "COMPLETE", "persisted_count": 60, "receipt_mtime_ns": 1796404575336148635, "receipt_sha256_12": "faef5222b820", "trace_lines": 60, "trace_sha256_set": true}
+{"close_returned_flush_status": "COMPLETE", "in_memory_captured_before_close": 60}

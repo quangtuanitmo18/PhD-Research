@@ -1,0 +1,17 @@
+echo "=== interactive login shell: $0 login_shell=$(shopt -q login_shell && echo yes || echo no)"
+export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
+cd /opt/paper1 && source environment/nvidia/session.env
+echo "B1 ${PAPER1_RELEASE_MANIFEST} ${PAPER1_MODEL_ASSET_ROOT} ${PAPER1_REMOTE_HF_HOME}"
+paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" --descriptor-only --offline | grep -E '"release_ready"|verified_file_count'; echo "B3 rc=${PIPESTATUS[0]}"
+paper1ctl release-check --release "${PAPER1_RELEASE_MANIFEST}" --receipt /workspace/release-build-receipt.json --require-full-weights --asset-root "${PAPER1_MODEL_ASSET_ROOT}" --offline > /tmp/b7.json 2>&1; echo "B7 rc=$?"; grep -o '"release_ready": [a-z]*' /tmp/b7.json | head -1
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign "${PAPER1_CAMPAIGN_ID}" --root /tmp/try-campaigns --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}" > /tmp/b8.txt 2>&1; echo "B8 rc=$?"; tail -c 300 /tmp/b8.txt; echo
+sha256sum /tmp/try-campaigns/${PAPER1_CAMPAIGN_ID}/workload/workloads/*open-skeleton.jsonl
+export PAPER1_CAMPAIGN_ID=nvidia-campaign-v4-pilot
+cd /opt/paper1 && source environment/nvidia/session.env
+export PAPER1_CAMPAIGN_DIR="${PAPER1_REMOTE_CAMPAIGN_ROOT}/${PAPER1_CAMPAIGN_ID}"
+sha256sum /workspace/p1-sign-helpers.sh
+source /workspace/p1-sign-helpers.sh
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --workload-root "${PAPER1_WORKLOAD_ASSET_ROOT_V2}" --release "${PAPER1_RELEASE_MANIFEST}" --receipt "${PAPER1_MODEL_ASSET_ROOT}/prepared-assets-receipt.json" > /tmp/c5.txt 2>&1; echo "C5 init rc=$?"; tail -c 200 /tmp/c5.txt; echo
+paper1ctl preflight --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --release "${PAPER1_RELEASE_MANIFEST}" > /tmp/c5p.txt 2>&1; echo "C5 preflight rc=$? (no GPU: refusal expected, not a release one)"; grep -o -E 'refused: [A-Z_0-9]+|RELEASE_[A-Z_]+' /tmp/c5p.txt | sort -u | head -4
+paper1ctl estimate --campaign "${PAPER1_CAMPAIGN_ID}" --root "${PAPER1_REMOTE_CAMPAIGN_ROOT}" --authorization "${PAPER1_CAMPAIGN_DIR}/manifest/estimate-authorization.json" --release "${PAPER1_RELEASE_MANIFEST}" 2>&1 | tail -2; echo "C7 (no qualification/authorization yet: refusal expected, not a release one)"
+exit

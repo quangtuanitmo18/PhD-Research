@@ -1,0 +1,6 @@
+trace_fast_campaign_fast rc=0
+trace_fast_campaign_slow rc=0
+trace_slow_campaign_fast rc=0
+trace_slow_campaign_slow rc=0
+buffered_trace_slow_campaign_slow rc=0
+done

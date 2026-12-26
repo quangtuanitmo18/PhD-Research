@@ -1,0 +1,24 @@
+# gate run at ef2e299e68556ea2d0eb9783c5f559ffa5c38517, 2026-11-30T14:33:25Z -> 2026-11-30T16:27:03Z, rc=1
+20 failed, 4425 passed, 10 skipped, 2 warnings in 6816.80s (1:53:36)
+
+## non-baseline failures (diff baseline vs run)
+15a16,20
+> tests/test_m4_2_adversarial_challenger.py::test_adversarial_release_check_clean_baseline
+> tests/test_nvidia_lock_weights.py::test_release_descriptor_read_only_verification
+> tests/test_nvidia_release_v4_campaigns.py::test_the_release_tracks_98_files_and_the_added_ones_are_named
+> tests/test_nvidia_remediation_audit.py::test_t12_protected_historical_checkpoints_and_readonly_release_digests
+> tests/test_nvidia_remediation_audit.py::test_t12_release_descriptor_and_clean_transfer_bundle_stage_verification
+
+## pin rerun after the fix (4 files, --gate)
+56 passed in 665.46s (0:11:05)
+
+## first attempt (stopped at the --gate prerequisite: prepared assets missing)
+
+=============================== warnings summary ===============================
+../../../../research/paper1-stochastic-service-queueing/.venv/lib/python3.12/site-packages/_pytest/config/__init__.py:885
+  /Users/quangtuan/Workspace/University/PhD/research/paper1-stochastic-service-queueing/.venv/lib/python3.12/site-packages/_pytest/config/__init__.py:885: PytestAssertRewriteWarning: Module already imported so cannot be rewritten; tests.operator_workflow_fixtures
+    self.import_plugin(import_spec)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+1 warning in 5.06s
+! _pytest.outcomes.Exit: gate stopped before the suite: T3 chain prerequisites missing: prepared assets receipt for release ea14a2cf at /Users/quangtuan/paper1-builds/assets-ea14a2cf/prepared-assets-receipt.json; run: HF_HUB_OFFLINE=1 /Users/quangtuan/paper1-builds/t3-harness-venv/bin/paper1ctl prepare-assets --release /Users/quangtuan/Workspace/University/PhD/.worktrees/paper1-v4-run-limits/research/paper1-stochastic-service-queueing/environment/nvidia/release.json --asset-root /Users/quangtuan/paper1-builds/assets-ea14a2cf --hf-cache /Users/quangtuan/paper1-builds/hf-weights --require-full-weights !

@@ -1,0 +1,10 @@
+2026-12-03T18:14:08Z step c0 rule c0 balance '80' rate 2.19
+2026-12-03T18:14:11Z step c6-sign rule any balance '80' rate 2.19
+2026-12-03T18:14:13Z step c6-sign rule any balance '80' rate 2.19
+2026-12-03T18:14:16Z step c7-sign rule any balance '80' rate 2.19
+2026-12-03T18:14:21Z step c8-sign-cost rule any balance '80' rate 2.19
+2026-12-03T18:15:31Z step c8-sign rule any balance '80' rate 2.19
+2026-12-03T18:15:33Z step sign4 rule sign4 balance '41.60' rate 2.19
+2026-12-03T18:15:33Z step sign4 rule sign4 balance '50' rate 2.19
+2026-12-03T18:15:33Z step spend rule any balance '80' rate 2.19
+2026-12-03T18:15:33Z step status rule any balance '80' rate 2.19

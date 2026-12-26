@@ -1,0 +1,3 @@
+c7: 1 windows (created Thu Dec  3 10:17:47 2026)
+OK tmux: c7 started 2026-12-03T10:17:47Z (c7-estimate.sh run)
+rc=0

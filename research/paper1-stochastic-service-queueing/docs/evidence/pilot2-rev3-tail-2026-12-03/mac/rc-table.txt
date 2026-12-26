@@ -1,0 +1,22 @@
+c8-freeze rc=0 start=2026-12-03T17:36:01Z end=2026-12-03T17:37:51Z :: OK c8-main-freeze: freeze rc 0; read the feasibility report above (ADD §4); next the rehearsal C8R1
+c8r1 rc=0 start=2026-12-03T17:37:51Z end=2026-12-03T17:37:53Z :: OK c8r-r1: pilot hashed (280 files) to /workspace/pilot-hash-before.txt
+c8r2 rc=0 start=2026-12-03T17:37:53Z end=2026-12-03T17:37:55Z :: OK c8r-r2: rehearsal campaign at /workspace/rehearsal/nvidia-campaign-v4-pilot; REHEARSAL_NOT_EVIDENCE present
+c8r3 rc=0 start=2026-12-03T17:37:55Z end=2026-12-03T17:45:59Z :: OK c8r-r3: rehearsal collect rc 0, stop-owned rc 0
+c8r3b rc=0 start=2026-12-03T17:45:59Z end=2026-12-03T17:45:59Z :: OK c8r-r3b: NOTHING_TO_DO: no unconfirmed stop in the rehearsal ledger
+c8r4 rc=0 start=2026-12-03T17:45:59Z end=2026-12-03T17:46:02Z :: OK c8r-r4: verify rc 0, export rc 0: nvidia-campaign-v4-pilot-REHEARSAL.tar and .SHA256SUMS
+c8r5 rc=0 start=2026-12-03T17:46:02Z end=2026-12-03T17:46:04Z :: OK c8r-r5: PILOT-UNCHANGED
+c8r6 rc=0 start=2026-12-03T17:46:04Z end=2026-12-03T17:46:06Z :: OK c8r6: COPY_VERIFIED, rehearsal
+c8r7 rc=0 start=2026-12-03T17:46:06Z end=2026-12-03T17:46:07Z :: OK c8r7: RELEASE-OK, release-check true/99, negatives rc 2, report and diagnostics rc 0
+c8r8 rc=0 start=2026-12-03T17:46:07Z end=2026-12-03T17:46:08Z :: OK C8R8: every code-path row as required
+c8r9 rc=0 start=2026-12-03T17:46:08Z end=2026-12-03T17:46:08Z :: OK c8r9: copy the draft to docs/evidence/stage-c-rehearsal-<date>/README.md, fill the decision, commit (and push if the researcher says so) before c9-run
+sign4 rc=0 start=2026-12-03T17:46:08Z end=2026-12-03T17:46:09Z :: OK sign4: go for C9 recorded (/Users/quangtuan/paper1-builds/p2-dryrun-2026-12-03/mac-tail/sign4.ok); next p2-mac.sh c8s-snapshot, then c9-check and c9-run
+c8s-snapshot rc=0 start=2026-12-03T17:46:09Z end=2026-12-03T17:46:15Z :: OK c8s-snapshot: safety copy at /Users/quangtuan/paper1-results/nvidia-campaign-v4-pilot-p2-dryrun-tail-2026-12-03/pre-collect-snapshot-20261203T174609Z (SHA-25
+c9-check rc=0 start=2026-12-03T17:46:15Z end=2026-12-03T17:46:16Z :: OK pre-C9: ETA and cost within 0.7 x the remaining collect authorization
+c9-run rc=0 start=2026-12-03T17:46:16Z end=2026-12-03T17:46:17Z :: OK tmux: c9 started 2026-12-03T17:46:17Z (c9-collect.sh run)
+status-during-c9 rc=0 start=2026-12-03T17:47:17Z end=2026-12-03T17:47:18Z :: OK pre-C9: ETA and cost within 0.7 x the remaining collect authorization
+wait-c9 rc=0 start=2026-12-03T17:47:18Z end=2026-12-03T17:53:21Z :: OK c9-collect-run: collect rc 0, verify rc 0; next C10
+c10 rc=0 start=2026-12-03T17:53:21Z end=2026-12-03T17:53:24Z :: OK c10-export: export rc 0 at /workspace/exports/nvidia-campaign-v4-pilot-export-001; on the Mac check df -h (> 3 x the export size) before C12
+c12 rc=0 start=2026-12-03T17:53:24Z end=2026-12-03T17:53:29Z :: OK c12: COPY_VERIFIED; the backup and the pod's archive_sha256 match; C13 may terminate
+post rc=0 start=2026-12-03T17:53:29Z end=2026-12-03T17:53:31Z :: OK post: report, diagnostics and timing-prior rc 0
+c13 rc=0 start=2026-12-03T17:53:31Z end=2026-12-03T17:53:31Z :: OK spend: 0.65 USD spent, below the 60 USD stop
+TAIL DONE 2026-12-03T17:53:31Z

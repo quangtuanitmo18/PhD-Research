@@ -1,0 +1,18 @@
+{
+  "checked": {
+    "nvidia-campaign-v4-pilot-external3b-CAP-QUAL-rep1-seed1101": "MIX1",
+    "nvidia-campaign-v4-pilot-external3b-CAP-QUAL-rep2-seed1102": "MIX1",
+    "nvidia-campaign-v4-pilot-external3b-CL-MIX1-3B-K04-NATURAL_EOS-seed11": "MIX1",
+    "nvidia-campaign-v4-pilot-external3b-OPEN-DEV-3B-RHO075-NATURAL_EOS-seed11": "MIX1",
+    "nvidia-campaign-v4-pilot-main7b-CAP-QUAL-rep1-seed1101": "MIX1",
+    "nvidia-campaign-v4-pilot-main7b-CAP-QUAL-rep2-seed1102": "MIX1",
+    "nvidia-campaign-v4-pilot-main7b-E1-P02-FIXED_LENGTH-seed11": "E1",
+    "nvidia-campaign-v4-pilot-main7b-E1-P05-FIXED_LENGTH-seed11": "E1",
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-NOSAMPLER-RHO092-NATURAL_EOS-seed47": "MIX1",
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11": "MIX1",
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47": "MIX1",
+    "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO092-NATURAL_EOS-seed11": "MIX1",
+    "nvidia-campaign-v4-pilot-main7b-PILOT-E6-BURST075-NATURAL_EOS-seed11": "MIX1"
+  },
+  "problems": []
+}

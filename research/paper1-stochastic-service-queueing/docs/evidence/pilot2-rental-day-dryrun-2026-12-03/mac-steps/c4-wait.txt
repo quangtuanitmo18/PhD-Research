@@ -1,0 +1,4 @@
+c4 rc=0
+== /workspace/p2-logs/c4-prepare.log
+OK c4-prepare: B3, B4 (rc 0/0), B4b, B5 verified, B7 release_ready, sign helpers ab8eeefa, t3-venv with pytest
+rc=0

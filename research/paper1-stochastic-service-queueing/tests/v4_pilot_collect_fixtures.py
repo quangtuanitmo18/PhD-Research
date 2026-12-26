@@ -185,8 +185,12 @@ def _drain_runner(run_id: str, _timeout: float) -> dict[str, Any]:
 
 
 def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons: bool = False,
-                    expect_freeze_rc: int = 0):
+                    expect_freeze_rc: int = 0, timing_prior: dict[str, Any] | None = None):
     """Seat the pilot campaign, build its assets, write the runtime config and run ``freeze``.
+
+    ``timing_prior`` (run-limits record L2): written to a file and given to ``candidate-main`` and
+    ``freeze``, so the scenario freeze carries per-run warm-up timeouts. Without it the freeze has the
+    shape of a campaign frozen before L2 (no ``warmup_timeouts``).
 
     Returns ``(seeded, campaign_dir, toml, runs, hooks, trace_path)``.
     """
@@ -221,10 +225,15 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons
     # ``stale_skeletons`` keeps the toy file instead: the state that finding F2 came from.
     if not stale_skeletons:
         hooks["skeletons"] = cmds.load_open_loop_skeletons_from_workload(campaign_dir, as_records=True)
+    prior_path: Path | None = None
+    if timing_prior is not None:
+        prior_path = tmp_path / "timing-prior.json"
+        prior_path.write_text(json.dumps(timing_prior, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     try:
         candidate, _freeze, _ = cmds.prepare_candidate_main_manifest(
             campaign_dir, campaign_id=PILOT, max_seconds=3600.0, max_usd=25.0,
             runtime_hooks=hooks, persist_schedules=False, hourly_rate_usd=1.99,  # note D4
+            timing_prior_path=prior_path,
         )
         candidate_sha = str(candidate["manifest_sha256"])
     except ValueError:
@@ -239,10 +248,10 @@ def seat_and_freeze(tmp_path: Path, *, attempts: int = ATTEMPTS, stale_skeletons
         "max_seconds": 3600.0, "max_usd": 25.0,
         "hourly_rate_usd": 1.99,  # fixture: the rate the code used to assume (note D4 needs a declared one)
     }), encoding="utf-8")
-    rc = cmds.campaign_main(
-        ["freeze", "--campaign", PILOT, "--root", str(seeded.root), "--approvals", str(approvals)],
-        runtime_hooks=hooks,
-    )
+    freeze_argv = ["freeze", "--campaign", PILOT, "--root", str(seeded.root), "--approvals", str(approvals)]
+    if prior_path is not None:
+        freeze_argv += ["--timing-prior", str(prior_path)]
+    rc = cmds.campaign_main(freeze_argv, runtime_hooks=hooks)
     if rc != expect_freeze_rc:
         raise RuntimeError(f"rehearsal freeze rc={rc}, expected {expect_freeze_rc}")
     return seeded, campaign_dir, toml, runs, hooks, trace_path

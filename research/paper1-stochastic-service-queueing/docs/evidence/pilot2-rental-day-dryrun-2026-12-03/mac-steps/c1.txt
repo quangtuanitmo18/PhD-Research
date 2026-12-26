@@ -1,0 +1,19 @@
+P2_RATE=2.19
+P2_C1_EPOCH=1796290650
+P2_C1_UTC=2026-12-03T09:37:30Z
+P2_DC=local-docker-p1-p2-dryrun
+C1 action (Claude Code through the RunPod MCP, only after the researcher's "tạo"): create-pod with
+  templateId w2dkxotzfs (paper1-harness-2k, image ...@sha256:ff1e9ef0...9528), cloud SECURE,
+  gpu {"id": "NVIDIA A100-SXM4-80GB", "count": 1, "minVcpuCountPerGpu": 20}, a data center with stock, no network volume.
+  Record the creation time, the data center and the listed price per hour, then run this step with them.
+P2_RATE=2.19
+P2_QUALIFY_S=19800
+P2_QUALIFY_USD=12.1
+P2_ESTIMATE_S=21600
+P2_ESTIMATE_USD=14
+P2_COLLECT_S=56000
+P2_COLLECT_USD=35
+P2_ETA_LIMIT_S=39200
+P2_ELAPSED_LIMIT_S=32053
+OK c1: rate 2.19 USD/h, C1 2026-12-03T09:37:30Z (local-docker-p1-p2-dryrun); qualify USD = 12.1 (read before Sign 1)
+rc=0

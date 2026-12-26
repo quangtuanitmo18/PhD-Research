@@ -1,0 +1,5 @@
+chain 7B rep1: requests=2564 persist_calls=5129 (2.00/request) median=53.9 ms p90=69.7 ms max=201 ms busy_share=0.31 overlapping=0 achieved=2.9 req/s serialized_bound=9.4 req/s
+scenario UNRESOLVED rep1: requests=3432 persist_calls=6865 (2.00/request) median=55.7 ms p90=69.8 ms max=275 ms busy_share=0.89 overlapping=0 achieved=8.1 req/s serialized_bound=9.1 req/s
+scenario DISAGREE rep1: requests=3432 persist_calls=6865 (2.00/request) median=61.9 ms p90=85.1 ms max=327 ms busy_share=0.89 overlapping=0 achieved=7.1 req/s serialized_bound=7.9 req/s
+scenario PROBE rep1: requests=3432 persist_calls=6865 (2.00/request) median=54.4 ms p90=71.0 ms max=1358 ms busy_share=0.90 overlapping=0 achieved=8.2 req/s serialized_bound=9.1 req/s
+in-process forced-error rep1: requests=532 persist_calls=1065 (2.00/request) median=38.6 ms p90=56.0 ms max=189 ms busy_share=0.91 overlapping=0 achieved=10.7 req/s serialized_bound=11.8 req/s

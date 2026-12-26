@@ -1,0 +1,81 @@
+{
+  "asset_root": "/workspace/models/qwen2.5-v1",
+  "errors": [],
+  "execution_ready": true,
+  "full_weights_ready": true,
+  "local_files_only": true,
+  "mismatched_files": [],
+  "missing_files": [],
+  "models": {
+    "external3b": {
+      "asset_dir": "/workspace/models/qwen2.5-v1/external3b",
+      "errors": [],
+      "execution_ready": true,
+      "expected_revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+      "full_weights_ready": true,
+      "mismatched_files": [],
+      "missing_files": [],
+      "missing_metadata_files": [],
+      "missing_weight_files": [],
+      "model_key": "external3b",
+      "observed_metadata_digests": {
+        "LICENSE": "ef52482bb785733093dc9a2e8edd8e764c77d12d8e9d8f10a80c9b547d32d0f9",
+        "REVISION": "702c40b80a5694beb1133a629ea4f546e9c05e439e9b6a8a76261dab65eadec7",
+        "config.json": "eed00b17e22553979d090fa492e587e92885e328914c8e0b0b78f0a0d3576b3b",
+        "generation_config.json": "ea35dfb6fc5051b01114f9b995820d55dab01ed33ee490f6378b442af82c09f9",
+        "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+        "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+        "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+        "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      },
+      "observed_revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+      "observed_weight_digests": {
+        "model-00001-of-00002.safetensors": "67347b23fb4165b652eb6611f5e1f2a06dfcddba8e909df1b2b0b1857bee06c2",
+        "model-00002-of-00002.safetensors": "a40d941d0e7e0b966ad8b62bb6d6b7c88cce1299197b599d9d0a4ce59aabfc1d",
+        "model.safetensors.index.json": "bc8aaa0c87d4335177e01c765f1de0db81661c67c1a72fbfb0d521b09f5ddc56"
+      },
+      "repo_id": "Qwen/Qwen2.5-3B-Instruct",
+      "status": "FULL_WEIGHTS_READY",
+      "verified": true
+    },
+    "main7b": {
+      "asset_dir": "/workspace/models/qwen2.5-v1/main7b",
+      "errors": [],
+      "execution_ready": true,
+      "expected_revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+      "full_weights_ready": true,
+      "mismatched_files": [],
+      "missing_files": [],
+      "missing_metadata_files": [],
+      "missing_weight_files": [],
+      "model_key": "main7b",
+      "observed_metadata_digests": {
+        "LICENSE": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+        "REVISION": "0ea063ddef3204a922d1b540c91f02e2fe28ca711ea9d26b2a2fb2874fb07a76",
+        "config.json": "7463bb0ea78315365e6c6b74de4e73bbcc8359dfb0c5a737584e077d42c0b03c",
+        "generation_config.json": "3a8f9087e486054c8a4a08dae2e5a3ba62e23da212b5b8c08bc42cb983c3459f",
+        "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+        "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+        "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+        "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      },
+      "observed_revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+      "observed_weight_digests": {
+        "model-00001-of-00004.safetensors": "a1333e6293854747c481288ea83b348226af178dd565c49b6f9495ba1966aba7",
+        "model-00002-of-00004.safetensors": "f5d25a2772cb825164a2a2c0fb6d51a87e282abf21e4dd75bc5cfb3cd0ea6185",
+        "model-00003-of-00004.safetensors": "8efdec4c1bc12317ae1a38dc42b595ce777738a64deea3fcb8a0a91381bcdfd5",
+        "model-00004-of-00004.safetensors": "1a72d403cdf0c1ec3cb7f289f17b394a01e64394c2e9b3c0f94dbce3faf879bd",
+        "model.safetensors.index.json": "624bf7c47cd12468fdc16e38a47cf4f19e0415b859a223ba3c027eed2f0e1028"
+      },
+      "repo_id": "Qwen/Qwen2.5-7B-Instruct",
+      "status": "FULL_WEIGHTS_READY",
+      "verified": true
+    }
+  },
+  "offline_enforced": true,
+  "receipt_path": "/workspace/models/qwen2.5-v1/prepared-assets-receipt.json",
+  "release_descriptor_sha256": "ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff",
+  "schema_version": "paper1-nvidia-assets-receipt-v2",
+  "status": "FULL_WEIGHTS_READY",
+  "verified": true
+}

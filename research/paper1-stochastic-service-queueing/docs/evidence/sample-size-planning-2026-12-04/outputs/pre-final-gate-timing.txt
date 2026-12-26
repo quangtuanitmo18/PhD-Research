@@ -1,0 +1,11 @@
+Pre-FINAL gate rehearsal, 2026-12-04, this Mac (M4, 10 cores; load average about 2.7 while another
+benchmark ran). Input: pilot-2 analysis extract (26 runs, about 19 000 attempts; PILOT_ONLY,
+TRAIN + SELECTION), read-only. Outputs went to the session scratchpad (not kept).
+
+  PYTHONPATH=src:. python -m analysis.preregistered.measurement_report_v4 --campaign-dir <extract> --asset-root <extract>/workload --out <tmp>   rc=0   2 s
+  PYTHONPATH=src:. python -m analysis.preregistered.diagnostics_v4        --campaign-dir <extract> --asset-root <extract>/workload --out <tmp>   rc=0  58 s
+  analysis.preregistered.coverage_gates_v4.coverage_report on 64 000 synthetic TRAIN rows (DEV size)   0.02 s
+    (library only: no CLI, and no v4 adapter yet turns a campaign tree into its row format)
+
+Projection to DEV (54 runs, 86 550 completions): report and diagnostics scale with rows read;
+about 4.6x pilot 2 gives about 5 min; stated cap for the computing part 15 min.

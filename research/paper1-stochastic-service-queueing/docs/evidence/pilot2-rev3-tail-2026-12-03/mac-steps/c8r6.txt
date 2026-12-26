@@ -1,0 +1,21 @@
+REHEARSAL archive: not evidence; never cited or used for any decision
+{
+  "archive_name": "nvidia-campaign-v4-pilot-REHEARSAL.tar",
+  "archive_sha256": "42e4bb9d595fdf2dfde4c8a23dd69c36665a73e5936b3c5e6cbba9bbe712f71f",
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "completed_runs": 4,
+  "export_inventory_sha256": "989a9ea68cb060055a5f2a985ae115082abb250f25eeee7cf90f4a12ed1c0722",
+  "failed_runs": 0,
+  "missing_runs": 0,
+  "partial_runs": 0,
+  "provider_termination_performed": false,
+  "rehearsal": true,
+  "rehearsal_note": "REHEARSAL_NOT_EVIDENCE",
+  "rerun_runs": 0,
+  "schema_version": "paper1-nvidia-copy-receipt-v2",
+  "source_campaign_state": "CAPTURE_COMPLETE",
+  "source_ledger_sha256": "e7912860d54ffe7f6476b5afd92aaefde79b880c4b6073ec0ff3cb571ee6dcf9",
+  "state": "COPY_VERIFIED"
+}
+verify-copy rc=0
+OK c8r6: COPY_VERIFIED, rehearsal

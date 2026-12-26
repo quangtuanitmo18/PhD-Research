@@ -213,6 +213,25 @@ class FinalSampleSize:
 
 
 @dataclass(frozen=True, slots=True)
+class CapacityQualificationConfig:
+    """Schema 1.3.0 ``[capacity_qualification]`` table (signed uniform-cap amendment B2, reviewer R5).
+
+    ``replicates``: closed-loop mu_hat(16) qualification runs per model (pilot 2, DEV and FINAL 1).
+    ``qualification_completions``: D16 target n of each run (1 600, or 3 200 after pilot 2).
+    """
+
+    replicates: int
+    qualification_completions: int
+
+
+CAPACITY_QUALIFICATION_CONFIG_MISSING = "CAPACITY_QUALIFICATION_CONFIG_MISSING"
+CAPACITY_QUALIFICATION_CONFIG_INVALID = "CAPACITY_QUALIFICATION_CONFIG_INVALID"
+CAPACITY_QUALIFICATION_REPLICATES = (1, 2)
+CAPACITY_QUALIFICATION_COMPLETIONS = (1600, 3200)
+_CAPACITY_QUALIFICATION_FIELDS = ("replicates", "qualification_completions")
+
+
+@dataclass(frozen=True, slots=True)
 class CampaignConfig:
     schema_version: str
     campaign_id: str
@@ -229,6 +248,8 @@ class CampaignConfig:
     # Schema 1.3.0 only; absent from serialised bytes for every older schema.
     reserve_seeds: tuple[int, ...] = ()
     final_sample_size: FinalSampleSize | None = None
+    # B2 (2026-11-25): absent from serialised bytes when None, so older v4 contracts keep their bytes.
+    capacity_qualification: CapacityQualificationConfig | None = None
 
     @property
     def resolved_contract_mode(self) -> ContractMode:
@@ -241,6 +262,8 @@ class CampaignConfig:
         payload = asdict(self)
         if self.contract_mode is None or self.schema_version == "1.0.0":
             payload.pop("contract_mode", None)
+        if self.capacity_qualification is None:
+            payload.pop("capacity_qualification", None)
         if self.schema_version == "1.0.0" and all(
             cell.selection_sampling_class is None for cell in self.cells
         ):
@@ -302,10 +325,30 @@ DEFAULT_LIMITS = LimitsConfig(
     warmup_min_completions=200,
     warmup_max_completions=400,
     warmup_attempt_ceiling=440,
-    warmup_timeout_s=1800,
+    warmup_timeout_s=3600,  # by the signed uniform-cap amendment B3 (2026-11-25)
     outstanding_cap=512,
 )
 PILOT_LIMITS = LimitsConfig(
+    request_timeout_s=300,
+    drain_timeout_s=600,  # by the signed uniform-cap amendment B3 (2026-11-25)
+    warmup_min_completions=100,
+    warmup_max_completions=200,
+    warmup_attempt_ceiling=220,
+    warmup_timeout_s=1800,  # by the signed uniform-cap amendment B3 (2026-11-25)
+    outstanding_cap=512,
+)
+# Limits of the v1-v3 campaigns (before the signed uniform-cap amendment B3, 2026-11-25). Those configs are
+# frozen history and still load against these; only v4 campaigns take DEFAULT_LIMITS / PILOT_LIMITS.
+LEGACY_DEFAULT_LIMITS = LimitsConfig(
+    request_timeout_s=300,
+    drain_timeout_s=600,
+    warmup_min_completions=200,
+    warmup_max_completions=400,
+    warmup_attempt_ceiling=440,
+    warmup_timeout_s=1800,
+    outstanding_cap=512,
+)
+LEGACY_PILOT_LIMITS = LimitsConfig(
     request_timeout_s=300,
     drain_timeout_s=300,
     warmup_min_completions=100,
@@ -329,12 +372,15 @@ PILOT_SAMPLING = SamplingConfig(
 PILOT_E1_CELL_IDS: tuple[str, ...] = ("P02", "P03", "P04", "P05")
 PILOT_E2_CELL_IDS: tuple[str, ...] = ("Q01", "Q03")
 PILOT_OPEN_DEV_CELL_IDS: tuple[str, ...] = ("RHO040", "RHO075", "RHO092")
-PILOT_MIX1_REQUIRED_MARKS: tuple[tuple[int, int], ...] = (
-    (64, 32),
-    (256, 128),
-    (1024, 256),
-    (4096, 512),
+# Signed uniform-cap amendment A1 (2026-11-25): one MIX1 output cap M* for all four L marks.
+MIX1_OUTPUT_CAP: int = 1024
+MIX1_REQUIRED_MARKS: tuple[tuple[int, int], ...] = tuple(
+    (target, MIX1_OUTPUT_CAP) for target in (64, 256, 1024, 4096)
 )
+# E1 (L, output) pairs, decoupled from the MIX1 marks by A1 and zipped with PILOT_E1_CELL_IDS.
+E1_CELL_MARKS: tuple[tuple[int, int], ...] = ((64, 32), (256, 128), (1024, 256), (4096, 1024))  # P05 by the signed uniform-cap amendment A4 (2026-11-25)
+# The MIX1 marks of the v1-v3 campaigns (historical; their pilot E1 cells must cover them).
+V3_MIX1_MARKS: tuple[tuple[int, int], ...] = ((64, 32), (256, 128), (1024, 256), (4096, 512))
 
 _ROOT_REQUIRED_FIELDS = frozenset(
     {"schema_version", "campaign_id", "seeds", "hardware", "serving", "generation", "limits", "sampling", "models", "cells"}
@@ -345,7 +391,7 @@ V4_SCHEMA_VERSION = "1.3.0"
 _V4_CELL_FIELDS: tuple[str, ...] = (
     "completion_target", "attempt_budget", "interarrival_shape", "request_sequence_from",
 )
-_V4_ROOT_FIELDS: tuple[str, ...] = ("reserve_seeds", "final_sample_size")
+_V4_ROOT_FIELDS: tuple[str, ...] = ("reserve_seeds", "final_sample_size", "capacity_qualification")
 _FINAL_SAMPLE_SIZE_FIELDS = frozenset({"status"})
 _FINAL_SAMPLE_SIZE_OPTIONAL = frozenset({"record", "record_sha256"})
 FINAL_SAMPLE_SIZE_PROVISIONAL = "PROVISIONAL"
@@ -653,6 +699,44 @@ def _parse_final_sample_size(value: object) -> FinalSampleSize:
     )
 
 
+def _parse_capacity_qualification(value: object) -> CapacityQualificationConfig:
+    raw = _mapping(value, "capacity_qualification")
+    unknown = sorted(set(raw) - set(_CAPACITY_QUALIFICATION_FIELDS))
+    if unknown:
+        raise ValueError(f"capacity_qualification contains unknown fields: {unknown}")
+    missing = [name for name in _CAPACITY_QUALIFICATION_FIELDS if name not in raw]
+    if missing:
+        raise ValueError(
+            f"{CAPACITY_QUALIFICATION_CONFIG_MISSING}: "
+            + ", ".join(f"capacity_qualification.{name}" for name in missing)
+        )
+    replicates = _integer(raw["replicates"], "capacity_qualification.replicates", positive=True)
+    completions = _integer(
+        raw["qualification_completions"], "capacity_qualification.qualification_completions", positive=True
+    )
+    if replicates not in CAPACITY_QUALIFICATION_REPLICATES:
+        raise ValueError(
+            f"{CAPACITY_QUALIFICATION_CONFIG_INVALID}: capacity_qualification.replicates must be one of "
+            f"{CAPACITY_QUALIFICATION_REPLICATES}"
+        )
+    if completions not in CAPACITY_QUALIFICATION_COMPLETIONS:
+        raise ValueError(
+            f"{CAPACITY_QUALIFICATION_CONFIG_INVALID}: capacity_qualification.qualification_completions must be one of "
+            f"{CAPACITY_QUALIFICATION_COMPLETIONS}"
+        )
+    return CapacityQualificationConfig(replicates=replicates, qualification_completions=completions)
+
+
+def require_capacity_qualification(config: CampaignConfig) -> CapacityQualificationConfig:
+    """The signed ``[capacity_qualification]`` table of a v4 contract; no silent default (R5)."""
+    if config.capacity_qualification is None:
+        raise ValueError(
+            f"{CAPACITY_QUALIFICATION_CONFIG_MISSING}: {config.campaign_id} has no [capacity_qualification] "
+            "table (replicates, qualification_completions)"
+        )
+    return config.capacity_qualification
+
+
 def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
     root = _fields(
         raw,
@@ -672,6 +756,11 @@ def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
         reserve_seeds = tuple(_integer(seed, "reserve_seeds", positive=True) for seed in reserve_raw)
     final_sample_size = (
         None if "final_sample_size" not in root else _parse_final_sample_size(root["final_sample_size"])
+    )
+    capacity_qualification = (
+        None
+        if "capacity_qualification" not in root
+        else _parse_capacity_qualification(root["capacity_qualification"])
     )
     workload: WorkloadRef | None = None
     if _at_least_v3(schema_version):
@@ -771,6 +860,7 @@ def _parse_config(raw: Mapping[str, object]) -> CampaignConfig:
         workload=workload,
         reserve_seeds=reserve_seeds,
         final_sample_size=final_sample_size,
+        capacity_qualification=capacity_qualification,
     )
     _validate_campaign(config)
     return config
@@ -796,6 +886,14 @@ def _validate_typed_immutable_config(config: CampaignConfig) -> None:
     is_v3 = _at_least_v3(config.schema_version)
     is_v4 = config.schema_version == V4_SCHEMA_VERSION
     if type(config.reserve_seeds) is not tuple or any(type(s) is not int for s in config.reserve_seeds):
+        raise ValueError("campaign must be a typed immutable CampaignConfig")
+    cap_q = config.capacity_qualification
+    if cap_q is not None and (
+        not is_v4
+        or type(cap_q) is not CapacityQualificationConfig
+        or type(cap_q.replicates) is not int
+        or type(cap_q.qualification_completions) is not int
+    ):
         raise ValueError("campaign must be a typed immutable CampaignConfig")
     if config.final_sample_size is not None and (
         type(config.final_sample_size) is not FinalSampleSize
@@ -953,14 +1051,14 @@ V4_E6_SHAPE = 0.5
 V4_E6_SEQUENCE_SOURCE = "E3/RHO075"
 V4_FINAL_STAGES: frozenset[str] = frozenset({"E3", "E5", "E6"})
 V4_MAIN_RUNS = 109
-V4_MAIN_COMPLETIONS = 278_000
+V4_MAIN_COMPLETIONS = 277_750  # by the signed uniform-cap amendment A4 (2026-11-25): P05 500 -> 250
 E3_FINAL_SIZES_SCHEMA = "p1-e3-final-sizes-v1"
 
 # Pilot v4 (signed 2026-11-16, docs/decisions/2026-11-16-paper1-dr4-pilot-v4-run-table.md):
 # 26 runs, 17 500 completions, seeds 11 (TRAIN) and 47 (SELECTION). Diagnostic only.
 V4_PILOT_CAMPAIGN_ID = "nvidia-campaign-v4-pilot"
 V4_PILOT_RUNS = 26
-V4_PILOT_COMPLETIONS = 17_500
+V4_PILOT_COMPLETIONS = 17_300  # by the signed uniform-cap amendment A4 (2026-11-25): P05 2 x 200 -> 2 x 100
 V4_PILOT_LONG_STAGE = "OPEN-DEV-LONG"
 V4_PILOT_E6_STAGE = "PILOT-E6"
 # Runs of these stages are collected with the out-of-band KV sampler switched off; the stage
@@ -987,6 +1085,11 @@ V4_CAMPAIGNS: Mapping[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
 def attempt_budget_for(completion_target: int) -> int:
     """Attempt budget of a v4 cell: 1.1 x the completion target, rounded down (2 000 -> 2 200)."""
     return completion_target * 11 // 10
+
+
+def _v4_e1_target(cell_id: str, full: int) -> int:
+    """E1 completion target: P05 (4 096, 1 024) runs half the completions (amendment A4)."""
+    return full // 2 if cell_id == "P05" else full
 
 
 def _v4_splits(pairs: tuple[tuple[int, Split], ...]) -> tuple[SeedSplit, ...]:
@@ -1018,9 +1121,9 @@ def v4_cell_table() -> dict[tuple[str, str], CellConfig]:
     natural, fixed = GenerationMode.NATURAL_EOS, GenerationMode.FIXED_LENGTH
     cells: list[CellConfig] = []
     # E1-min (R4.0): the four MIX1 marks, FIXED_LENGTH only, seed 11 TRAIN, 500 per run.
-    for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, PILOT_MIX1_REQUIRED_MARKS, strict=True):
+    for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, E1_CELL_MARKS, strict=True):
         cells.append(cell("E1", cell_id, "main7b", ArrivalMode.SEQUENTIAL, fixed,
-                          _v4_splits(((11, train),)), 500,
+                          _v4_splits(((11, train),)), _v4_e1_target(cell_id, 500),
                           input_tokens=lin, output_max_tokens=cap, client_concurrency=1))
     # CL-MIX1 (R4.2): k = 1 is declared SEQUENTIAL so that the S0 row filter applies unchanged.
     for model, stage, levels, splits in (
@@ -1080,8 +1183,9 @@ def v4_pilot_cell_table() -> dict[tuple[str, str], CellConfig]:
         )
 
     cells: list[CellConfig] = []
-    for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, PILOT_MIX1_REQUIRED_MARKS, strict=True):
-        cells.append(cell("E1", cell_id, "main7b", ArrivalMode.SEQUENTIAL, fixed, both, 200,
+    for cell_id, (lin, cap) in zip(PILOT_E1_CELL_IDS, E1_CELL_MARKS, strict=True):
+        cells.append(cell("E1", cell_id, "main7b", ArrivalMode.SEQUENTIAL, fixed, both,
+                          _v4_e1_target(cell_id, 200),
                           input_tokens=lin, output_max_tokens=cap, client_concurrency=1))
     for k in (1, 4, 16):
         cells.append(cell("CL-MIX1", f"K{k:02d}", "main7b",
@@ -1301,13 +1405,15 @@ def _validate_campaign(config: CampaignConfig) -> None:
     expected_generation = GenerationConfig(0.0, 1.0, -1, 1.0, 0.0, 0.0, 1, True)
     if config.generation != expected_generation:
         raise ValueError("generation configuration is locked")
+    default_limits = DEFAULT_LIMITS if is_v4 else LEGACY_DEFAULT_LIMITS
+    pilot_limits = PILOT_LIMITS if is_v4 else LEGACY_PILOT_LIMITS
     if expected_mode is ContractMode.PILOT_ONLY:
-        if config.limits not in {PILOT_LIMITS, DEFAULT_LIMITS}:
+        if config.limits not in {pilot_limits, default_limits}:
             raise ValueError("pilot campaign limits are locked")
         if config.sampling != PILOT_SAMPLING:
             raise ValueError("pilot completion and attempt budgets are locked")
     elif expected_mode in {ContractMode.DEVELOPMENT, ContractMode.FULL_STUDY}:
-        if config.limits != DEFAULT_LIMITS:
+        if config.limits != default_limits:
             raise ValueError("finite campaign limits are locked")
         if (
             config.sampling.ordinary_completion_target < 2000
@@ -1317,7 +1423,7 @@ def _validate_campaign(config: CampaignConfig) -> None:
         ):
             raise ValueError("completion and attempt budgets violate minimum v2 contract floors")
     else:
-        if config.limits != DEFAULT_LIMITS:
+        if config.limits != default_limits:
             raise ValueError("finite campaign limits are locked")
         if config.sampling != DEFAULT_SAMPLING:
             raise ValueError("completion and attempt budgets are locked")
@@ -1414,10 +1520,10 @@ def _validate_campaign(config: CampaignConfig) -> None:
                 raise ValueError(
                     f"pilot cell {cell.stage}/{cell.cell_id} must use ORDINARY sampling"
                 )
-        required_marks = set(PILOT_MIX1_REQUIRED_MARKS)
+        required_marks = set(V3_MIX1_MARKS)
         if any(not required_marks.issubset(marks) for marks in e1_marks_by_mode.values()):
             raise ValueError(
-                "pilot E1 cells must cover all 4 MIX1 marks (64,32), (256,128), (1024,256), (4096,512) for S0 support"
+                f"pilot E1 cells must cover all 4 MIX1 marks {', '.join(f'({a},{b})' for a, b in V3_MIX1_MARKS)} for S0 support"
             )
         diagnostic_runs = sum(1 for run in runs if run.diagnostic)
         measured_runs = [run for run in runs if not run.diagnostic]
@@ -1674,7 +1780,7 @@ def derive_phase_campaign_config(
             hardware=study_config.hardware,
             serving=study_config.serving,
             generation=study_config.generation,
-            limits=limits or PILOT_LIMITS,
+            limits=limits or LEGACY_PILOT_LIMITS,
             sampling=sampling or PILOT_SAMPLING,
             models=study_config.models,
             cells=tuple(projected_cells),
@@ -1717,7 +1823,7 @@ def derive_phase_campaign_config(
             hardware=study_config.hardware,
             serving=study_config.serving,
             generation=study_config.generation,
-            limits=limits or DEFAULT_LIMITS,
+            limits=limits or LEGACY_DEFAULT_LIMITS,
             sampling=sampling or DEFAULT_SAMPLING,
             models=study_config.models,
             cells=tuple(projected_cells),
@@ -1755,7 +1861,7 @@ def derive_phase_campaign_config(
             hardware=study_config.hardware,
             serving=study_config.serving,
             generation=study_config.generation,
-            limits=limits or DEFAULT_LIMITS,
+            limits=limits or LEGACY_DEFAULT_LIMITS,
             sampling=sampling or DEFAULT_SAMPLING,
             models=study_config.models,
             cells=tuple(projected_cells),
@@ -1819,7 +1925,7 @@ def derive_phase_campaign_config(
             hardware=study_config.hardware,
             serving=study_config.serving,
             generation=study_config.generation,
-            limits=limits or DEFAULT_LIMITS,
+            limits=limits or LEGACY_DEFAULT_LIMITS,
             sampling=sampling or DEFAULT_SAMPLING,
             models=study_config.models,
             cells=tuple(projected_cells),

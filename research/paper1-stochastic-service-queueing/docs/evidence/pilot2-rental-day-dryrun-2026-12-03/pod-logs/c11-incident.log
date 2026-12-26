@@ -1,0 +1,7 @@
+== c11-incident start 2026-12-03T12:09:03Z host 09ae1548af75 dryrun=1
+$ paper1ctl verify --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns --measurement-only
+verify rc=0
+367M	/workspace/campaigns/nvidia-campaign-v4-pilot
+/run/host_mark/Users  461G  430G   31G  94% /workspace
+701285573a90ba2c7602debd3a53f8a291f135daf88d38122f1d301e99cfcfc8  /workspace/exports/incident-20261203.tar
+OK c11-incident: incident copy /workspace/exports/incident-20261203.tar; copy it with p2-mac.sh c11-incident-copy (SHA must match), then C12 backup and C13

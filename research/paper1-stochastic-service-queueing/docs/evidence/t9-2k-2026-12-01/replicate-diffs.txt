@@ -1,0 +1,4 @@
+/workspace/t3-tmp/test_forced_error_rate_is_unre0/campaigns/nvidia-campaign-v4-dev/qualification/capacity-main7b.json UNRESOLVED None None
+/workspace/t3-tmp/estimate-scenarios0/t3/campaigns/nvidia-campaign-v4-pilot/qualification/capacity-main7b.json RESOLVED 5.574815323398958 0.0013399882993503892
+/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/qualification/capacity-external3b.json RESOLVED 2.9351841709463384 0.00015028989875425297
+/workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/qualification/capacity-main7b.json RESOLVED 3.0237671174491734 0.004815100910785224

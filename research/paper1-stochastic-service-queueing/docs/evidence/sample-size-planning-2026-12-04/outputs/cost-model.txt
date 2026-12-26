@@ -1,0 +1,19 @@
+pilot-2 predicted collect s, ov 0 29552 measured 29411
+pilot-2 predicted collect s, ov 20 30072 measured 29411
+pilot-2 predicted collect s, ov 40 30592 measured 29411
+
+per-run overhead 0.0 s
+E1-min                 runs   4 completions    1750 hours   2.17
+CL-MIX1 K01 (S1 rev 2) runs   3 completions    2800 hours   7.18
+CL-MIX1 K02-K12        runs  16 completions   16000 hours  10.55
+CL-MIX1 K16 (S5 rev 2) runs   4 completions   22000 hours   4.78
+OPEN-DEV               runs  15 completions   30000 hours  10.45
+CL-MIX1-3B             runs  10 completions   10000 hours   7.72
+OPEN-DEV-3B            runs   2 completions    4000 hours   0.72
+E3 0.20-0.60 (S2)      runs  18 completions   18000 hours  12.19
+E3 0.75 (S3)           runs   6 completions   30000 hours   8.22
+E3 0.85/0.92 (S4)      runs  16 completions  165328 hours  37.96
+E5 3B                  runs  12 completions   24000 hours   5.93
+E6 burst               runs   6 completions   12000 hours   3.41
+S6 closing cap         runs   4 completions    6544 hours   1.20
+collect total          runs 116 completions  342422 hours 112.49

@@ -1,0 +1,5 @@
+== c11-resolve start 2026-12-03T12:09:02Z host 09ae1548af75 dryrun=1
+$ paper1ctl resolve-unconfirmed-stop --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns --operator T3 chain test (not a researcher signature)
+resolve-unconfirmed-stop refused: NOTHING_TO_RESOLVE: the ledger records no unconfirmed stop
+resolve rc=2
+OK c11-resolve: NOTHING_TO_RESOLVE: nothing to do

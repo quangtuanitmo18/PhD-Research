@@ -35,8 +35,8 @@ def _parse(raw: dict) -> nc.CampaignConfig:
 
 @pytest.mark.parametrize(
     ("name", "runs", "completions", "attempts"),
-    [("dev", 43, 60_000, 66_000), ("dev-3b", 12, 14_000, 15_400),
-     ("final", 54, 204_000, 224_400), ("main", 109, 278_000, 305_800)],
+    [("dev", 43, 59_750, 65_725), ("dev-3b", 12, 14_000, 15_400),  # by the signed uniform-cap amendment A4 (2026-11-25)
+     ("final", 54, 204_000, 224_400), ("main", 109, 277_750, 305_525)],  # by the signed uniform-cap amendment A4 (2026-11-25)
 )
 def test_v4_configs_load_and_match_dr4_counts(name: str, runs: int, completions: int, attempts: int) -> None:
     cfg = load_campaign(CONFIGS / f"nvidia-campaign-v4-{name}.toml")
@@ -57,8 +57,8 @@ def test_v4_main_matches_the_dr4_table_stage_by_stage() -> None:
         completions[r.stage] += r.completion_target
     assert dict(runs) == {"E1": 4, "CL-MIX1": 24, "OPEN-DEV": 15, "E3": 36, "CL-MIX1-3B": 10,
                           "OPEN-DEV-3B": 2, "E5": 12, "E6": 6}
-    assert dict(completions) == {"E1": 2_000, "CL-MIX1": 28_000, "OPEN-DEV": 30_000, "E3": 168_000,
-                                 "CL-MIX1-3B": 10_000, "OPEN-DEV-3B": 4_000, "E5": 24_000, "E6": 12_000}
+    assert dict(completions) == {"E1": 1_750, "CL-MIX1": 28_000, "OPEN-DEV": 30_000, "E3": 168_000,
+                                 "CL-MIX1-3B": 10_000, "OPEN-DEV-3B": 4_000, "E5": 24_000, "E6": 12_000}  # by the signed uniform-cap amendment A4 (2026-11-25) (E1 2 000 -> 1 750)
     final = [r for r in plan if r.split is Split.FINAL]
     assert sum(r.completion_target for r in final) == 204_000
     assert {r.stage for r in final} == {"E3", "E5", "E6"}
@@ -75,9 +75,10 @@ def test_v4_main_matches_the_dr4_table_stage_by_stage() -> None:
         ArrivalMode.CLOSED_LOOP, 16, Split.SELECTION, 1_000
     )
     e1 = [r for r in plan if r.stage == "E1"]
-    assert {(r.input_tokens, r.output_max_tokens) for r in e1} == {(64, 32), (256, 128), (1024, 256), (4096, 512)}
+    assert {(r.input_tokens, r.output_max_tokens) for r in e1} == {(64, 32), (256, 128), (1024, 256), (4096, 1024)}  # by the signed uniform-cap amendment A4 (2026-11-25)
     assert all(r.generation_mode is GenerationMode.FIXED_LENGTH and r.split is Split.TRAIN
-               and r.replicate_seed == 11 and r.completion_target == 500 for r in e1)
+               and r.replicate_seed == 11 for r in e1)
+    assert {r.cell_id: r.completion_target for r in e1} == {"P02": 500, "P03": 500, "P04": 500, "P05": 250}  # by the signed uniform-cap amendment A4 (2026-11-25)
     assert all(r.split is Split.TRAIN for r in plan if r.model_id == "external3b" and r.stage != "E5")
     assert {r.split for r in plan if r.stage == "OPEN-DEV" and r.cell_id == "RHO092"} == {Split.TRAIN, Split.SELECTION}
     e6 = by_id[("E6", "BURST075", 97)]

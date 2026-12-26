@@ -602,6 +602,7 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         if qual_rep.source_sha256 != src_sha or qual_rep.config_sha256 not in allowed_qual_cfgs:
             raise ValueError("qualification provenance mismatches stored campaign release.json")
 
+    feasibility_report: dict[str, Any] = {}
     main_manifest, _freeze, _sched = prepare_candidate_main_manifest(
         campaign_dir,
         campaign_id=cid,
@@ -611,6 +612,12 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         runtime_hooks=None,
         persist_schedules=False,
         hourly_rate_usd=cost_hourly_rate,
+        # Run-limits record L2 (ruling R9): the same prior as `freeze --timing-prior`, so the digest
+        # signed here equals the one freeze computes. None leaves the candidate unchanged.
+        timing_prior_path=args.timing_prior,
+        # Run-limits record L6 (ruling R13): the report freeze writes to
+        # qualification/feasibility-report.json, byte for byte; a refusal raises before anything is published.
+        feasibility_report_out=feasibility_report,
     )
     manifest_sha = str(main_manifest["manifest_sha256"])
 
@@ -648,6 +655,7 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
             "candidate-main.json": dict(main_manifest),
             "approvals.request.json": approvals_request,
             "main-authorization.request.json": main_auth_request,
+            "feasibility-report.json": feasibility_report,
         },
     )
     out_abs = args.output_dir.resolve()
@@ -658,6 +666,7 @@ def _run_candidate_main_mode(args: argparse.Namespace) -> dict[str, Any]:
         "candidate_main_path": str(out_abs / "candidate-main.json"),
         "approvals_request_path": str(out_abs / "approvals.request.json"),
         "main_authorization_request_path": str(out_abs / "main-authorization.request.json"),
+        "feasibility_report_path": str(out_abs / "feasibility-report.json"),
     }
 
 
@@ -1807,6 +1816,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cand.add_argument("--root", type=Path, required=True)
     p_cand.add_argument("--cost-approval", type=Path, required=True)
     p_cand.add_argument("--output-dir", type=Path, required=True)
+    p_cand.add_argument("--timing-prior", type=Path, default=None)
 
     p_init = sub.add_parser("init-campaign")
     p_init.add_argument("--campaign", type=str, required=True)

@@ -51,11 +51,11 @@ request_seed_enabled = true
 
 [limits]
 request_timeout_s = 300
-drain_timeout_s = 300
+drain_timeout_s = 600
 warmup_min_completions = 100
 warmup_max_completions = 200
 warmup_attempt_ceiling = 220
-warmup_timeout_s = 600
+warmup_timeout_s = 1800
 outstanding_cap = 512
 
 [sampling]
@@ -63,6 +63,11 @@ ordinary_completion_target = 200
 ordinary_attempt_budget = 220
 tail_completion_target = 500
 tail_attempt_budget = 550
+
+# Closed-loop mu_hat(16) capacity qualification: by the signed uniform-cap amendment B2 (2026-11-25)
+[capacity_qualification]
+replicates = 2
+qualification_completions = 1600
 
 [[models]]
 model_id = "main7b"
@@ -121,13 +126,13 @@ stage = "E1"
 cell_id = "P05"
 model_id = "main7b"
 input_tokens = 4096
-output_max_tokens = 512
+output_max_tokens = 1024
 client_concurrency = 1
 generation_modes = ["FIXED_LENGTH"]
 arrival_mode = "SEQUENTIAL"
 sampling_class = "ORDINARY"
-completion_target = 200
-attempt_budget = 220
+completion_target = 100
+attempt_budget = 110
 seed_splits = { "11" = "TRAIN", "47" = "SELECTION" }
 
 [[cells]]

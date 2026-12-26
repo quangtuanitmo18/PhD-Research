@@ -1,0 +1,4 @@
+k3-slow-0.10 rc=1 1 failed in 1.30s
+k3-fast-0.10 rc=0 1 passed in 1.03s
+k3-slow-0.60 rc=0 1 passed in 1.88s
+k3-slow-1.00 rc=0 1 passed in 2.31s

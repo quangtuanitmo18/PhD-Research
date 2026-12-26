@@ -1,0 +1,10 @@
+$ /opt/paper1-harness-venv/bin/python -c import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location('prep', sys.argv[1])
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+mod.install_active_stage_manifest(pathlib.Path(sys.argv[2]), campaign_id=sys.argv[3], stage_scope=sys.argv[5],
+    candidate_stage_manifest=pathlib.Path(sys.argv[4]))
+ /opt/paper1/environment/nvidia/prepare-operator-inputs.py /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot nvidia-campaign-v4-pilot /workspace/t3-tmp/test_full_rental_day_chain_on_0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-qualify/stage-manifest.json qualify
+rc=0
+--- stdout
+
+--- stderr

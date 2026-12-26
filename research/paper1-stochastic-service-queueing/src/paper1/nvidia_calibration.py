@@ -8,7 +8,7 @@ import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 LADDER_MULTIPLIERS: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0)
@@ -49,6 +49,10 @@ class ProbeEvaluation:
     observation: ProbeObservation
 
 
+CAPACITY_SCHEMA_V2 = "paper1-nvidia-capacity-v2"
+CAPACITY_SCHEMA_V3 = "paper1-nvidia-capacity-v3"
+
+
 @dataclass(frozen=True, slots=True)
 class CapacityReport:
     model_id: str
@@ -63,6 +67,15 @@ class CapacityReport:
     config_sha256: str = ""
     runtime_sha256: str = ""
     raw_file_inventory: Mapping[str, str] | None = None
+    # Schema paper1-nvidia-capacity-v3 (signed uniform-cap amendment B2, 2026-11-25): closed-loop
+    # mu_hat(16) qualification. A v2 report keeps the defaults below and its bytes; a v3 report has
+    # no R0 step (``initial_r0`` 0.0, not serialised) and no bracket.
+    schema_version: str = CAPACITY_SCHEMA_V2
+    method: str | None = None
+    replicates: tuple[Mapping[str, Any], ...] = ()
+    replicate_relative_diff: float | None = None
+    qualification_completions: int | None = None
+    next_qualification_completions: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +126,14 @@ class ScenarioFreeze:
     # Campaign v4 only (DR-5 R5.6): which grid value is which DEADLINE-CAL quantile, per model.
     # None for earlier campaigns, whose freeze payload and digest are unchanged.
     deadline_quantiles_ms: Mapping[str, Mapping[str, float]] | None = None
+    # Run-limits record L2 (T-b, signed 2026-11-25): per-run warm-up timeout, keyed by run_id.
+    # None for campaigns frozen without a timing prior, whose freeze payload and digest are unchanged.
+    warmup_timeouts: Mapping[str, Mapping[str, Any]] | None = None
+    # Ruling R9: SHA-256 of the timing-prior file's bytes; set only when a prior was used.
+    timing_prior_sha256: str | None = None
+    # Run-limits record L6 (ruling R13): SHA-256 of qualification/feasibility-report.json; set only
+    # when a timing prior was used, so a no-prior freeze keeps its payload and digest.
+    feasibility_report_sha256: str | None = None
 
 
 
@@ -132,6 +153,25 @@ def _queue_slope_per_second(
     num = sum((t - t_bar) * (q - q_bar) for t, q in zip(times, window_mean_q, strict=True))
     den = sum((t - t_bar) ** 2 for t in times)
     return num / den
+
+
+# The probe reasons that mean overload or failure, not a queue trend: shared by evaluate_probe_pass
+# and the X1 stop rule of the check probe (check_probe_hard_reasons), so the two cannot drift apart.
+HARD_OVERLOAD_REASONS = frozenset({"COMPLETION_RATIO_BELOW_099", "MODEL_OR_SERVER_ERROR", "SAFETY_CAP_REACHED"})
+PROBE_COMPLETION_RATIO_FLOOR = 0.99
+
+
+def _hard_overload_reasons(obs: ProbeObservation) -> tuple[str, ...]:
+    """Completion ratio below 0.99, any model/server error (timeouts included), outstanding cap reached."""
+    ratio = obs.completed_requests / obs.attempted_requests if obs.attempted_requests > 0 else 0.0
+    reasons: list[str] = []
+    if ratio < PROBE_COMPLETION_RATIO_FLOOR:
+        reasons.append("COMPLETION_RATIO_BELOW_099")
+    if obs.model_or_server_errors > 0:
+        reasons.append("MODEL_OR_SERVER_ERROR")
+    if obs.safety_cap_reached:
+        reasons.append("SAFETY_CAP_REACHED")
+    return tuple(reasons)
 
 
 def evaluate_probe_pass(
@@ -170,12 +210,7 @@ def evaluate_probe_pass(
             observation=obs,
         )
 
-    if comp_ratio < 0.99:
-        reasons.append("COMPLETION_RATIO_BELOW_099")
-    if obs.model_or_server_errors > 0:
-        reasons.append("MODEL_OR_SERVER_ERROR")
-    if obs.safety_cap_reached:
-        reasons.append("SAFETY_CAP_REACHED")
+    reasons.extend(_hard_overload_reasons(obs))
     if obs.resource_samples_count < int(window_seconds):
         reasons.append("INSUFFICIENT_RESOURCE_SAMPLES")
 
@@ -201,6 +236,73 @@ def evaluate_probe_pass(
         reasons=tuple(reasons),
         observation=obs,
     )
+
+
+# Signed uniform-cap amendment B2 / X1 (2026-11-25): after a RESOLVED closed-loop mu_hat(16)
+# qualification, one Poisson check probe at 0.80 x lambda_cap_hat, with a 480 s window and 120 s
+# sub-windows. A fail is always recorded; it stops the stage only on these reasons (a timeout is a
+# MODEL_OR_SERVER_ERROR and also lowers the completion ratio). It never refuses the qualification.
+CHECK_PROBE_RATE_FRACTION = 0.80
+CHECK_PROBE_WINDOW_S = 480.0
+CHECK_PROBE_SUBWINDOW_S = 120.0
+# Ruling P19: a check probe that raises is recorded with this reason (``CHECK_PROBE_EXCEPTION: <type>``)
+# and is a hard stop, like the HARD_OVERLOAD_REASONS (defined above evaluate_probe_pass).
+CHECK_PROBE_EXCEPTION_REASON = "CHECK_PROBE_EXCEPTION"
+
+
+def evaluate_check_probe(obs: ProbeObservation) -> ProbeEvaluation:
+    """The section 9 pass rule on the check probe's 480 s window and 120 s sub-windows (X1)."""
+    return evaluate_probe_pass(obs, window_seconds=CHECK_PROBE_WINDOW_S, subwindow_seconds=CHECK_PROBE_SUBWINDOW_S)
+
+
+def check_probe_hard_reasons(evaluation: ProbeEvaluation) -> tuple[str, ...]:
+    """The X1 stop reasons of a check probe: an exception reason first, then the hard reasons in the
+    order evaluate_probe_pass reports them.
+
+    ``evaluate_probe_pass`` returns early on NONFINITE_METRIC, before its hard checks, so they are
+    also read from the observation (the same ``_hard_overload_reasons``): a missing telemetry
+    sub-window cannot hide a timeout or the outstanding cap.
+    """
+    exceptions = tuple(
+        r for r in evaluation.reasons
+        if r == CHECK_PROBE_EXCEPTION_REASON or r.startswith(CHECK_PROBE_EXCEPTION_REASON + ":")
+    )
+    found = {r for r in evaluation.reasons if r in HARD_OVERLOAD_REASONS}
+    found.update(_hard_overload_reasons(evaluation.observation))
+    order = ("COMPLETION_RATIO_BELOW_099", "MODEL_OR_SERVER_ERROR", "SAFETY_CAP_REACHED")
+    return exceptions + tuple(r for r in order if r in found)
+
+
+def check_probe_exception_evaluation(
+    rate_rps: float, exc: BaseException, observation: ProbeObservation | None = None
+) -> ProbeEvaluation:
+    """Ruling P19: the record of a check probe that raised, with whatever observation exists.
+
+    Without one, the observation is empty (0 attempts, non-finite lag and queue, 0 samples). The
+    reasons are ``CHECK_PROBE_EXCEPTION: <type>`` followed by the pass rule's reasons on that
+    observation; the outcome is always HARD_OVERLOAD.
+    """
+    nan = float("nan")
+    obs = observation or ProbeObservation(
+        rate_rps=float(rate_rps), attempted_requests=0, completed_requests=0, model_or_server_errors=0,
+        safety_cap_reached=False, dispatch_lag_p99_s=nan, window_mean_q=(nan, nan, nan, nan),
+        resource_samples_count=0,
+    )
+    base = evaluate_check_probe(obs)
+    reasons = (f"{CHECK_PROBE_EXCEPTION_REASON}: {type(exc).__name__}", *base.reasons)
+    return ProbeEvaluation(
+        rate_rps=base.rate_rps, passed=False, completion_ratio=base.completion_ratio,
+        queue_slope_per_s=base.queue_slope_per_s, reasons=reasons, observation=obs,
+    )
+
+
+def check_probe_outcome(evaluation: ProbeEvaluation) -> Literal["PASS", "FAIL_RECORDED", "HARD_OVERLOAD"]:
+    """X1: HARD_OVERLOAD stops the stage; FAIL_RECORDED (e.g. slope- or drift-only) continues."""
+    if check_probe_hard_reasons(evaluation):
+        return "HARD_OVERLOAD"
+    if evaluation.reasons or not evaluation.passed:
+        return "FAIL_RECORDED"
+    return "PASS"
 
 
 def _sha_json(payload: object) -> str:
@@ -402,14 +504,19 @@ def freeze_rates_and_deadlines(
     runtime_sha256: str = "",
     raw_file_inventory: Mapping[str, str] | None = None,
     include_deadline_quantiles: bool = False,
+    warmup_timeouts: Mapping[str, Mapping[str, Any]] | None = None,
+    timing_prior_sha256: str | None = None,
+    feasibility_report_sha256: str | None = None,
 ) -> ScenarioFreeze:
     """Bind both-model capacity calibrations, DEADLINE-CAL grids, and concrete schedules.
 
     ``include_deadline_quantiles`` (campaign v4) also stores the labelled DEADLINE-CAL quantiles,
     so that the primary deadline d0 can be selected by its label q0.90.
+    ``warmup_timeouts`` (run-limits record L2) is stored in canonical form; None keeps the old payload.
     """
     from paper1.nvidia_evidence import (
         canonical_sha256,
+        normalize_warmup_timeouts,
         scenario_freeze_payload,
         verify_capacity_report,
     )
@@ -519,6 +626,9 @@ def freeze_rates_and_deadlines(
             skeleton_sha256=skel.skeleton_sha256,
         )
 
+    frozen_timeouts = (
+        normalize_warmup_timeouts(warmup_timeouts) if warmup_timeouts is not None else None
+    )
     provisional_freeze = ScenarioFreeze(
         capacities=cap_map,
         deadline_grids=grid_map,
@@ -531,6 +641,9 @@ def freeze_rates_and_deadlines(
         runtime_sha256=eff_rt,
         raw_file_inventory=eff_inv,
         deadline_quantiles_ms=quantile_map if include_deadline_quantiles else None,
+        warmup_timeouts=frozen_timeouts,
+        timing_prior_sha256=timing_prior_sha256,
+        feasibility_report_sha256=feasibility_report_sha256,
     )
     freeze_sha = canonical_sha256(scenario_freeze_payload(provisional_freeze))
     return ScenarioFreeze(
@@ -545,6 +658,9 @@ def freeze_rates_and_deadlines(
         runtime_sha256=eff_rt,
         raw_file_inventory=eff_inv,
         deadline_quantiles_ms=quantile_map if include_deadline_quantiles else None,
+        warmup_timeouts=frozen_timeouts,
+        timing_prior_sha256=timing_prior_sha256,
+        feasibility_report_sha256=feasibility_report_sha256,
     )
 
 
@@ -664,6 +780,11 @@ def capacity_report_from_dict(payload: Mapping[str, Any]) -> CapacityReport:
         else None
     )
     lam_hat = payload.get("lambda_cap_hat_rps")
+    schema = str(payload.get("schema_version", CAPACITY_SCHEMA_V2))
+    if schema == CAPACITY_SCHEMA_V3:
+        return _capacity_report_v3_from_dict(payload, probes=tuple(probes), raw_inv=raw_inv)
+    if schema != CAPACITY_SCHEMA_V2:
+        raise ValueError(f"unknown capacity report schema_version {schema!r}")
     report = CapacityReport(
         model_id=str(payload["model_id"]),
         status=str(payload["status"]),
@@ -683,6 +804,48 @@ def capacity_report_from_dict(payload: Mapping[str, Any]) -> CapacityReport:
     return report
 
 
+def _capacity_report_v3_from_dict(
+    payload: Mapping[str, Any],
+    *,
+    probes: tuple[ProbeEvaluation, ...],
+    raw_inv: Mapping[str, str] | None,
+) -> CapacityReport:
+    """A closed-loop mu_hat(16) report (B2); the digest is verified for every status."""
+    from paper1.nvidia_evidence import verify_capacity_report
+
+    reps_raw = payload.get("replicates")
+    if not isinstance(reps_raw, Sequence) or isinstance(reps_raw, (str, bytes)):
+        raise ValueError("capacity report v3 missing 'replicates' sequence")  # noqa: TRY004
+    lam_hat = payload.get("lambda_cap_hat_rps")
+    diff = payload.get("replicate_relative_diff")
+    q_n = payload.get("qualification_completions")
+    next_n = payload.get("next_qualification_completions")
+    if payload.get("bracket_rps") is not None:
+        raise ValueError("capacity report v3 has no bracket (bracket_rps must be null)")
+    report = CapacityReport(
+        model_id=str(payload["model_id"]),
+        status=str(payload["status"]),
+        initial_r0=0.0,
+        lambda_cap_hat=float(lam_hat) if lam_hat is not None else None,
+        bracket=None,
+        probe_count=int(payload["probe_count"]),
+        probes=probes,
+        evidence_sha256=str(payload.get("evidence_sha256", "")),
+        source_sha256=str(payload.get("source_sha256", "")),
+        config_sha256=str(payload.get("config_sha256", "")),
+        runtime_sha256=str(payload.get("runtime_sha256", "")),
+        raw_file_inventory=raw_inv,
+        schema_version=CAPACITY_SCHEMA_V3,
+        method=str(payload["method"]),
+        replicates=tuple(dict(r) for r in reps_raw),
+        replicate_relative_diff=float(diff) if diff is not None else None,
+        qualification_completions=int(q_n) if q_n is not None else None,
+        next_qualification_completions=int(next_n) if next_n is not None else None,
+    )
+    verify_capacity_report(report, require_resolved=False)
+    return report
+
+
 def scenario_freeze_to_dict(freeze: ScenarioFreeze) -> dict[str, Any]:
     """Serialize a ScenarioFreeze to a canonical JSON-compatible dictionary."""
     from paper1.nvidia_evidence import scenario_freeze_payload
@@ -694,7 +857,7 @@ def scenario_freeze_to_dict(freeze: ScenarioFreeze) -> dict[str, Any]:
 
 def scenario_freeze_from_dict(payload: Mapping[str, Any]) -> ScenarioFreeze:
     """Deserialize and verify a ScenarioFreeze from a dictionary."""
-    from paper1.nvidia_evidence import verify_scenario_freeze
+    from paper1.nvidia_evidence import normalize_warmup_timeouts, verify_scenario_freeze
 
     schedules_raw = payload.get("schedules")
     if not isinstance(schedules_raw, Mapping):
@@ -742,6 +905,19 @@ def scenario_freeze_from_dict(payload: Mapping[str, Any]) -> ScenarioFreeze:
                 for model, labels in payload["deadline_quantiles_ms"].items()
             }
             if isinstance(payload.get("deadline_quantiles_ms"), Mapping)
+            else None
+        ),
+        warmup_timeouts=(
+            normalize_warmup_timeouts(payload["warmup_timeouts"])
+            if payload.get("warmup_timeouts") is not None
+            else None
+        ),
+        timing_prior_sha256=(
+            str(payload["timing_prior_sha256"]) if payload.get("timing_prior_sha256") is not None else None
+        ),
+        feasibility_report_sha256=(
+            str(payload["feasibility_report_sha256"])
+            if payload.get("feasibility_report_sha256") is not None
             else None
         ),
     )
@@ -1386,20 +1562,22 @@ def _validate_mix1_pool_composition(
     0. Either every prompt carries ``l_bin`` (real-prompt pool, mark ``(l_bin,
        output_tokens_max)``) or none does (synthetic pool, mark ``(input_tokens,
        output_tokens_max)``); a pool mixing both kinds is refused.
-    1. Every prompt mark is in ``PILOT_MIX1_REQUIRED_MARKS``.
-    2. All 4 canonical MIX1 marks ``((64, 32), (256, 128), (1024, 256), (4096, 512))`` are present.
+    1. Every prompt mark is in ``V3_MIX1_MARKS``.
+    2. All 4 canonical MIX1 marks of campaigns v1-v3 (``V3_MIX1_MARKS``) are present. This generic
+       pool serves campaigns v1-v3 only, which keep their marks under the uniform-cap amendment A1
+       (ruling P4, 2026-11-25); campaign v4 uses ``select_cap_cal_prompt_pool_label_free``.
     3. The empirical mark distribution matches the campaign's uniform 4-mark MIX1 law
        (target share ``0.25`` per mark):
        - For ``N < 32``, counts across the 4 marks differ by at most 1 (``max(c) - min(c) <= 1``).
        - For ``N >= 32``, each mark share ``p_m = c_m / N`` lies within the 4-sigma binomial band
          ``|p_m - 0.25| <= 4 * sqrt(0.25 * 0.75 / N)``.
     """
-    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+    from paper1.nvidia_contract import V3_MIX1_MARKS
 
     if not pool:
         raise CapCalWorkloadError(f"{source_label} has no prompts")
     by_bin = _cap_cal_mark_kind(pool, source_label=source_label)
-    required_marks = tuple(PILOT_MIX1_REQUIRED_MARKS)
+    required_marks = tuple(V3_MIX1_MARKS)
     required_set = set(required_marks)
     counts: dict[tuple[int, int], int] = {m: 0 for m in required_marks}
     outside: set[tuple[int, int]] = set()
@@ -1454,7 +1632,7 @@ def _validate_mix1_family_weights(
       exactly the ``max(c) - min(c) <= 1`` spread rule of the mark check);
     - for ``n >= 32`` the share must lie in ``|c_f / n - w| <= 4 * sqrt(w * (1 - w) / n)``.
     """
-    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+    from paper1.nvidia_contract import V3_MIX1_MARKS
 
     if not pool or not all(item.get("l_bin") is not None for item in pool):
         raise CapCalWorkloadError(
@@ -1468,7 +1646,7 @@ def _validate_mix1_family_weights(
     if not isinstance(marks, Mapping):
         raise CapCalWorkloadError(f"{source_label}: MIX1 weights have no 'marks' mapping")
     result: dict[str, dict[str, int]] = {}
-    for l_bin, out_max in sorted(PILOT_MIX1_REQUIRED_MARKS):
+    for l_bin, out_max in sorted(V3_MIX1_MARKS):
         key = f"{l_bin}|{out_max}"
         weights = marks.get(key)
         if not isinstance(weights, Mapping):
@@ -1801,9 +1979,9 @@ def cap_cal_source_run_id(campaign_id: str, model_id: str, seed: int) -> str:
 def replayed_mark_counts(pool: Sequence[Mapping[str, Any]], requests: int) -> dict[str, int]:
     """Mark counts of the first ``requests`` calibration requests (request i is pool row
     ``i mod len(pool)``), keyed ``"<L bin>x<output cap>"`` over the four MIX1 marks."""
-    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+    from paper1.nvidia_contract import MIX1_REQUIRED_MARKS
 
-    counts = {f"{a}x{b}": 0 for (a, b) in sorted(PILOT_MIX1_REQUIRED_MARKS)}
+    counts = {f"{a}x{b}": 0 for (a, b) in sorted(MIX1_REQUIRED_MARKS)}
     if not pool or requests <= 0:
         return counts
     for index in range(int(requests)):
@@ -1833,7 +2011,7 @@ def _label_free_pool_rows(
 ) -> tuple[dict[str, Any], ...]:
     """Normalise and check one pool: NATURAL_EOS, TRAIN (also in the bank), L bin, no family,
     MIX1 marks only. Every refusal is a :class:`CapCalWorkloadError`."""
-    from paper1.nvidia_contract import PILOT_MIX1_REQUIRED_MARKS
+    from paper1.nvidia_contract import MIX1_REQUIRED_MARKS
 
     pool = tuple(
         _normalise_cap_cal_prompt(item, default_mode=CAP_CAL_GENERATION_MODE) for item in prompts
@@ -1868,7 +2046,7 @@ def _label_free_pool_rows(
         raise CapCalWorkloadError(
             f"{source_label}: {with_family} rows carry a family; a label-free pool has none"
         )
-    marks = set(PILOT_MIX1_REQUIRED_MARKS)
+    marks = set(MIX1_REQUIRED_MARKS)
     outside = sorted({(p["l_bin"], p["output_tokens_max"]) for p in pool} - marks)
     if outside:
         raise CapCalWorkloadError(f"{source_label} contains prompts outside the MIX1 marks: {outside}")

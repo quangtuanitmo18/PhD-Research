@@ -1,0 +1,7 @@
+c8r3: 1 windows (created Thu Dec  3 11:52:53 2026)
+OK tmux: c8r3 started 2026-12-03T11:52:53Z (c8r-rehearsal.sh r3)
+c8r3 rc=0
+ls: cannot access '/workspace/p2-logs/c8r3*.log': No such file or directory
+== 
+grep: : No such file or directory
+rc=0

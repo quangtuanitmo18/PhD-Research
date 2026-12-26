@@ -1,0 +1,28 @@
+FFF                                                                      [100%]
+=================================== FAILURES ===================================
+_________________ test_late_stop_owned_s1_s2_repeated[before] __________________
+tests/k2_o4_scratch.py:774: in test_late_stop_owned_s1_s2_repeated
+    assert s1["state"] == "PARTIAL" and s1["late_finished"] is True, s1
+E   AssertionError: {'fired_before': False, 'k2_artifacts': [], 'k2_budget-usage.json': {'authorization_elapsed_seconds': 0.409847, 'state...lapsed_seconds': None, 'state': 'PARTIAL', 'stop_confirmed': True, 'stop_reason': 'BUDGET_CEILING_EXCEEDED', ...}, ...}
+E   assert ('PARTIAL' == 'PARTIAL'
+E     
+E       PARTIAL and False is True)
+__________________ test_late_stop_owned_s1_s2_repeated[after] __________________
+tests/k2_o4_scratch.py:774: in test_late_stop_owned_s1_s2_repeated
+    assert s1["state"] == "PARTIAL" and s1["late_finished"] is True, s1
+E   AssertionError: {'fired_before': False, 'k2_artifacts': [], 'k2_budget-usage.json': {'authorization_elapsed_seconds': 0.423193, 'state...lapsed_seconds': None, 'state': 'PARTIAL', 'stop_confirmed': True, 'stop_reason': 'BUDGET_CEILING_EXCEEDED', ...}, ...}
+E   assert ('PARTIAL' == 'PARTIAL'
+E     
+E       PARTIAL and False is True)
+_______________ test_late_stop_owned_s1_s2_repeated[direct6072] ________________
+tests/k2_o4_scratch.py:774: in test_late_stop_owned_s1_s2_repeated
+    assert s1["state"] == "PARTIAL" and s1["late_finished"] is True, s1
+E   AssertionError: {'fired_before': False, 'k2_artifacts': [], 'k2_budget-usage.json': {'authorization_elapsed_seconds': 0.347187, 'state...lapsed_seconds': None, 'state': 'PARTIAL', 'stop_confirmed': True, 'stop_reason': 'BUDGET_CEILING_EXCEEDED', ...}, ...}
+E   assert ('PARTIAL' == 'PARTIAL'
+E     
+E       PARTIAL and False is True)
+=========================== short test summary info ============================
+FAILED tests/k2_o4_scratch.py::test_late_stop_owned_s1_s2_repeated[before] - ...
+FAILED tests/k2_o4_scratch.py::test_late_stop_owned_s1_s2_repeated[after] - A...
+FAILED tests/k2_o4_scratch.py::test_late_stop_owned_s1_s2_repeated[direct6072]
+3 failed in 35.68s

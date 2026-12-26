@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="0.912" timestamp="2026-11-27T09:44:13.439363+00:00" hostname="f64fc5bf188a"><testcase classname="tests.test_nvidia_preflight_pass2d" name="test_real_linux_workspace_disk_probe_returns_a_number" time="0.001" /></testsuite></testsuites>

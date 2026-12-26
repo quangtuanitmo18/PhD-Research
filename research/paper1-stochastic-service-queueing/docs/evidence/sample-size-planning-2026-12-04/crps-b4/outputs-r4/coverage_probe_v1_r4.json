@@ -1,0 +1,495 @@
+[
+ {
+  "family": "empirical",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "components": 1,
+  "kinds": [
+   "empirical"
+  ],
+  "distinct_shapes": 0,
+  "shape": null,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": false,
+  "b4_raises": "NotImplementedError: prototype covers lognormal/gamma/weibull, got empirical"
+ },
+ {
+  "family": "empirical",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "components": 1,
+  "kinds": [
+   "empirical"
+  ],
+  "distinct_shapes": 0,
+  "shape": null,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": false,
+  "b4_raises": "NotImplementedError: prototype covers lognormal/gamma/weibull, got empirical"
+ },
+ {
+  "family": "token_linear",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "lognormal"
+  ],
+  "distinct_shapes": 1,
+  "shape": 0.15,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": true,
+  "b4": 0.29752391925150157,
+  "b4_err": 3.950079811952146e-15,
+  "brute": 0.2975239192515014,
+  "abs_diff": 1.6653345369377348e-16
+ },
+ {
+  "family": "token_linear",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "lognormal"
+  ],
+  "distinct_shapes": 1,
+  "shape": 0.15,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": true,
+  "b4": 0.3309469814625968,
+  "b4_err": 4.054002552108071e-15,
+  "brute": 0.33094698146259693,
+  "abs_diff": 1.1102230246251565e-16
+ },
+ {
+  "family": "lognormal",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "lognormal"
+  ],
+  "distinct_shapes": 1,
+  "shape": 0.11773773112296744,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": true,
+  "b4": 0.2973324239732699,
+  "b4_err": 3.845506348526517e-15,
+  "brute": 0.29733242397326987,
+  "abs_diff": 5.551115123125783e-17
+ },
+ {
+  "family": "lognormal",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "lognormal"
+  ],
+  "distinct_shapes": 1,
+  "shape": 0.11773773112296744,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": true,
+  "b4": 0.33056536994555297,
+  "b4_err": 3.943179338610882e-15,
+  "brute": 0.33056536994555313,
+  "abs_diff": 1.6653345369377348e-16
+ },
+ {
+  "family": "gamma",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "gamma"
+  ],
+  "distinct_shapes": 1,
+  "shape": 72.17746738545178,
+  "dispersion": 0.11770615694893348,
+  "b4_accepts": true,
+  "b4": 0.2973585825312688,
+  "b4_err": 3.2107849181140823e-12,
+  "brute": 0.2973585825312687,
+  "abs_diff": 1.1102230246251565e-16
+ },
+ {
+  "family": "gamma",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "gamma"
+  ],
+  "distinct_shapes": 1,
+  "shape": 72.17746738545178,
+  "dispersion": 0.11770615694893348,
+  "b4_accepts": true,
+  "b4": 0.3307815377023775,
+  "b4_err": 4.115886240134531e-12,
+  "brute": 0.3307815377023778,
+  "abs_diff": 2.7755575615628914e-16
+ },
+ {
+  "family": "weibull",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "weibull"
+  ],
+  "distinct_shapes": 1,
+  "shape": 8.297236271609512,
+  "dispersion": 0.1205220590646165,
+  "b4_accepts": true,
+  "b4": 0.29396780277580276,
+  "b4_err": 3.84018933202278e-15,
+  "brute": 0.29396780277580276,
+  "abs_diff": 0.0
+ },
+ {
+  "family": "weibull",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "weibull"
+  ],
+  "distinct_shapes": 1,
+  "shape": 8.297236271609512,
+  "dispersion": 0.1205220590646165,
+  "b4_accepts": true,
+  "b4": 0.32925351474105385,
+  "b4_err": 3.9363526782237e-15,
+  "brute": 0.32925351474105374,
+  "abs_diff": 1.1102230246251565e-16
+ },
+ {
+  "family": "lognormal_q",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "lognormal"
+  ],
+  "distinct_shapes": 1,
+  "shape": 0.11773773112296744,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": true,
+  "b4": 0.2973324239732699,
+  "b4_err": 3.845506348526517e-15,
+  "brute": 0.29733242397326987,
+  "abs_diff": 5.551115123125783e-17
+ },
+ {
+  "family": "lognormal_q",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "lognormal"
+  ],
+  "distinct_shapes": 1,
+  "shape": 0.11773773112296744,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": true,
+  "b4": 0.33056536994555297,
+  "b4_err": 3.943179338610882e-15,
+  "brute": 0.33056536994555313,
+  "abs_diff": 1.6653345369377348e-16
+ },
+ {
+  "family": "gamma_q",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "gamma"
+  ],
+  "distinct_shapes": 1,
+  "shape": 72.17746738545178,
+  "dispersion": 0.11770615694893348,
+  "b4_accepts": true,
+  "b4": 0.2973585825312688,
+  "b4_err": 3.2107849181140823e-12,
+  "brute": 0.2973585825312687,
+  "abs_diff": 1.1102230246251565e-16
+ },
+ {
+  "family": "gamma_q",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "gamma"
+  ],
+  "distinct_shapes": 1,
+  "shape": 72.17746738545178,
+  "dispersion": 0.11770615694893348,
+  "b4_accepts": true,
+  "b4": 0.3307815377023775,
+  "b4_err": 4.115886240134531e-12,
+  "brute": 0.3307815377023778,
+  "abs_diff": 2.7755575615628914e-16
+ },
+ {
+  "family": "weibull_q",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "weibull"
+  ],
+  "distinct_shapes": 1,
+  "shape": 8.297236271609512,
+  "dispersion": 0.1205220590646165,
+  "b4_accepts": true,
+  "b4": 0.29396780277580276,
+  "b4_err": 3.84018933202278e-15,
+  "brute": 0.29396780277580276,
+  "abs_diff": 0.0
+ },
+ {
+  "family": "weibull_q",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "components": 1024,
+  "kinds": [
+   "weibull"
+  ],
+  "distinct_shapes": 1,
+  "shape": 8.297236271609512,
+  "dispersion": 0.1205220590646165,
+  "b4_accepts": true,
+  "b4": 0.32925351474105385,
+  "b4_err": 3.9363526782237e-15,
+  "brute": 0.32925351474105374,
+  "abs_diff": 1.1102230246251565e-16
+ },
+ {
+  "family": "lognormal_rho",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='lognormal_rho') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "lognormal_rho",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='lognormal_rho') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "gamma_rho",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='gamma_rho') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "gamma_rho",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='gamma_rho') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "weibull_rho",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='weibull_rho') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "weibull_rho",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='weibull_rho') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "lognormal_rho_q",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='lognormal_rho_q') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "lognormal_rho_q",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='lognormal_rho_q') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "gamma_rho_q",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='gamma_rho_q') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "gamma_rho_q",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='gamma_rho_q') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "weibull_rho_q",
+  "row": 0,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='weibull_rho_q') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "weibull_rho_q",
+  "row": 3,
+  "mode": "NATURAL_EOS",
+  "fit_error": "ValueError: fit_service(family='weibull_rho_q') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "empirical",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "components": 1,
+  "kinds": [
+   "empirical"
+  ],
+  "distinct_shapes": 0,
+  "shape": null,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": false,
+  "b4_raises": "NotImplementedError: prototype covers lognormal/gamma/weibull, got empirical"
+ },
+ {
+  "family": "token_linear",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "components": 1,
+  "kinds": [
+   "lognormal"
+  ],
+  "distinct_shapes": 1,
+  "shape": 0.15,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": true,
+  "b4": 3.823063110859843,
+  "b4_err": 7.789014055071065e-15
+ },
+ {
+  "family": "lognormal",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "components": 1,
+  "kinds": [
+   "lognormal"
+  ],
+  "distinct_shapes": 1,
+  "shape": 0.11773773112296744,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": true,
+  "b4": 3.8825323507757608,
+  "b4_err": 7.810719542897087e-15
+ },
+ {
+  "family": "gamma",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "components": 1,
+  "kinds": [
+   "gamma"
+  ],
+  "distinct_shapes": 1,
+  "shape": 72.17746738545178,
+  "dispersion": 0.11770615694893348,
+  "b4_accepts": true,
+  "b4": 3.867091409950716,
+  "b4_err": 2.852308599515904e-12
+ },
+ {
+  "family": "weibull",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "components": 1,
+  "kinds": [
+   "weibull"
+  ],
+  "distinct_shapes": 1,
+  "shape": 8.297236271609512,
+  "dispersion": 0.1205220590646165,
+  "b4_accepts": true,
+  "b4": 4.083599364455619,
+  "b4_err": 1.5220996798327098e-14
+ },
+ {
+  "family": "lognormal_q",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "components": 1,
+  "kinds": [
+   "lognormal"
+  ],
+  "distinct_shapes": 1,
+  "shape": 0.11773773112296744,
+  "dispersion": 0.11773773112296744,
+  "b4_accepts": true,
+  "b4": 3.8825323507757608,
+  "b4_err": 7.810719542897087e-15
+ },
+ {
+  "family": "gamma_q",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "components": 1,
+  "kinds": [
+   "gamma"
+  ],
+  "distinct_shapes": 1,
+  "shape": 72.17746738545178,
+  "dispersion": 0.11770615694893348,
+  "b4_accepts": true,
+  "b4": 3.867091409950716,
+  "b4_err": 2.852308599515904e-12
+ },
+ {
+  "family": "weibull_q",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "components": 1,
+  "kinds": [
+   "weibull"
+  ],
+  "distinct_shapes": 1,
+  "shape": 8.297236271609512,
+  "dispersion": 0.1205220590646165,
+  "b4_accepts": true,
+  "b4": 4.083599364455619,
+  "b4_err": 1.5220996798327098e-14
+ },
+ {
+  "family": "lognormal_rho",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "fit_error": "ValueError: fit_service(family='lognormal_rho') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "gamma_rho",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "fit_error": "ValueError: fit_service(family='gamma_rho') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "weibull_rho",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "fit_error": "ValueError: fit_service(family='weibull_rho') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "lognormal_rho_q",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "fit_error": "ValueError: fit_service(family='lognormal_rho_q') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "gamma_rho_q",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "fit_error": "ValueError: fit_service(family='gamma_rho_q') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ },
+ {
+  "family": "weibull_rho_q",
+  "row": 0,
+  "mode": "FIXED_LENGTH",
+  "fit_error": "ValueError: fit_service(family='weibull_rho_q') requires an analysis contract 'paper1-analysis-contract-v2' (v4 feature sets); got 'paper1-analysis-contract-v1'. Models frozen under the v3 feature sets cannot be used for v4 reports; refit on TRAIN with v4_contract()."
+ }
+]

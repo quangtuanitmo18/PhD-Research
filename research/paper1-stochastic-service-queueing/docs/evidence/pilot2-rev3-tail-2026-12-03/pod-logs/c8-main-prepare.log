@@ -1,0 +1,39 @@
+== c8-main-prepare start 2026-12-03T17:16:49Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+OK 1.3x-plan: elapsed since C1 6650 s, limit 32053 s (1.3 x 24656 s)
+rate 2.19 USD/h; C1 2026-12-03T15:25:59Z; now 2026-12-03T17:16:49Z
+elapsed since C1: 6650 s (1.85 h); spend = rate x hours = 4.05 USD
+60 USD stop at 2026-12-04T18:49:49Z (25.55 h from now)
+1.3 x plan to C8: elapsed 6650 s against 32053 s (within; binds only at Sign 3)
+OK spend: 4.05 USD spent, below the 60 USD stop
+collect ETA (estimate.json eta_estimate.upper_planning_seconds) 13656 s = 3.79 h; expected cost at 2.19 USD/h 8.31 USD
+limits: ETA <= min(39 200 s, 24.5 USD / 2.19 x 3 600 s) = 39200 s; cost <= 24.5 USD
+OK eta: within 0.7 x the collect authorization (56 000 s / 35 USD)
+cost approval to sign: max_seconds 56000.0, max_usd 35.0, hourly_rate_usd 2.19, approved_by 'T3 chain test (not a researcher signature)'
+OK c8-main-prepare: Sign 3 may start: elapsed within 1.3 x plan, ETA within limits; sign with p2-mac.sh c8-sign-cost
+== c8-main-prepare start 2026-12-03T17:20:45Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+OK 1.3x-plan: elapsed since C1 6 s, limit 32053 s (1.3 x 24656 s)
+rate 2.19 USD/h; C1 2026-12-03T17:20:40Z; now 2026-12-03T17:20:46Z
+elapsed since C1: 6 s (0.00 h); spend = rate x hours = 0.00 USD
+60 USD stop at 2026-12-04T20:44:30Z (27.40 h from now)
+1.3 x plan to C8: elapsed 6 s against 32053 s (within; binds only at Sign 3)
+OK spend: 0.00 USD spent, below the 60 USD stop
+collect ETA (estimate.json eta_estimate.upper_planning_seconds) 13656 s = 3.79 h; expected cost at 2.19 USD/h 8.31 USD
+limits: ETA <= min(39 200 s, 24.5 USD / 2.19 x 3 600 s) = 39200 s; cost <= 24.5 USD
+OK eta: within 0.7 x the collect authorization (56 000 s / 35 USD)
+cost approval to sign: max_seconds 56000.0, max_usd 35.0, hourly_rate_usd 2.19, approved_by 'T3 chain test (not a researcher signature)'
+OK c8-main-prepare: Sign 3 may start: elapsed within 1.3 x plan, ETA within limits; sign with p2-mac.sh c8-sign-cost
+== c8-main-prepare start 2026-12-03T17:21:31Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+OK 1.3x-plan: elapsed since C1 51 s, limit 32053 s (1.3 x 24656 s)
+rate 2.19 USD/h; C1 2026-12-03T17:20:40Z; now 2026-12-03T17:21:31Z
+elapsed since C1: 51 s (0.01 h); spend = rate x hours = 0.03 USD
+60 USD stop at 2026-12-04T20:44:30Z (27.38 h from now)
+1.3 x plan to C8: elapsed 51 s against 32053 s (within; binds only at Sign 3)
+OK spend: 0.03 USD spent, below the 60 USD stop
+collect ETA (estimate.json eta_estimate.upper_planning_seconds) 13656 s = 3.79 h; expected cost at 2.19 USD/h 8.31 USD
+limits: ETA <= min(39 200 s, 24.5 USD / 2.19 x 3 600 s) = 39200 s; cost <= 24.5 USD
+OK eta: within 0.7 x the collect authorization (56 000 s / 35 USD)
+cost approval to sign: max_seconds 56000.0, max_usd 35.0, hourly_rate_usd 2.19, approved_by 'T3 chain test (not a researcher signature)'
+OK c8-main-prepare: Sign 3 may start: elapsed within 1.3 x plan, ETA within limits; sign with p2-mac.sh c8-sign-cost

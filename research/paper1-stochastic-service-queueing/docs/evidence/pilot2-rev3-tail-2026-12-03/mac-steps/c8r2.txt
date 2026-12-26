@@ -1,0 +1,7 @@
+== c8r-r2 start 2026-12-03T17:37:53Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+dry-run substitution: fake vLLM (service 20 ms + 1 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+$ python3 /opt/paper1/environment/nvidia/prepare-operator-inputs.py init-campaign --campaign nvidia-campaign-v4-pilot --root /workspace/rehearsal --rehearsal --from-frozen /workspace/campaigns-a4b/nvidia-campaign-v4-pilot
+"rehearsal": true
+/workspace/rehearsal/nvidia-campaign-v4-pilot/REHEARSAL_NOT_EVIDENCE
+OK c8r-r2: rehearsal campaign at /workspace/rehearsal/nvidia-campaign-v4-pilot; REHEARSAL_NOT_EVIDENCE present

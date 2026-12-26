@@ -1,0 +1,10 @@
+$ /opt/paper1-harness-venv/bin/paper1ctl estimate --campaign nvidia-campaign-v4-pilot --root /workspace/t3-tmp/estimate-scenarios0/t3/campaigns --authorization /workspace/t3-tmp/estimate-scenarios0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/estimate-authorization.json
+rc=2
+--- stdout
+
+--- stderr
+estimate capacity search:
+  main7b: capacity UNRESOLVED, 0 probe(s)
+    replicate 1 (seed 1101): UNRESOLVED QUALIFICATION_RUN_FAILED: ValueError: CAPACITY_QUALIFICATION_NO_RELEASE: digests of /workspace/t3-tmp/estimate-scenarios0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/release.json do not verify, D16 None, mu16 None rps, completed None/None
+    replicate 2 (seed 1102): UNRESOLVED QUALIFICATION_RUN_FAILED: ValueError: CAPACITY_QUALIFICATION_NO_RELEASE: digests of /workspace/t3-tmp/estimate-scenarios0/t3/campaigns/nvidia-campaign-v4-pilot/manifest/release.json do not verify, D16 None, mu16 None rps, completed None/None
+estimate refused: CAP_REP_STATUS_RESOLVED_OR_CAP_REP_LAMBDA_CAP_HAT_IS_NONE: condition: cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None

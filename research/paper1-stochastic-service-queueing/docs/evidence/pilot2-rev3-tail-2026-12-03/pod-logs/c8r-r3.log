@@ -1,0 +1,10 @@
+== c8r-r3 start 2026-12-03T17:37:55Z host 09ae1548af75 dryrun=1
+dry-run substitution: campaign root /workspace/campaigns-a4b
+dry-run substitution: fake vLLM (service 200 ms + 10 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+$ paper1ctl collect --campaign nvidia-campaign-v4-pilot --root /workspace/rehearsal --manifest /workspace/rehearsal/nvidia-campaign-v4-pilot/manifest/main-authorization.json --release /opt/paper1/environment/nvidia/release.json
+REHEARSAL_L7_NOT_APPLIED: no frozen warm-up timeouts; rehearsal uses the 4 base runs
+rehearsal collect rc=0
+$ paper1ctl stop-owned --campaign nvidia-campaign-v4-pilot --root /workspace/rehearsal
+{"lifecycle_servers": {"failed": [], "port": 8000, "port_free": true, "port_holders_after": [], "stopped": []}}
+stop rc=0
+OK c8r-r3: rehearsal collect rc 0, stop-owned rc 0

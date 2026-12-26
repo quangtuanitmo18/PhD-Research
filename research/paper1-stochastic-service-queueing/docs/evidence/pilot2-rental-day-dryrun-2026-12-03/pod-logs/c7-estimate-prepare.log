@@ -1,0 +1,19 @@
+== c7-estimate-prepare start 2026-12-03T10:17:38Z host 09ae1548af75 dryrun=1
+dry-run substitution: fake vLLM (service 20 ms + 1 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+estimate cap: 21600 s / 14 USD at 2.19 USD/h (rev. 2 §7.2)
+$ python3 /opt/paper1/environment/nvidia/prepare-operator-inputs.py stage --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns --scope estimate --release /opt/paper1/environment/nvidia/release.json --max-seconds 21600 --max-usd 14 --hourly-rate-usd 2.19 --output-dir /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-estimate
+{"authorization_request_path": "/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-estimate/authorization.request.json", "campaign_id": "nvidia-campaign-v4-pilot", "manifest_sha256": "c9d3c1a66d68e97846cf6644a4e0b31675d5124494866d92eb1e6e907eed0c0a", "schema_version": "paper1-nvidia-prepared-stage-inputs-v1", "stage_manifest_path": "/workspace/campaigns/nvidia-campaign-v4-pilot/manifest/prepared-estimate/stage-manifest.json", "stage_scope": "estimate"}
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "hourly_rate_usd": 2.19,
+  "manifest_sha256": "c9d3c1a66d68e97846cf6644a4e0b31675d5124494866d92eb1e6e907eed0c0a",
+  "max_seconds": 21600.0,
+  "max_usd": 14.0,
+  "request_status": "UNSIGNED_HUMAN_CHECKPOINT_REQUIRED",
+  "run_scope": "nvidia-campaign-v4-pilot",
+  "schema_version": "paper1-nvidia-authorization-request-v1",
+  "stage_scope": "estimate",
+  "target_schema_version": "paper1-nvidia-authorization-v1"
+}
+read: stage_scope estimate max_seconds 21600.0 max_usd 14.0 hourly_rate_usd 2.19 -> as above
+OK c7-estimate-prepare: request ready for Sign 2: estimate 21600 s / 14 USD at 2.19 USD/h; sign with p2-mac.sh c7-sign

@@ -6,9 +6,11 @@ faked probe listed) and the reduced pilot's target-override hook (``reduced_coll
 
 - ``test_production_qualify_on_the_fake_engine`` (stage 2): init -> preflight -> stage -> sign ->
   ``paper1ctl qualify``. Runs on the Mac and on Linux.
-- ``test_full_rental_day_chain_on_linux`` (stages 3–5): it continues with estimate, candidate-main and
-  freeze, the rehearsal (collect, stop-owned, verify, export, verify-copy, report and diagnostics), and
-  the reduced pilot (with the 35 s first token, SIGTERM and resume, and a /metrics fault). Linux only
+- ``test_full_rental_day_chain_on_linux`` (stages 3–5): it continues with estimate (the v4 path:
+  closed-loop mu_hat(16) qualification with two replicates, the check probe, DEADLINE-CAL; reviewer R4),
+  candidate-main and freeze (reading the v3 capacity files), the rehearsal (collect, stop-owned, verify, export, verify-copy, report and diagnostics), and
+  the reduced pilot (with the 35 s first token, SIGTERM and resume, two E1 runs, the cap-on-the-wire
+  check of reviewer R3, and a /metrics fault). Linux only
   (decision of 2026-11-21: collect dispatches with ``sleep``, and the macOS timer overshoots by about
   10 ms at p99). It runs on the CPU pod inside the pass-2e image.
 
@@ -87,15 +89,18 @@ def _qualified_chain(tmp_path: Path) -> dict:
             "expected_serving": report["evidence"]["effective_serving_config_sha256"]}
 
 
-def _check_launches(state: dict, *, expected_count: int | None = None) -> list[dict]:
+def _check_launches(state: dict, *, expected_count: int | None = None,
+                    extra_allowed: frozenset[str] = frozenset()) -> list[dict]:
     """Every server started: the signed launch contract, preflight's serving hash, the clock label, and
-    only the intended fake-engine knobs. T4: no server left behind."""
+    only the intended fake-engine knobs (``extra_allowed``: the fault knobs of the v4 estimate
+    scenarios). T4: no server left behind."""
     record = state["record"]
     launches = [json.loads(p.read_text()) for p in sorted(record.glob("launch-*.json"))]
     if expected_count is not None:
         assert len(launches) == expected_count, len(launches)
     allowed_fake = {"FAKE_VLLM_INSTALLED_TREE", "FAKE_VLLM_REAL_PYTHON", "FAKE_VLLM_RECORD_DIR", "FAKE_VLLM_SERVER_PKG",
-                    "FAKE_VLLM_WRAPPER_LOG", *chain.SERVICE_TIME_ENV, *chain.TTFT_DELAY_ENV, "FAKE_VLLM_METRICS_ERROR"}
+                    "FAKE_VLLM_WRAPPER_LOG", *chain.SERVICE_TIME_ENV, *chain.TTFT_DELAY_ENV, "FAKE_VLLM_METRICS_ERROR",
+                    *extra_allowed}
     for launch in launches:
         observed = hashlib.sha256(canonicalize_serving_config_from_command(launch["argv"]).encode()).hexdigest()
         assert observed == state["expected_serving"]
@@ -133,7 +138,7 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     # T4 mid-estimate (review of 2026-11-23): /metrics answers 500 during an estimate. Whatever the
     # exit, a reason is printed, no server survives, and the port is free; then the real estimate runs.
     fault = chain.paper1ctl(["estimate", "--campaign", chain.CAMPAIGN_ID, "--root", str(root), "--authorization",
-                             str(est_auth)], env, logs / "estimate-fault.log", 1800,
+                             str(est_auth), "--release", str(chain.RELEASE)], env, logs / "estimate-fault.log", 1800,
                             {**chain.SERVICE_TIME_ESTIMATE_ENV, "FAKE_VLLM_METRICS_ERROR": "1"})
     assert fault.returncode != 0, "an estimate with a failing /metrics must not succeed"
     assert "estimate refused:" in fault.stderr or "estimate failed:" in fault.stderr, fault.stderr[-3000:]
@@ -144,12 +149,38 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     timings["estimate_s"] = time.monotonic() - t
     failure = camp / "qualification" / "estimate-failure.json"
     assert est.returncode == 0, (est.stderr[-4000:], failure.read_text()[:4000] if failure.is_file() else None)
+    # R4 (2026-11-25): the v4 estimate path. Closed-loop mu_hat(16) qualification with the pilot's two
+    # replicates (B2), the check probe at 0.80 x lambda_cap_hat (X1), DEADLINE-CAL, estimate.json.
+    caps = {}
     for model in ("main7b", "external3b"):
-        assert json.loads((camp / "qualification" / f"capacity-{model}.json").read_text())["status"] == "RESOLVED"
+        cap = json.loads((camp / "qualification" / f"capacity-{model}.json").read_text())
+        assert cap["schema_version"] == "paper1-nvidia-capacity-v3" and cap["method"] == "CLOSED_LOOP_MU16", cap
+        assert cap["status"] == "RESOLVED", cap
+        assert cap["qualification_completions"] == 1600 and len(cap["replicates"]) == 2, cap
+        assert [r["seed"] for r in cap["replicates"]] == [1101, 1102]
+        assert all(r["status"] == "RESOLVED" and r["d16"] >= 1600 for r in cap["replicates"]), cap["replicates"]
+        assert cap["probe_count"] == 1, cap
+        probe = cap["probes"][0]
+        assert probe["rate_rps"] == pytest.approx(0.80 * cap["lambda_cap_hat_rps"])
+        # a slope- or drift-only fail is recorded and does not stop the stage; a hard one would have
+        assert not set(probe["reasons"]) & {"COMPLETION_RATIO_BELOW_099", "MODEL_OR_SERVER_ERROR",
+                                             "SAFETY_CAP_REACHED"}, probe
+        assert (camp / "qualification" / f"deadline-cal-{model}.json").is_file()
+        for rep in (1, 2):
+            assert (camp / "qualification" / "capacity-cl" / model / f"rep{rep}" / "bundle.json").is_file()
+        caps[model] = cap
+    estimate_doc = json.loads((camp / "estimate.json").read_text(encoding="utf-8"))
+    for model, cap in caps.items():
+        assert estimate_doc["capacities"][model]["evidence_sha256"] == cap["evidence_sha256"]
+        assert estimate_doc["capacities"][model]["schema_version"] == "paper1-nvidia-capacity-v3"
     t = time.monotonic()
     frz = chain.candidate_main_and_freeze(root, env, logs)
     timings["freeze_s"] = time.monotonic() - t
     assert frz.returncode == 0, frz.stderr[-4000:]
+    # freeze read the v3 files: the frozen capacities are their lambda_cap_hat
+    frozen = json.loads((camp / "qualification" / "scenario-freeze.json").read_text(encoding="utf-8"))
+    assert {m: frozen["capacities_rps"][m] for m in caps} == pytest.approx(
+        {m: cap["lambda_cap_hat_rps"] for m, cap in caps.items()})
 
     # Stage 4: the rehearsal on the frozen pilot (guide C8R1–C8R7).
     t = time.monotonic()
@@ -238,6 +269,36 @@ def test_full_rental_day_chain_on_linux(tmp_path: Path) -> None:
     other = next(r for r in kill_ids if r != killed)
     assert runs[other]["status"] == "COMPLETE", (runs[other], resume_kill.stderr[-3000:])
     timings["sigkill_s"] = time.monotonic() - t
+
+    # R3 (2026-11-25): two E1 runs (P02, and P05 amended to (4 096, 1 024)), so the wire check below
+    # sees fixed-length requests. The faster SERVICE_TIME_ENV keeps P05's sequential warm-up short.
+    t = time.monotonic()
+    e1_ids = chain.e1_run_ids()
+    e1_argv = argv[:-3] + [",".join(e1_ids), argv[-2], argv[-1]]
+    e1 = subprocess.run(e1_argv, cwd=chain.PROJECT, env={**penv, **chain.SERVICE_TIME_ENV}, capture_output=True,
+                        text=True, timeout=7200, check=False)
+    (logs / "pilot-e1.log").write_text(f"rc={e1.returncode}\n{e1.stdout}\n{e1.stderr}", encoding="utf-8")
+    runs = chain.ledger(root)["runs"]
+    assert all(runs[r]["status"] == "COMPLETE" for r in e1_ids), ([runs.get(r) for r in e1_ids], e1.stderr[-3000:])
+    timings["e1_s"] = time.monotonic() - t
+
+    # R3: the cap on the wire, from the D1 evidence of every run collected so far (pilot, rehearsal) and
+    # of the four qualification replicates: MIX1 NATURAL_EOS max_tokens 1024 / ignore_eos false / no
+    # min_tokens on every request; E1 max_tokens = min_tokens = the cell cap / ignore_eos true.
+    from tests.t3_fake_vllm import wire_cap
+
+    reh_camp = chain.REHEARSAL_ROOT / chain.CAMPAIGN_ID
+    wire_dirs = {**wire_cap.run_dirs_of(camp), **wire_cap.run_dirs_of(reh_camp)}
+    complete = [rid for c in (camp, reh_camp)
+                for rid, r in json.loads((c / "manifest" / "campaign-ledger.json").read_text())["runs"].items()
+                if r["status"] == "COMPLETE"]
+    checked, wire_problems = wire_cap.check_cap_on_the_wire(wire_dirs, required=complete)
+    (logs / "cap-on-the-wire.json").write_text(json.dumps({"checked": checked, "problems": wire_problems},
+                                                          indent=2) + "\n", encoding="utf-8")
+    assert wire_problems == [], wire_problems
+    assert set(e1_ids) <= {r for r, k in checked.items() if k == "E1"}
+    assert sum(1 for r in checked if "-CAP-QUAL-rep" in r) == 4  # 2 models x 2 replicates
+    assert set(complete) <= set(checked)
 
     # T4: a /metrics fault on another run; whatever the exit, a reason is printed and no server survives.
     fault_ids = [f"{chain.CAMPAIGN_ID}-main7b-CL-MIX1-K01-NATURAL_EOS-seed11"]

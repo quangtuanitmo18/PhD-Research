@@ -206,9 +206,81 @@ def run_qualify(root: Path, auth: Path, env: dict[str, str], logs: Path) -> subp
                  "--authorization", str(auth)], env, logs / "qualify.log", 3600)
 
 
-def run_estimate(root: Path, auth: Path, env: dict[str, str], logs: Path) -> subprocess.CompletedProcess:
+# Reviewer review of image 2i (2026-11-27), P2: the chain's estimate command took about 75-80 min against a
+# 7 200 s subprocess timeout (more than 60 % used). Test code only, outside the release; the stage's own
+# authorization limit (STAGE_LIMITS["estimate"], 14 400 s / 10 USD) is unchanged.
+ESTIMATE_COMMAND_TIMEOUT_S = 10800
+
+
+def run_estimate(root: Path, auth: Path, env: dict[str, str], logs: Path, *,
+                 extra: dict[str, str] | None = None, log_name: str = "estimate.log") -> subprocess.CompletedProcess:
+    """``paper1ctl estimate``; ``extra`` replaces the fake engine's service time or adds a fault knob
+    (the v4 failure scenarios)."""
     return _run([str(HARNESS_VENV / "bin" / "paper1ctl"), "estimate", "--campaign", CAMPAIGN_ID, "--root", str(root),
-                 "--authorization", str(auth)], {**env, **SERVICE_TIME_ESTIMATE_ENV}, logs / "estimate.log", 7200)
+                 "--authorization", str(auth), "--release", str(RELEASE)],  # --release: X1 (2026-11-27), as collect
+                {**env, **SERVICE_TIME_ESTIMATE_ENV, **(extra or {})},
+                logs / log_name, ESTIMATE_COMMAND_TIMEOUT_S)
+
+
+# ---- v4 estimate failure scenarios (reviewer R4, signed uniform-cap amendment B2 / X1) -----------
+
+# Service time of the three failure scenarios: about 1.2 s per request (1 000 ms + 0.4 ms x a
+# NATURAL_EOS output uniform on 1..1 024), so mu_hat(16) is about 13 rps, inside the A100-like
+# 10-15 rps range of the 2026-11-21 decision. The base dominates, so two replicates of the same
+# engine agree to about 0.3 % and the 8 % slowdown of the disagreement scenario is far from the
+# 5 % threshold. (SERVICE_TIME_ESTIMATE_ENV, 200 ms + 10 ms/token, gives about 5.3 s per request
+# at M* = 1 024, about 3 rps, and replicate noise near 2 %: an 8 % slowdown would then fall
+# below 5 % in about 6 % of runs.) The main chain keeps SERVICE_TIME_ESTIMATE_ENV.
+SCENARIO_SERVICE_TIME_ENV = {"FAKE_VLLM_BASE_MS": "1000", "FAKE_VLLM_PER_TOKEN_MS": "0.4"}
+SCENARIO_MEAN_TOKEN_MS = 0.4 * 512  # NATURAL_EOS uniform on 1..1 024: about 205 ms of the service time
+
+
+def scenario_service_time_env(ceiling_rps: float) -> dict[str, str]:
+    """N3 (reviewer 2026-11-28): the scenarios need at most half the load-generator ceiling measured on
+    the machine they run on. T9 on 2j: on a network volume the ceiling was about 8 rps (persist()),
+    below the ~13 rps of the 1 000 ms design, so k = 16 was never held. Keeps 1 000 ms when the ceiling
+    allows it (the Mac, local disks); otherwise lengthens the base so that 16 / service <= ceiling / 2.
+    The base still dominates the service time, so the replicate noise and the 8 % slowdown margin of
+    the disagreement scenario keep their meaning."""
+    from tests.t3_fake_vllm.client_ceiling import service_s_for_half_ceiling
+
+    service_s = service_s_for_half_ceiling(ceiling_rps, floor_s=1.0 + SCENARIO_MEAN_TOKEN_MS / 1000.0)
+    base_ms = max(1000, round(service_s * 1000.0 - SCENARIO_MEAN_TOKEN_MS))
+    return {"FAKE_VLLM_BASE_MS": str(base_ms), "FAKE_VLLM_PER_TOKEN_MS": "0.4"}
+# UNRESOLVED: every 20th request of the closed-loop qualification answers HTTP 500, so each
+# replicate's completion ratio is about 0.95 < 0.99 (COMPLETION_RATIO_BELOW_099).
+ERROR_EVERY = 20
+UNRESOLVED_ENV = {"FAKE_VLLM_ERROR_MATCH": "-CAP-QUAL-rep", "FAKE_VLLM_ERROR_EVERY": str(ERROR_EVERY)}
+# CAPACITY_REPLICATES_DISAGREE: replicate 2 is 8 % slower (relative difference about 0.077 > 0.05).
+SLOWDOWN_FACTOR = 1.08
+DISAGREE_ENV = {"FAKE_VLLM_SLOWDOWN_MATCH": "-CAP-QUAL-rep2-", "FAKE_VLLM_SLOWDOWN_FACTOR": str(SLOWDOWN_FACTOR)}
+# CHECK_PROBE_HARD_OVERLOAD: the first check-probe request of main7b (ids "cap-main7b-<rate>-<idx>";
+# the qualification's ids contain "-main7b-CAP-QUAL-") stops after its first chunk for longer than
+# the signed request timeout, so the client times out (TIMED_OUT -> MODEL_OR_SERVER_ERROR).
+PROBE_TIMEOUT_MATCH = "cap-main7b-"
+SCENARIO_FAULT_KEYS = frozenset({
+    "FAKE_VLLM_ERROR_MATCH", "FAKE_VLLM_ERROR_EVERY", "FAKE_VLLM_SLOWDOWN_MATCH", "FAKE_VLLM_SLOWDOWN_FACTOR",
+    "FAKE_VLLM_STALL_MID_STREAM_MATCH", "FAKE_VLLM_STALL_MID_STREAM_S", "FAKE_VLLM_STALL_MID_STREAM_COUNT",
+})
+
+
+def pilot_request_timeout_s() -> float:
+    """``[limits] request_timeout_s`` of the signed pilot TOML (the check probe's client timeout)."""
+    import tomllib
+
+    with (PROJECT / "configs" / f"{CAMPAIGN_ID}.toml").open("rb") as fh:
+        return float(tomllib.load(fh)["limits"]["request_timeout_s"])
+
+
+def probe_timeout_env() -> dict[str, str]:
+    return {"FAKE_VLLM_STALL_MID_STREAM_MATCH": PROBE_TIMEOUT_MATCH, "FAKE_VLLM_STALL_MID_STREAM_COUNT": "1",
+            "FAKE_VLLM_STALL_MID_STREAM_S": str(pilot_request_timeout_s() + 30.0)}
+
+
+def injected_faults(record: Path) -> list[dict]:
+    """Every fault the fake servers injected (``injected-<pid>.jsonl``)."""
+    return [json.loads(line) for path in sorted(record.glob("injected-*.jsonl"))
+            for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def candidate_main_and_freeze(root: Path, env: dict[str, str], logs: Path) -> subprocess.CompletedProcess:
@@ -338,6 +410,20 @@ SIGKILL_RUN_SUFFIXES = (
 
 def sigkill_run_ids() -> list[str]:
     return [f"{CAMPAIGN_ID}-{suffix}" for suffix in SIGKILL_RUN_SUFFIXES]
+
+
+# R3 (2026-11-25): two E1 runs, so that the cap-on-the-wire check sees fixed-length requests: P02
+# (unchanged pair) and P05 (amended to (4 096, 1 024), A4). Collected with SERVICE_TIME_ENV: at
+# the estimate service time a 1 024-token P05 request takes about 10 s and its sequential
+# warm-up alone would take longer than the rest of the pilot stage.
+E1_RUN_SUFFIXES = (
+    "main7b-E1-P02-FIXED_LENGTH-seed11",
+    "main7b-E1-P05-FIXED_LENGTH-seed11",
+)
+
+
+def e1_run_ids() -> list[str]:
+    return [f"{CAMPAIGN_ID}-{suffix}" for suffix in E1_RUN_SUFFIXES]
 
 
 def reduced_pilot_collect_argv(root: Path) -> list[str]:

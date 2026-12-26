@@ -1,0 +1,27 @@
+cd /opt/paper1 && source environment/nvidia/session.env
+python3 "${PAPER1_PREPARE_INPUTS_SCRIPT}" init-campaign --campaign nvidia-campaign-v4-pilot --root /tmp/try-campaigns 2>&1 | tail -5; echo "rc=${PIPESTATUS[0]}"
+exit
+Welcome to Ubuntu 22.04.5 LTS (GNU/Linux 6.12.76-linuxkit x86_64)
+
+ * Documentation:  https://help.ubuntu.com
+ * Management:     https://landscape.canonical.com
+ * Support:        https://ubuntu.com/pro
+
+This system has been minimized by removing packages and content that are
+not required on a system that users do not log into.
+
+To restore this content, you can run the 'unminimize' command.
+
+The programs included with the Ubuntu system are free software;
+the exact distribution terms for each program are described in the
+individual files in /usr/share/doc/*/copyright.
+
+Ubuntu comes with ABSOLUTELY NO WARRANTY, to the extent permitted by
+applicable law.
+
+root@61aecdf7d9cf:~# cd /opt/paper1 && source environment/nvidia/session.env
+root@61aecdf7d9cf:/opt/paper1# <ampaigns 2>&1 | tail -5; echo "rc=${PIPESTATUS[0]}"
+{"error": "--workload-root is required", "mode": "init-campaign", "schema_version": "paper1-nvidia-operator-input-error-v1", "status": "FAILED"}
+rc=2
+root@61aecdf7d9cf:/opt/paper1# exit
+logout

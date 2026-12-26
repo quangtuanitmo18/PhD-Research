@@ -1,0 +1,84 @@
+--- tests/test_d4_o4_confirmed_timeout.py (T9 bundle ee4f660d)
++++ tests/k2_o4_scratch.py (scratch, not committed to tests/)
+@@ -1,3 +1,5 @@
++# K2 scratch copy of tests/test_d4_o4_confirmed_timeout.py (not committed): S1 timing constants and the
++# late-stop waits read from env (K2_BUDGET_S, K2_GRACE_S, K2_DISPATCH_S, K2_LATE_WAIT_S); defaults unchanged.
+ """D4 outcome O4 = (b) (signed note 2026-11-28, §2.2, §2.3 Q4 and X1; tests T-D4.8 (b) and T-D4.4).
+ 
+ O4: a request times out at the client while it is still on the server, and the engine is then confirmed
+@@ -572,9 +574,10 @@
+ 
+ # --- T-D4.4: the S1-S2 late stop_owned reproduction, repeated ----------------------------------------------
+ 
+-S1_BUDGET_S = 0.3  # README: authorization of 0.3 s
+-S1_GRACE_S = 0.3  # cancel_grace_s of 0.3 s
+-S1_DISPATCH_SLEEP_S = 0.4  # the request worker has ended before the decision (0.3 + 0.3 s)
++import os as _k2os
++S1_BUDGET_S = float(_k2os.environ.get("K2_BUDGET_S", "0.3"))  # README: authorization of 0.3 s
++S1_GRACE_S = float(_k2os.environ.get("K2_GRACE_S", "0.3"))  # cancel_grace_s of 0.3 s
++S1_DISPATCH_SLEEP_S = float(_k2os.environ.get("K2_DISPATCH_S", "0.4"))  # the request worker has ended before the decision (0.3 + 0.3 s)
+ 
+ 
+ def _s1_runner(campaigns_root: Path, campaign_id: str, release_path: Path) -> tuple[NvidiaRuntime, CampaignRunner]:
+@@ -617,7 +620,7 @@
+ from pathlib import Path
+ from paper1 import nvidia_campaign as camp
+ from paper1.nvidia_runtime import UnconfirmedStopError, stop_owned_campaign
+-from tests.test_d4_o4_confirmed_timeout import _s1_runner
++from tests.k2_o4_scratch import _s1_runner
+ 
+ root, campaign_id, release, proc = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
+ cdir = root / campaign_id
+@@ -673,7 +676,7 @@
+     fired = {"before": False}
+ 
+     def late_stop_owned_campaign(campaign_dir, *, campaign_id, term_timeout_s=2.0, kill_timeout_s=2.0, **_kw):
+-        if not release_stop.wait(10.0):
++        if not release_stop.wait(float(_k2os.environ.get("K2_LATE_WAIT_S", "10.0"))):
+             raise RuntimeError("the late stop was never released")
+         (Path(campaign_dir) / "manifest" / "launcher.lock.json").unlink(missing_ok=True)
+         return {"lock_released": True, "stopped_owned_pids": [4242], "terminated_via": "SIGTERM"}
+@@ -692,7 +695,7 @@
+         if variant == "before" and not fired["before"] and str(reason).startswith("CLEANUP_DEADLINE_EXCEEDED"):
+             fired["before"] = True  # the final mark: the late thread finishes now, before quarantine and persist
+             release_stop.set()
+-            late_done.wait(10.0)
++            late_done.wait(float(_k2os.environ.get("K2_LATE_WAIT_S", "10.0")))
+         return out
+ 
+     nrt.stop_owned_campaign = late_stop_owned_campaign
+@@ -704,7 +707,7 @@
+     state = runner.resume_collection()
+     if variant != "before":
+         release_stop.set()
+-    late_finished = late_done.wait(10.0)
++    late_finished = late_done.wait(float(_k2os.environ.get("K2_LATE_WAIT_S", "10.0")))
+     if variant == "direct6072":
+         rt.stop_owned()  # the :6072 writer, after the decision
+     rt.watchdog.close()
+@@ -715,9 +718,24 @@
+ _S1_SCRIPT = r"""
+ import json, sys
+ from pathlib import Path
+-from tests.test_d4_o4_confirmed_timeout import _s1_main
++from tests.k2_o4_scratch import _s1_main
+ 
++import time as _t
++_t0 = _t.perf_counter()
+ out = _s1_main(sys.argv[1], Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]))
++out["k2_wall_s"] = round(_t.perf_counter() - _t0, 3)
++_c = Path(sys.argv[2]) / sys.argv[3] / "manifest"
++for _n in ("campaign-ledger.json", "budget-usage.json"):
++    try:
++        _d = json.loads((_c / _n).read_text("utf-8"))
++        out["k2_" + _n] = {k: _d.get(k) for k in ("state", "stop_reason", "stop_confirmed", "unsafe_unconfirmed_stop",
++                                                  "unconfirmed_stop_id", "unconfirmed_stop_reason", "authorization_elapsed_seconds")}
++    except Exception as _e:
++        out["k2_" + _n] = repr(_e)
++_arts = sorted(str(p.relative_to(Path(sys.argv[2]))) for p in Path(sys.argv[2]).rglob("*.json") if "failure" in p.name or "partial" in p.name)
++out["k2_artifacts"] = _arts
++for _p in Path(sys.argv[2]).rglob("failure-artifact.json"):
++    out.setdefault("k2_failure", []).append(json.loads(_p.read_text("utf-8")).get("reason"))
+ print("S1-RESULT " + json.dumps(out, sort_keys=True))
+ """
+ 

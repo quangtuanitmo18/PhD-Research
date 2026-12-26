@@ -1,0 +1,3 @@
+slow-marker-lifted rc=1 4 failed, 69 passed, 2 skipped in 355.80s (0:05:55)
+fast rc=0 73 passed, 2 skipped in 172.13s (0:02:52)
+done

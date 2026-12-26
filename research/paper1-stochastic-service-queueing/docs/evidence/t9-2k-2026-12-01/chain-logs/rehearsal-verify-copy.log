@@ -1,0 +1,24 @@
+$ /opt/paper1-harness-venv/bin/python -m paper1.nvidia_commands verify-copy --archive /root/paper1-results/rehearsal/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.tar --sums /root/paper1-results/rehearsal/rehearsal-001/nvidia-campaign-v4-pilot-REHEARSAL.SHA256SUMS --receipt-out /root/paper1-results/rehearsal/receipts/copy-receipt.json
+rc=0
+--- stdout
+REHEARSAL archive: not evidence; never cited or used for any decision
+{
+  "archive_name": "nvidia-campaign-v4-pilot-REHEARSAL.tar",
+  "archive_sha256": "371df1fff3b30213b302c3ef6b4f940042528189cad003d31e4a7add9711be23",
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "completed_runs": 4,
+  "export_inventory_sha256": "7e449479c115aa1a0918bf7c66497aac7d4ffcb78e092170839ea551ff70dca5",
+  "failed_runs": 0,
+  "missing_runs": 0,
+  "partial_runs": 0,
+  "provider_termination_performed": false,
+  "rehearsal": true,
+  "rehearsal_note": "REHEARSAL_NOT_EVIDENCE",
+  "rerun_runs": 0,
+  "schema_version": "paper1-nvidia-copy-receipt-v2",
+  "source_campaign_state": "CAPTURE_COMPLETE",
+  "source_ledger_sha256": "5cd00773a8b746558d9c28ca665b23d725fd2dbdc1af44504a9b33182d2641cc",
+  "state": "COPY_VERIFIED"
+}
+
+--- stderr

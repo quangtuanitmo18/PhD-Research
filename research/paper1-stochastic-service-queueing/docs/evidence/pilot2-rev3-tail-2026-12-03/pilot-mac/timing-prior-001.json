@@ -1,0 +1,38 @@
+{
+  "campaign_id": "nvidia-campaign-v4-pilot",
+  "cells": {
+    "external3b/OPEN-DEV-3B/RHO075": {
+      "concurrency": 0,
+      "median_latency_s": 4.772438190000685,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/CL-MIX1/K04": {
+      "concurrency": 4,
+      "median_latency_s": 4.7720963769988884,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    },
+    "main7b/OPEN-DEV/RHO040": {
+      "concurrency": 0,
+      "median_latency_s": 4.726820229999248,
+      "n_requests": 100,
+      "n_runs": 1,
+      "output_max_tokens": [
+        1024
+      ],
+      "source": "WARMUP_DISPATCH"
+    }
+  },
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "schema_version": "paper1-nvidia-timing-prior-v2",
+  "source_archive_sha256": "404ecb7bf7435ad1c1c0824dd71496462ebbd8813aaa7010fe6ea3bb4efccaef"
+}

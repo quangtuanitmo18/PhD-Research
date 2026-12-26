@@ -1,0 +1,5 @@
+== c7-estimate-check start 2026-12-03T11:46:55Z host 09ae1548af75 dryrun=1
+collect ETA (estimate.json eta_estimate.upper_planning_seconds) 13596 s = 3.78 h; expected cost at 2.19 USD/h 8.27 USD
+limits: ETA <= min(39 200 s, 24.5 USD / 2.19 x 3 600 s) = 39200 s; cost <= 24.5 USD
+OK eta: within 0.7 x the collect authorization (56 000 s / 35 USD)
+rc=0

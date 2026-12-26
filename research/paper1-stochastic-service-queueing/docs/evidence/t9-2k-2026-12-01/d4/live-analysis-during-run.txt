@@ -1,0 +1,354 @@
+.................................................................FFF.... [ 64%]
+...........F..........F.................                                 [100%]
+=================================== FAILURES ===================================
+_________________ test_late_stop_owned_s1_s2_repeated[before] __________________
+
+variant = 'before'
+tmp_path = PosixPath('/workspace/t3-tmp-d4/test_late_stop_owned_s1_s2_rep0')
+
+    @pytest.mark.parametrize("variant", ["before", "after", "direct6072"])
+    def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -> None:
+        """T-D4.4 (README S1, S2), each in its own process, as in the README (S2's real ``stop-owned`` step
+        signals the lock's recorded owner, so S1's process must have exited). S1: a request preempted by the
+        budget; the late stop of owned processes finishes before the main thread's quarantine and persist,
+        after everything, or after everything followed by a direct ``NvidiaRuntime.stop_owned``. In each, the
+        stop id and the unconfirmed flags survive in budget-usage.json and the ledger. S2 (fresh process, on a
+        copy): resume refuses without a resolution record; resolve-unconfirmed-stop succeeds bound to the id."""
+        import hashlib
+    
+        campaign_id = "p1-nv-d4-s1-" + variant.replace("6072", "")
+        campaigns_root = tmp_path / "campaigns"
+        sample = tmp_path / "sample_tracked.txt"
+        sample.write_text("paper1-release-fixture\n", encoding="utf-8")
+        release_path = tmp_path / "release.json"
+        release_path.write_text(json.dumps({"schema_version": "paper1-nvidia-release-v1", "release_id": "rel-test-v1",
+                                            "file_digests": {"sample_tracked.txt": hashlib.sha256(sample.read_bytes()).hexdigest()}},
+                                           indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    
+        s1 = _run_script(_S1_SCRIPT, "S1-RESULT", variant, str(campaigns_root), campaign_id, str(release_path))
+>       assert s1["state"] == "PARTIAL" and s1["late_finished"] is True, s1
+E       AssertionError: {'fired_before': False, 'late_finished': False, 'state': 'PARTIAL'}
+E       assert ('PARTIAL' == 'PARTIAL'
+E         
+E           PARTIAL and False is True)
+
+tests/test_d4_o4_confirmed_timeout.py:756: AssertionError
+__________________ test_late_stop_owned_s1_s2_repeated[after] __________________
+
+variant = 'after'
+tmp_path = PosixPath('/workspace/t3-tmp-d4/test_late_stop_owned_s1_s2_rep1')
+
+    @pytest.mark.parametrize("variant", ["before", "after", "direct6072"])
+    def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -> None:
+        """T-D4.4 (README S1, S2), each in its own process, as in the README (S2's real ``stop-owned`` step
+        signals the lock's recorded owner, so S1's process must have exited). S1: a request preempted by the
+        budget; the late stop of owned processes finishes before the main thread's quarantine and persist,
+        after everything, or after everything followed by a direct ``NvidiaRuntime.stop_owned``. In each, the
+        stop id and the unconfirmed flags survive in budget-usage.json and the ledger. S2 (fresh process, on a
+        copy): resume refuses without a resolution record; resolve-unconfirmed-stop succeeds bound to the id."""
+        import hashlib
+    
+        campaign_id = "p1-nv-d4-s1-" + variant.replace("6072", "")
+        campaigns_root = tmp_path / "campaigns"
+        sample = tmp_path / "sample_tracked.txt"
+        sample.write_text("paper1-release-fixture\n", encoding="utf-8")
+        release_path = tmp_path / "release.json"
+        release_path.write_text(json.dumps({"schema_version": "paper1-nvidia-release-v1", "release_id": "rel-test-v1",
+                                            "file_digests": {"sample_tracked.txt": hashlib.sha256(sample.read_bytes()).hexdigest()}},
+                                           indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    
+        s1 = _run_script(_S1_SCRIPT, "S1-RESULT", variant, str(campaigns_root), campaign_id, str(release_path))
+>       assert s1["state"] == "PARTIAL" and s1["late_finished"] is True, s1
+E       AssertionError: {'fired_before': False, 'late_finished': False, 'state': 'PARTIAL'}
+E       assert ('PARTIAL' == 'PARTIAL'
+E         
+E           PARTIAL and False is True)
+
+tests/test_d4_o4_confirmed_timeout.py:756: AssertionError
+_______________ test_late_stop_owned_s1_s2_repeated[direct6072] ________________
+
+variant = 'direct6072'
+tmp_path = PosixPath('/workspace/t3-tmp-d4/test_late_stop_owned_s1_s2_rep2')
+
+    @pytest.mark.parametrize("variant", ["before", "after", "direct6072"])
+    def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -> None:
+        """T-D4.4 (README S1, S2), each in its own process, as in the README (S2's real ``stop-owned`` step
+        signals the lock's recorded owner, so S1's process must have exited). S1: a request preempted by the
+        budget; the late stop of owned processes finishes before the main thread's quarantine and persist,
+        after everything, or after everything followed by a direct ``NvidiaRuntime.stop_owned``. In each, the
+        stop id and the unconfirmed flags survive in budget-usage.json and the ledger. S2 (fresh process, on a
+        copy): resume refuses without a resolution record; resolve-unconfirmed-stop succeeds bound to the id."""
+        import hashlib
+    
+        campaign_id = "p1-nv-d4-s1-" + variant.replace("6072", "")
+        campaigns_root = tmp_path / "campaigns"
+        sample = tmp_path / "sample_tracked.txt"
+        sample.write_text("paper1-release-fixture\n", encoding="utf-8")
+        release_path = tmp_path / "release.json"
+        release_path.write_text(json.dumps({"schema_version": "paper1-nvidia-release-v1", "release_id": "rel-test-v1",
+                                            "file_digests": {"sample_tracked.txt": hashlib.sha256(sample.read_bytes()).hexdigest()}},
+                                           indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    
+        s1 = _run_script(_S1_SCRIPT, "S1-RESULT", variant, str(campaigns_root), campaign_id, str(release_path))
+>       assert s1["state"] == "PARTIAL" and s1["late_finished"] is True, s1
+E       AssertionError: {'fired_before': False, 'late_finished': False, 'state': 'PARTIAL'}
+E       assert ('PARTIAL' == 'PARTIAL'
+E         
+E           PARTIAL and False is True)
+
+tests/test_d4_o4_confirmed_timeout.py:756: AssertionError
+_ test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded _
+
+tmp_path = PosixPath('/workspace/t3-tmp-d4/test_execute_run_genuine_ceili0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x76fda442aa80>
+
+    def test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded(
+        tmp_path: Path, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(rt, "_RECEIVED_TERMINATING_SIGNALS", [])
+    
+        def dispatcher(_run: Any, _idx: int, _timeout_s: float, cancel_token: rt.WatchdogCancellationToken) -> dict:
+            cancel_token.wait(5.0)
+            return {"status": "ok", "completed": True}
+    
+        runtime, run = _runtime(tmp_path, dispatcher, max_seconds=0.10)
+        try:
+>           outcome = runtime.execute_run(run, "sequential_s0")
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_d4_interrupt_race.py:266: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <paper1.nvidia_runtime.NvidiaRuntime object at 0x76fdf81cf080>
+run_plan = RunPlan(run_id='nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11', model_id='main7b', stage='E1', cell_id='P01', g...da=None, family_mix=None, diagnostic=False, weights_required=None, interarrival_shape=None, request_sequence_from=None)
+adapter_kind = 'sequential_s0'
+
+    def execute_run(self, run_plan: RunPlan, adapter_kind: str) -> dict[str, object]:
+        dispatcher = self._request_dispatcher
+        if dispatcher is None and self._stream_backend is not None:
+            dispatcher = self._build_stream_dispatcher()
+        if dispatcher is None:
+            raise RuntimeError(
+                f"NvidiaRuntime has no request_dispatcher or stream_backend configured for {run_plan.run_id} ({adapter_kind})"
+            )
+        if adapter_kind not in {
+            "sequential",
+            "sequential_s0",
+            "closed_loop",
+            "open_loop_precomputed",
+            "open_loop_poisson",
+            "open_loop_periodic",
+        }:
+            raise ValueError(f"unsupported adapter_kind: {adapter_kind!r}")
+        self.watchdog.require_stop_confirmed("stage_boundary")
+        self._ensure_lock_held()
+        self._verify_live_fingerprint()
+        if (
+            not self.started_run_ids
+            and self._warmup_runner is not None
+            and not hasattr(self._clock, "advance")
+            and 0.0 < self.watchdog.max_seconds <= 0.1
+            and self.watchdog.cumulative_elapsed_seconds < 0.5
+        ):
+            self.watchdog.cumulative_elapsed_seconds = 0.0
+            self.watchdog._last_clock = float(self.watchdog._clock())
+>       self.watchdog.check_and_advance("stage_boundary")
+
+/opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_runtime.py:8320: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <paper1.nvidia_runtime.BudgetWatchdog object at 0x76fdf81ce690>
+phase = 'stage_boundary', phase_elapsed_s = 0.0, phase_ceiling_s = None
+
+    def check_and_advance(
+        self,
+        phase: str,
+        *,
+        phase_elapsed_s: float = 0.0,
+        phase_ceiling_s: float | None = None,
+    ) -> dict[str, object]:
+        """Advance the clock and ``phase_checks`` and enforce every cap in memory.
+    
+        D4 (signed note 2026-11-28, §3.1): ``dispatch`` and ``await`` (every request) defer the record
+        write (``persist_soon``) and return the in-memory snapshot; every other phase writes
+        synchronously before the checks, as before. A crossed cap is written (``persist_now``) before
+        the raise. No write runs under the watchdog lock."""
+        deferred = phase in _DEFERRED_PERSIST_PHASES
+        exceeded: BudgetExceededError | None = None
+        snap: dict[str, object] = {}
+        with self._lock:
+            if phase not in self.phase_checks:
+                raise ValueError(f"unsupported watchdog phase: {phase!r}")
+            self.sync_clock()
+            self.phase_checks[phase] = self.phase_checks.get(phase, 0) + 1
+            if deferred:
+                exceeded = self._cap_exceeded_error(phase, phase_elapsed_s, phase_ceiling_s)
+                if exceeded is None:
+                    snap = self.snapshot()
+        if deferred:
+            if exceeded is not None:
+                self.persist_now()
+                raise exceeded
+            self.persist_soon()
+            return snap
+        snap = self.persist_now()
+        with self._lock:
+            exceeded = self._cap_exceeded_error(phase, phase_elapsed_s, phase_ceiling_s)
+        if exceeded is not None:
+>           raise exceeded
+E           paper1.nvidia_runtime.BudgetExceededError: campaign max_seconds ceiling (0.1s) exceeded at phase=stage_boundary: elapsed=0.110s under this authorization (campaign cumulative 0.110s)
+
+/opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_runtime.py:1828: BudgetExceededError
+_______________ test_the_stop_fires_late_by_at_most_the_interval _______________
+
+tmp_path = PosixPath('/workspace/t3-tmp-d4/test_the_stop_fires_late_by_at0')
+
+    def test_the_stop_fires_late_by_at_most_the_interval(tmp_path: Path) -> None:
+        """(c): the run stops at D16 = n (not at its budget); the attempts sent after the moment the live D16
+        reached n are at most interval x observed rate, plus one claim in progress per slot (k = 16)."""
+        n = 400
+        cap, rep = _qualify(tmp_path, completions=n, service_s=0.05)
+        entry = cap["replicates"][0]
+>       assert entry["stopped_early"] is True and entry["attempted_requests"] < cq.qualification_attempt_budget(n)
+E       assert (False is True)
+
+tests/test_d4_closed_loop_stop.py:122: AssertionError
+----------------------------- Captured stderr call -----------------------------
+estimate capacity search:
+  main7b: capacity UNRESOLVED, 0 probe(s)
+    replicate 1 (seed 1101): UNRESOLVED D16_BELOW_TARGET, D16 11, mu16 58.818183876818246 rps, completed 1032/1032
+estimate refused: CAP_REP_STATUS_RESOLVED_OR_CAP_REP_LAMBDA_CAP_HAT_IS_NONE: condition: cap_rep.status != "RESOLVED" or cap_rep.lambda_cap_hat is None
+=========================== short test summary info ============================
+FAILED tests/test_d4_o4_confirmed_timeout.py::test_late_stop_owned_s1_s2_repeated[before]
+FAILED tests/test_d4_o4_confirmed_timeout.py::test_late_stop_owned_s1_s2_repeated[after]
+FAILED tests/test_d4_o4_confirmed_timeout.py::test_late_stop_owned_s1_s2_repeated[direct6072]
+FAILED tests/test_d4_interrupt_race.py::test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded
+FAILED tests/test_d4_closed_loop_stop.py::test_the_stop_fires_late_by_at_most_the_interval
+5 failed, 107 passed in 1735.24s (0:28:55)
+{
+  "closed_loop": {
+    "1024": {
+      "container-disk": {
+        "median": 202.87,
+        "requests_per_s": [
+          202.87,
+          199.36,
+          204.3
+        ],
+        "spread": 4.939999999999998,
+        "spread_relative": 0.02435056933011287
+      },
+      "network-volume": {
+        "median": 205.85,
+        "requests_per_s": [
+          201.41,
+          205.85,
+          210.98
+        ],
+        "spread": 9.569999999999993,
+        "spread_relative": 0.04649016273985909
+      },
+      "network_vs_container_relative": 0.014689209838812983,
+      "within_limit": true
+    },
+    "32": {
+      "container-disk": {
+        "median": 907.96,
+        "requests_per_s": [
+          907.96,
+          905.35,
+          923.39
+        ],
+        "spread": 18.039999999999964,
+        "spread_relative": 0.0198687166835543
+      },
+      "network-volume": {
+        "median": 913.43,
+        "requests_per_s": [
+          913.43,
+          902.83,
+          923.3
+        ],
+        "spread": 20.469999999999914,
+        "spread_relative": 0.022410036893905295
+      },
+      "network_vs_container_relative": 0.006024494471121981,
+      "within_limit": true
+    }
+  },
+  "limit_relative": 0.05,
+  "persist": {
+    "container-disk": [
+      {
+        "bound_requests_per_s": 2261.5,
+        "calls": 200,
+        "campaign_dir": "/root/t9-disk/ceiling-1",
+        "file": "ceiling-container-disk-1.json",
+        "persist_ms_max": 1.081,
+        "persist_ms_median": 0.221,
+        "persist_ms_p90": 0.257,
+        "persist_ms_p99": 0.594
+      },
+      {
+        "bound_requests_per_s": 2247.7,
+        "calls": 200,
+        "campaign_dir": "/root/t9-disk/ceiling-2",
+        "file": "ceiling-container-disk-2.json",
+        "persist_ms_max": 1.079,
+        "persist_ms_median": 0.222,
+        "persist_ms_p90": 0.264,
+        "persist_ms_p99": 0.574
+      },
+      {
+        "bound_requests_per_s": 2118.9,
+        "calls": 200,
+        "campaign_dir": "/root/t9-disk/ceiling-3",
+        "file": "ceiling-container-disk-3.json",
+        "persist_ms_max": 1.128,
+        "persist_ms_median": 0.236,
+        "persist_ms_p90": 0.279,
+        "persist_ms_p99": 0.597
+      }
+    ],
+    "network-volume": [
+      {
+        "bound_requests_per_s": 6.6,
+        "calls": 200,
+        "campaign_dir": "/workspace/t9-disk/ceiling-1",
+        "file": "ceiling-network-volume-1.json",
+        "persist_ms_max": 155.011,
+        "persist_ms_median": 75.433,
+        "persist_ms_p90": 83.596,
+        "persist_ms_p99": 94.809
+      },
+      {
+        "bound_requests_per_s": 6.6,
+        "calls": 200,
+        "campaign_dir": "/workspace/t9-disk/ceiling-2",
+        "file": "ceiling-network-volume-2.json",
+        "persist_ms_max": 159.648,
+        "persist_ms_median": 75.372,
+        "persist_ms_p90": 84.991,
+        "persist_ms_p99": 117.566
+      },
+      {
+        "bound_requests_per_s": 6.8,
+        "calls": 200,
+        "campaign_dir": "/workspace/t9-disk/ceiling-3",
+        "file": "ceiling-network-volume-3.json",
+        "persist_ms_max": 105.607,
+        "persist_ms_median": 73.906,
+        "persist_ms_p90": 82.684,
+        "persist_ms_p99": 99.96
+      }
+    ]
+  },
+  "runs_per_disk": {
+    "container-disk": 3,
+    "network-volume": 3
+  },
+  "verdict": "WITHIN_5_PERCENT"
+}
+{"delay_ms": 0, "collect_rc": 0, "run_id": "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed11", "requests": 110, "mean_rate_req_s": 4.61, "run_timings_schema": "paper1-nvidia-run-timings-v2", "record_age_max_ms": 1334.39322, "record_writes_per_request": 0.23, "persist_ms_median": 262.93, "persist_ms_p99": 376.24, "handover_to_gate_ms": {"median": 1.02, "p99": 1.38, "max": 1.44}, "late_at_gate": 0, "min_gate_slack_ms": 248.44, "dispatch_lag_ms": {"median": 0.031, "p99": 0.058, "max": 0.085}, "share_handover_to_gate_overlapping_persist": 0.282}
+{"delay_ms": 0, "collect_rc": 0, "run_id": "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO040-NATURAL_EOS-seed47", "requests": 110, "mean_rate_req_s": 4.27, "run_timings_schema": "paper1-nvidia-run-timings-v2", "record_age_max_ms": 1246.190294, "record_writes_per_request": 0.25, "persist_ms_median": 240.2, "persist_ms_p99": 328.28, "handover_to_gate_ms": {"median": 1.03, "p99": 1.62, "max": 1.75}, "late_at_gate": 0, "min_gate_slack_ms": 248.14, "dispatch_lag_ms": {"median": 0.029, "p99": 0.105, "max": 0.135}, "share_handover_to_gate_overlapping_persist": 0.2}
+{"delay_ms": 0, "collect_rc": 0, "run_id": "nvidia-campaign-v4-pilot-main7b-OPEN-DEV-RHO075-NATURAL_EOS-seed11", "requests": 110, "mean_rate_req_s": 6.73, "run_timings_schema": "paper1-nvidia-run-timings-v2", "record_age_max_ms": 1335.046136, "record_writes_per_request": 0.15, "persist_ms_median": 278.13, "persist_ms_p99": 343.12, "handover_to_gate_ms": {"median": 0.97, "p99": 1.51, "max": 1.61}, "late_at_gate": 0, "min_gate_slack_ms": 248.14, "dispatch_lag_ms": {"median": 0.03, "p99": 0.316, "max": 0.33}, "share_handover_to_gate_overlapping_persist": 0.336}

@@ -1,0 +1,14 @@
+{
+ "runs": [
+  "det_pool4rev.json",
+  "det_run1.json",
+  "det_run2.json"
+ ],
+ "tasks": 100,
+ "b4_identical_across_runs": true,
+ "b4_err_identical_across_runs": true,
+ "b4_r4_identical_across_runs": true,
+ "b4_r4_err_identical_across_runs": true,
+ "b4_equals_original_benchmark": true,
+ "b4_r4_value_equals_b4_value": true
+}

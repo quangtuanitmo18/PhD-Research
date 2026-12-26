@@ -1,0 +1,13 @@
+2026-12-03T20:16:09Z step c0 rule c0 balance '41.80' rate 2.19
+2026-12-03T20:16:26Z step c0 rule c0 balance '41.80' rate 2.19
+2026-12-03T20:52:39Z step c6-sign rule any balance '40.5' rate 2.19
+2026-12-03T23:31:21Z balance 59.66 (MCP get-balance) before c7
+2026-12-03T23:31:35Z step c7-sign rule any balance '59.66' rate 2.19
+2026-12-04T01:46:07Z balance 54.64 (MCP get-balance) before c8-sign-cost and c8-sign
+2026-12-04T01:46:07Z step c8-sign-cost rule any balance '54.64' rate 2.19
+2026-12-04T01:48:09Z step c8-sign rule any balance '54.64' rate 2.19
+2026-12-04T02:05:16Z balance 53.90 (MCP get-balance) before sign4
+2026-12-04T02:05:16Z step sign4 rule sign4 balance '53.90' rate 2.19
+2026-12-04T05:21:13Z balance (MCP) for status
+2026-12-04T05:21:13Z step status rule any balance '53.5' rate 2.19
+2026-12-04T05:21:22Z CORRECTION: the status read just above was given P2_BALANCE=53.5, a stale value typed before the MCP read returned; MCP get-balance at this time = 46.66 USD. Both are above the 10.07 USD stop, so the gate result is unchanged.

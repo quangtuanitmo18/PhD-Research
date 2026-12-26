@@ -466,3 +466,342 @@ members, the Mac refusal of the wrong inventory, the pod unit tests.
 
 **Verdict rule:** T9 is green only if the chain test passes under `--gate`, the pod unit tests pass
 with no skip, and every post-check and Mac step passes. **No A100 rental until T9 is green.**
+
+## 13. T9 on image 2i (prepared 2026-11-27; runs only after the researcher's "go")
+
+This section follows the reviewer's review of image 2i (2026-11-27), items P4 and T1–T5. It is the
+first run of the v4 estimate path through the real chain: closed-loop μ̂(16) with two replicates,
+the check probe, the three failure states and the cap on the wire. Steps not named here are as in
+section 12.
+
+**Preconditions (each is a separate approval or commit):**
+- P1 is done: `63f08c8`, `412c1d8` and `3718cc0` are on PR #18.
+- P2 is done (`3718cc0`): the chain's estimate command timeout is 10 800 s. This is test code; the
+  release stays `83dd821e`.
+- P3 needs the researcher's approval. It covers:
+  - the push of image 2i, then a registry read-back of manifest `sha256:2aa33e4d…be7d`;
+  - `PUSH.md`;
+  - the Runpod template `paper1-harness-2i`, by digest, with the read-only registry credential;
+  - the current-values table of the operator guide.
+  Done 2026-11-27 (`7899fce`, `docs/evidence/pass2i-build-2026-11/PUSH.md`): registry digest equals the build;
+  template `ek99e8rcua` = `paper1-harness-2i`.
+
+**Commands at the "go"** (Runpod MCP; stock read again first; `list-pods` / `list-network-volumes` read empty first):
+1. `create-network-volume` `{"name": "paper1-t9-2i-workspace", "size": 200, "dataCenter": "EU-RO-1", "type": "STANDARD"}`.
+2. `create-pod` `{"name": "paper1-t9-2i-cpu", "templateId": "ek99e8rcua", "cloud": "SECURE", "cpu": {"id": "cpu3g", "vcpuCount": 32}, "disk": 80, "dataCenterIds": ["EU-RO-1"], "mounts": {"network": [{"volumeId": "<id from 1>", "path": "/workspace"}]}}`.
+   B6 copies `docs/evidence/pass2i-build-2026-11/release-build-receipt.json`.
+
+**Pod.** As for 2h: `cpu3g`, 32 vCPU / 128 GB, Secure, EU-RO-1 first. The 2h price was
+**1.28 USD/h**; the price is read again from stock at the "go". Network volume: 200 GB STANDARD at
+`/workspace`. The preflight requires at least 16 vCPU, 64 GB RAM and 100 GB free on `/workspace`
+as its own mount.
+
+**What runs (P6), from `tmux`, under `--gate`:**
+
+```bash
+/workspace/t3-venv/bin/pytest -q --tb=long -p no:cacheprovider -rfEs --gate --junitxml=/workspace/t3-evidence/junit.xml --basetemp=/workspace/t3-tmp tests/test_t3_rental_day_chain.py tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py
+```
+
+- The second file is new to T9. It holds the two Linux-only scenarios (T1) and the UNRESOLVED
+  scenario.
+- `/workspace/t3` gets `tests/` from the branch head at the "go" (recorded in `tests-commit.txt`).
+  Because `test_nvidia_preflight_pass2d.py` imports `analysis.preregistered` at module level, the
+  archive also carries `analysis/` (found in the 2i in-image run). No `src` file is copied.
+- The run script and the F1 rule (no SSH during a preflight) are as in section 12.
+- There are now **four preflights**: the qualify test, the chain, and the two scenario fixtures.
+  The first look is after `chain-logs/preflight.log` of the chain exists. During the scenarios, read
+  progress through `get-pod` only.
+
+**Expected duration (inferred; the only run of the new estimate path so far is the Mac
+UNRESOLVED scenario):**
+
+| Stage | Expected | Basis |
+|---|---|---|
+| Pod start, P2b–P5 (C3, copy, weights, `prepare-assets`, lag) | 15 min | 2h: about 7 min plus margin |
+| Qualify test | 15 min | 2h: 862 s |
+| Full chain | 140 min | 2h: 80 min with the old estimate. The reviewer puts the new estimate at about 75–80 min; the old estimate's share is not recorded. The old chain plus 60 min |
+| Scenario file: shared qualify fixture, UNRESOLVED, DISAGREE, PROBE_TIMEOUT | 80 min | Mac: UNRESOLVED 1 080 s including the fixture. DISAGREE stops after the replicates of one model; PROBE_TIMEOUT after the replicates and part of the probe. Each is taken as up to 25 min |
+| Unit tests, post-checks, T2/T3 extraction, packing | 15 min | 2h: about 5 min plus the new extraction |
+| **Total** | **about 265 min (4.4 h)** | |
+
+**Caps (researcher's decision, 2026-11-27: loosened from the reviewer's 1.5 × rule):**
+- The expected total (4.4 h) has never been measured: the new estimate path has not run through the
+  chain yet. A cap that cuts a run that would have passed costs a second rental, which is more than
+  the margin. So the cap is a guard against a hung run, not a money limit.
+- **Checkpoint at 6.6 h** from pod RUNNING (1.5 × expected): read progress. If the logs still advance
+  (a new stage started, or tests passing in the last 30 min), let it run on. If no log has advanced
+  for 30 min, stop early: pack the evidence and report.
+- **Hard cap 10 h** from pod RUNNING, about **13 USD** of compute at 1.28 USD/h, plus a few cents of
+  volume (about 2.3 × expected).
+- Expected cost is about 5.7 USD.
+- The stage limits inside the chain are unchanged (`STAGE_LIMITS`): qualify 7 200 s / 5 USD,
+  estimate 14 400 s / 10 USD. The estimate command's subprocess timeout is now 10 800 s.
+
+**Stop rule:**
+- At the hard cap, stop, even mid-stage. A stage running at the cap is never restarted. That T9 is
+  INCONCLUSIVE, not red.
+- Before deleting anything:
+  1. pack the evidence (the logs, junit, `capacity-*.json` and wire-check files of every campaign
+     under `/workspace/t3-tmp` and `/workspace/rehearsal`; no weights);
+  2. match its SHA-256 on the pod and on the Mac;
+  3. delete the pod, then the volume;
+  4. read back that `list-pods` and `list-network-volumes` are empty.
+- A pod that does not start within 15 min: report and wait, as in section 12.
+- A test failure is not retried on the pod. It is reported with its evidence, and the pod is cleaned
+  up the same way.
+
+**T9 must show** (from the review; each item is read from evidence, by hand as well as by script):
+- **T1.** The three Linux-only T3 tests passed, not skipped. Check the junit for these three:
+  - `test_full_rental_day_chain_on_linux`;
+  - `test_estimate_replicates_disagree_when_replicate_2_is_slower`;
+  - `test_estimate_stops_on_a_check_probe_timeout`.
+- **T2.** The cap on the wire, from `chain-logs/cap-on-the-wire.json` (the chain asserts it), read
+  by hand in a sample of `generation-params.json`:
+  - every MIX1 NATURAL_EOS request (and the `-CAP-QUAL-` replicates): `max_tokens` 1024,
+    `ignore_eos` false, no `min_tokens`;
+  - every E1 request: `max_tokens` = `min_tokens` = its cell's cap (P02 32, P03 128, P04 256,
+    P05 1 024), `ignore_eos` true.
+- **T3.**
+  - The estimate duration against 10 800 s and against the 14 400 s stage limit, from
+    `chain-logs/estimate.log` timestamps and the authorization's usage.
+  - The two replicates' relative difference in **every** `qualification/capacity-<m>.json` of every
+    campaign of the run: the chain's 7B and 3B, and each scenario's. This answers whether the fake
+    engine ever disagrees by chance, and how often.
+  - Extraction, read-only on the pod:
+
+```bash
+find /workspace/t3-tmp -path '*/qualification/capacity-*.json' -print0 | xargs -0 /opt/paper1-harness-venv/bin/python -c 'import json,sys; [print(p, json.load(open(p)).get("lambda_cap_hat_rps"), json.load(open(p)).get("replicate_relative_diff")) for p in sys.argv[1:]]' > /workspace/t3-evidence/replicate-diffs.txt
+```
+
+- **T4.** The section-12 unit tests (no skip) and post-checks, and the Mac-side steps C8R6–C8R7, as
+  in section 12.
+- **T5.** Any manual step not in this sheet or the guide is recorded as a finding. It is never a
+  silent workaround.
+
+**Evidence:** `docs/evidence/t9-2i-<run date>/`, a new bundle.
+
+**Verdict rule:**
+- T9 is green only if T1–T4 hold and no T5 finding blocks.
+- If T9 is green: the evidence folder, then the pilot-2 run table and budget caps for review.
+- **No A100 pod before that review.**
+
+## 14. T9 on image 2j (prepared 2026-11-27; runs only after the researcher's "go")
+
+This is section 13 with the changes below. The caps (checkpoint 6.6 h, hard cap 10 h), the stop rule and T1–T5 are unchanged.
+
+**Image and template:**
+- Image 2j: manifest `sha256:4def3ac2…a53ad`, release `044b1fd7…2eeb` (`docs/evidence/pass2j-build-2026-11/`).
+- The push, the `PUSH.md` and a template `paper1-harness-2j` follow the researcher's push approval.
+- Pushed 2026-11-27 (`docs/evidence/pass2j-build-2026-11/PUSH.md`): template `sy54lcl3fo` = `paper1-harness-2j`. Create commands as in section 13, with `"templateId": "sy54lcl3fo"`, volume `paper1-t9-2j-workspace`, pod `paper1-t9-2j-cpu`, B6 receipt from `pass2j-build-2026-11`.
+
+**Test bundle (X6):**
+
+```bash
+git archive "<commit>:research/paper1-stochastic-service-queueing" tests analysis configs docs/plans/2026-11-17-paper1-pilot-v4-stage-c-sign-helpers.sh | gzip -n > t3-tests.tgz
+```
+
+- It now carries `configs/`. Without it, `test_forced_error_rate_is_unresolved_through_the_real_runtime` failed on the 2i pod.
+- The same bundle was unpacked and collected in image 2j before the rental: 27 tests collected, 22 no-preflight tests passed.
+
+**Estimate commands:**
+- The chain passes `--release` to `estimate` (X1).
+- The operator guide's C7 does too.
+
+**Never set `T3_LOCAL_FAKE_HARDWARE` on a pod.**
+- `run-t3.sh` for 2j starts with `unset T3_LOCAL_FAKE_HARDWARE`, and the evidence records `env | grep T3_` (expected empty).
+- The seam refuses the switch when a Runpod marker (`RUNPOD_POD_ID`, `RUNPOD_POD_HOSTNAME`) is in its own environment or in PID 1's (`/proc/1/environ`, since a non-interactive SSH command does not inherit the container's environment). Reviewer A4; test `tests/test_local_fake_hardware_guard.py`.
+- It exists only for the local in-image check.
+- `run-t3.sh` does not set it.
+- On the pod, `shell-ulimit.txt` and the preflight report show the real vCPU, RAM and disk.
+
+**What the local check could not cover, and T9 must:**
+- the full chain past the mid-estimate fault;
+- the DISAGREE and PROBE_TIMEOUT scenarios;
+- the cap on the wire;
+- the estimate duration and the replicate differences.
+
+Under emulation on the Mac, one qualify failed the overhead-fidelity gate and one qualify server left a stale pid file. Both steps passed on the 2i pod. If either recurs on the pod, it is a T9 finding, not an emulation effect.
+
+**T6 (reviewer A1–A5 ruling, 2026-11-27): the fake-server stop log of the whole run.**
+- `run-t3.sh` ends with `python -m tests.t3_fake_vllm.server_stop_tally /workspace/t3-tmp /workspace/rehearsal`, written to `server-stop-tally.json`.
+- It reports: servers launched; servers that got a terminating signal and reached `finally_end`; servers that never reached `finally_end`; stale `server-<pid>.pid` files.
+- The chain's own SIGKILL stage kills one collect on purpose, then `stop-owned` stops its server. Servers of that stage are listed, not counted as an anomaly. Any other unfinished server or stale pid is.
+- **If a stale pid or a qualify fidelity failure occurs on the pod: no rerun.** Collect the logs (`server-events.jsonl`, `launch-*.json`, the stage logs) and report.
+
+## 15. T9b on image 2j (prepared 2026-11-28; runs only after the researcher's "go")
+
+Reviewer ruling 2026-11-28 (N5). Same image and template (`sy54lcl3fo`, `4def3ac2…`); the same pod type and volume as section 14. **What runs, in this order:**
+1. **Client-ceiling benchmark (N2, L1 dry run):** `python -m tests.t3_fake_vllm.client_ceiling --workdir /root/l1 --campaign-dir /workspace/l1-campaign` and the same with `--campaign-dir /root/l1-campaign` (the network volume and the container disk), 32 and 1 024 tokens, closed and open loop. Output kept as `ceiling-network-volume.json`, `ceiling-container-disk.json`.
+2. **The three estimate scenarios and the in-process forced-error test**, redesigned (N3: each measures the ceiling on its campaign disk at start and sizes its service time to need at most half of it; `scenario-ceiling.json` in the scenario logs):
+
+```bash
+/workspace/t3-venv/bin/pytest -q --tb=long -p no:cacheprovider -rfEs --gate --junitxml=/workspace/t3-evidence/junit.xml --basetemp=/root/t3-tmp tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py
+```
+
+   **Added by the ruling of 2026-11-28 (after N7):** step 1 runs on **both** disks and reports, for each, persist() median, p99 and max (`persist` block of the JSON; p99 and max added to `client_ceiling.persist_bench`), plus `findmnt -T` and `df -h` of each directory. Also on both disks, the N7 send-path tool at the measured disk speed (no added delay):
+   `PYTHONPATH=/opt/paper1/src:/workspace/t3:/workspace/t3/tests /workspace/t3-venv/bin/python docs/evidence/n7-persist-send-path-2026-11-28/n7_persist_on_send_path.py --root <dir>/n7 0`, giving `n7-network-volume.jsonl` and `n7-container-disk.jsonl`. These go in the pre-deletion checklist. About 8 more minutes.
+
+   `--basetemp` is on the **container disk** (`/root`, 80 GB), as a campaign is on an A100 pod's own disk; the N3 sizing would also keep it valid on the network volume, only slower. The full chain is not rerun (it passed in section 14).
+
+**Expected duration (inferred):** pod start and P2b–P5 about 15 min; benchmarks about 6 min; scenario file about 50 min (qualify fixture about 18 min, UNRESOLVED about 10, DISAGREE about 6, PROBE_TIMEOUT about 15); wrap-up about 10 min. **About 80 min.**
+
+**Caps (the researcher's rule of 2026-11-27):** checkpoint at 2 h (1.5 × expected, continue if logs advance); **hard cap 3 h** from pod RUNNING, about 3.9 USD at 1.28 USD/h, plus a few cents of volume. Expected cost about 1.7 USD.
+
+**Pod-side wrap-up** as in section 14 (`after-t3.sh`, 60 min self-stop if not copied, hard cap stop), with the pack list extended by the checklist below.
+
+**Pre-deletion checklist (N5).** Before `delete-pod`, every item is copied to the Mac and its SHA-256 matched there; the README lists each with its SHA:
+- `t3-evidence/` (pytest log, junit, rc, start/end, ulimit, env, unit tests, post-check output if any, T6 tally);
+- `ceiling-network-volume.json`, `ceiling-container-disk.json`, `n7-network-volume.jsonl`, `n7-container-disk.jsonl`, `findmnt`/`df` of both;
+- every scenario log under `t3-tmp/estimate-scenarios0/t3/logs/`, including `scenario-ceiling.json`;
+- every `qualification/` JSON and every `capacity-cl/*/rep*/` directory (bundle, observations, run-timings, generation-params, admission traces) of the scenario campaign and of the in-process test;
+- the fake-server record dirs (`server-events.jsonl`, `launch-*.json`, `injected-*.jsonl`);
+- P2b–P6 records (`pod/`).
+Prompt text is never copied: the traces and JSON were checked to carry none (`"prompt_text_stored": false`).
+
+**Verdict rule:** T9b is green when the three scenarios and the in-process test pass with their unchanged assertions, the benchmark JSON files are on the Mac with matched SHA, and T6 shows no unfinished server and no stale pid. **No A100 pod before T9b is reported.**
+
+### 15.1 Correction after T9b (2026-11-28)
+
+**The scenario campaign cannot be on the container disk.**
+- T9b ran with `--basetemp=/root/t3-tmp`. The production preflight refused it: `WORKSPACE_DISK_PROBE_FAILED, INSUFFICIENT_FREE_DISK`.
+- The campaign directory must be on the persistent `/workspace` mount (`nvidia_qualification.py:486-550`).
+- A rerun of the three scenarios uses `--basetemp=/workspace/t3-tmp`. N3 then sizes their service time from the network-volume ceiling (about 10 req/s, so about 3.2 s).
+
+**Expected time and caps for that rerun (inferred).**
+- Expected: pod start and P2b–P5 15 min; scenario file 2–2.5 h; wrap-up 10 min. About 2.7 h.
+- Checkpoint 4 h (1.5×). Hard cap 6 h.
+- At 0.88 USD/h (`cpu3m` 16) that is about 2.4 USD expected and 5.3 USD at the cap.
+
+**Before any rental:** a dry-run of the full scenario command in the 2j container on the Mac, not only step 1. The wrap-up's copy wait stays 60 min. The Mac copies as soon as `PACKED` appears.
+
+Evidence: `docs/evidence/t9b-2j-2026-11-28/`.
+
+## 16. T9 on the next image (D4 + D3 + R2; release ea14a2cf), prepared 2026-11-30, runs only after the researcher's "go"
+
+**Image and release (filled 2026-11-30, after the build):**
+- Image 2k, built 2026-11-30 from `022787e`: manifest `sha256:ff1e9ef0ec5bdddd726957a0c7e78f88d0db2cd20f98e097446822c155449528`. Release `ea14a2cf…24ff` (99 files), build code `b5ab83fe…`. Evidence: `docs/evidence/pass2k-build-2026-11/`.
+- **Pushed 2026-12-01** (`docs/evidence/pass2k-build-2026-11/PUSH.md`): the registry digest equals the build. Template **`w2dkxotzfs`** = `paper1-harness-2k`.
+- Pod and volume as in sections 13–14: `cpu3g`, 32 vCPU, Secure, EU-RO-1 first; a 200 GB STANDARD network volume at `/workspace`. Names `paper1-t9-2k-cpu` and `paper1-t9-2k-workspace`. Stock and price are read again at the "go".
+
+**One script set (`docs/evidence/t9-2k-dryrun-2026-11-30/scripts/`).**
+- Every command this T9 sends to the pod is in these files, so the dry-run and the pod run execute the same text:
+  - `t9-mac.sh` (Mac driver, one subcommand per step);
+  - `run-t9.sh` and `after-t9.sh` (pod, in tmux);
+  - `step1-bench.sh`, `t9_d4_extract.py`, and `lag_probe.py` (byte-identical to earlier T9s).
+- The scripts travel inside the test bundle. The pod runs them from `/workspace/t3/docs/evidence/t9-2k-dryrun-2026-11-30/scripts/`, and `p6` prints their SHA-256.
+- Mac side, with `T9_HOST`, `T9_PORT`, `T9_DIR`, `T9_NAME` set, the steps run in this order:
+  1. `bundle`, `p2b`, `p3`, `p4`, `p5`;
+  2. `p6`, with `T9_HARD_CAP_UTC` set to pod RUNNING + 10 h;
+  3. `status` (only after the chain's preflight, F1);
+  4. `copy`: waits for `PACKED`, copies the two archives and the rehearsal export, matches the SHA-256, then touches `COPIED`;
+  5. `mac-steps` (C8R6–C8R7);
+  6. then delete the pod and the volume, and read back that both are gone.
+
+**What `run-t9.sh` runs, in order:**
+1. Step 1: `client_ceiling` and the N7 tool on the network volume and on the container disk.
+2. The D4/D3 tests on Linux: the R3 sweep first, then every `test_d4_*` file and `test_d3_capacity_reason_order.py`.
+3. The T3 chain and the three scenarios under `--gate`, with `--basetemp=/workspace/t3-tmp` (§15.1).
+
+**What `after-t9.sh` runs:**
+- the §12 unit tests;
+- `t9_post_checks`;
+- the T6 tally;
+- the replicate diffs;
+- `t9_d4_extract.py`, which writes `d4-extract.json`;
+- packing, then a 60-min copy wait before `kill 1`.
+
+**Expected time and caps (inferred).**
+
+| Stage | Expected |
+|---|---|
+| P2b–P5 | 15 min |
+| Step 1 | 10 min |
+| D4/D3 tests | 15 min |
+| Chain | 140 min (as 2i/2j) |
+| Scenarios at their designed rate | 60 min |
+| Wrap-up | 15 min |
+| **Total** | **about 4.3 h** |
+
+- Checkpoint at 6.5 h (1.5×). Continue if the logs advance.
+- **Hard cap 10 h** from pod RUNNING. At 1.28 USD/h that is about 5.5 USD expected and 12.8 USD at the cap, plus a few cents for the volume.
+- Stop rule as in section 13: at the cap stop, never restart, and the result is INCONCLUSIVE.
+
+**Reviewer rulings of 2026-11-30 (relayed by the researcher):**
+1. **Poller read count: dropped for this T9; no source change.**
+   - Report instead, per qualification replicate (`d4-extract.json`, `per_replicate`):
+     - `live_stop.read_errors`;
+     - that `poller_join_timed_out` is absent;
+     - `d16_at_stop` against the target;
+     - the attempts used against the attempt budget and the completions;
+     - the share of time at c = 16.
+   - A read count in `live_stop` is recorded for the DEV image, as evidence only.
+2. **The p99 < 1 ms threshold** (`test_d4_send_path.py::test_slow_write_does_not_delay_sends`).
+   - The emulated dry-run result is accepted as an emulation baseline: 1.21 / 0.99 / 1.05 ms, 0 late sends, and lag during writes not above lag outside writes.
+   - If the threshold fails on the pod: no rerun and no reinterpretation. Report the late sends, the lag during against outside writes, the pod's `lag_probe` baseline and the host load. The reviewer decides.
+
+**Reviewer acceptance of the dry-run (2026-11-30)** as engineering evidence under emulation: image 2k, the in-image checks in both modes, the chain and the three scenarios, the Mac steps, and the fixes D1–D3. It does not replace T9. Push and T9 each wait for the researcher's approval.
+
+**Pod class.** If `cpu3g` at 32 vCPU is refused for capacity, a smaller class is allowed only if P2b shows at least 16 effective vCPU and 64 GB. Otherwise delete the pod at once and report.
+
+**Step 1 changed for M2 (fixed 2026-11-30, before any pod data):**
+- `client_ceiling` runs three times per disk, interleaved: network, container, network, container, network, container.
+- `ceiling_compare.py` writes `ceiling-compare.json`: per token count (32 and 1 024), each disk's runs, its median and spread, and the network-volume median against the container-disk median.
+- The N7 tool runs once per disk.
+- Step 1 now takes about 20 min, so the expected total is about 4.5 h. The caps are unchanged: checkpoint 6.5 h, hard cap 10 h.
+
+**T9 must show (reviewer, 2026-11-30):**
+- **M1.** N7 on the network volume: 0 late sends and lag p99 under 1 ms at 6.7 req/s. If it fails, the rule above applies: no rerun; the reviewer decides.
+- **M2.** Closed-loop ceiling, network volume against container disk, at 32 and at 1 024 tokens: three interleaved runs per disk, medians compared, spread reported. The acceptance is the signed 5 % on the medians.
+  - This procedure was fixed after the dry-run's single emulated runs (−7.7 % at 1 024 tokens, +3.7 % at 32) and before any pod data.
+  - If the medians still differ by more than 5 %: no rerun. Report where the time goes; the reviewer decides.
+- **M3.** The full chain and the three scenarios passed, not skipped; cap on the wire.
+- **M4.** For each estimate and each replicate:
+  - estimate duration against its limits;
+  - replicate differences;
+  - per replicate: `read_errors`, no `poller_join_timed_out`, `d16_at_stop` against the target, attempts used against needed, and the share of time at c = 16 (`d4-extract.json`, `per_replicate`).
+- **M5.** The R3 sweep and the T-D4 tests in the image, on native Linux.
+- **M6.**
+  - T6 stop tally, Linux unit tests and post-checks;
+  - `persist()` statistics on both disks (`ceiling-compare.json`, `persist`);
+  - `record_age_max_ms`;
+  - the `lag_probe` baseline.
+- **M7.** The Mac-side C8R6–C8R7. Every file of the pre-deletion checklist is copied and its SHA-256 checked before the pod is deleted.
+- **M8.** Any manual step outside the sheet is a finding.
+
+**Recorded for the DEV image (evidence only):** write `run-timings.json` on the unwinding path of an interrupted run where possible. In the dry-run, the runs ended by SIGTERM, SIGKILL and the `/metrics` fault had none.
+
+**After T9:** the evidence folder and the report to the reviewer. If T9 is green, the pilot-2 run table and budget caps go for review, with L1 as their first step.
+
+**Before the rental:** a dry-run of this whole section in the image container on the Mac, every command with its exact flags and paths. The renting rule of 2026-11-30 applies.
+- Dry-run of 2026-11-30: `docs/evidence/t9-2k-dryrun-2026-11-30/`.
+- The changed step 1 was run again in the same container (README there, "Step 1 rerun for M2").
+
+**Must-show at this T9:** the earlier list (T1–T6, cap on the wire, the Mac-side steps with the export copied before deletion), plus:
+- **Note §9 acceptance:**
+  - the N7 tool on the network volume: 0 late sends and dispatch lag p99 < 1 ms at 6.7 req/s (also at 4.3 and 4.6);
+  - the closed-loop ceiling on the network volume within 5 % of the container disk;
+  - `record_age_max_ms` per run;
+  - the full chain and the three estimate scenarios at their designed rate;
+  - cap on the wire, T6, and the Mac steps.
+- **The R3 sweep** (`tests/test_d4_r3_sweep.py`), run on Linux: all 8 paths.
+- **Per qualification replicate** (reviewer, 2026-11-30):
+  - the poller's read count and `live_stop.read_errors`, plus `poller_join_timed_out` if present;
+  - the share of time at c = 16, against the 0.62 of the 2j chain.
+
+### 16.1 The basetemp disk of every step (K5, reviewer ruling of 2026-12-02)
+
+T9 on image 2k ran the D4/D3 tests with `--basetemp=/workspace/t3-tmp-d4`, on the network volume. That choice was the script's; the sheet did not name it. Five tests failed there (T9 M5). K1–K4 (`docs/evidence/k1-k5-2026-12-02/`) showed that these five assume a fast `tmp_path`. They now carry `@pytest.mark.basetemp_disk("local")`. A probe in `tests/conftest.py` fails them in setup, with the measured persist time, when `tmp_path` is slower than 20 ms per persist (`tests/basetemp_disk.py`).
+
+| Step | Where (T9 script) | `--basetemp` | Disk | Need |
+|---|---|---|---|---|
+| p5: cgroup and mount probe tests | `t9-mac.sh p5` | `/workspace/t3-tmp-probe` | network volume | none; it probes `/workspace` on purpose |
+| 1: N7 tool and `client_ceiling` | `step1-bench.sh` | `/workspace/t9-disk`, `/root/t9-disk` | both | both by design (M1, M2) |
+| 2: D4/D3 tests | `run-t9.sh` | was `/workspace/t3-tmp-d4`; **next run: `/root/t3-tmp-d4`** | **container disk** | five tests need a local disk (marker); the other tests passed on both disks |
+| 3: T3 chain and three scenarios, `--gate` | `run-t9.sh` | `/workspace/t3-tmp` | network volume | by design: the campaign is on `/workspace` as the preflight requires; N3 sizes the fake service time from that ceiling (§15.1) |
+| after-T9 unit tests | `after-t9.sh` | `/workspace/t3-tmp-unit` | network volume | none (passed on it in T9) |
+| post-checks | `after-t9.sh` | `/workspace/t3-tmp` | network volume | reads step 3's output where it is |
+
+Rules from now on:
+- Every pytest step in a sheet names its `--basetemp` and the disk under it.
+- A test that needs a local disk carries the marker. On a slow disk it fails in setup with the measured value, never with another signature.
+- The T9 scripts under `docs/evidence/t9-2k-dryrun-2026-11-30/scripts/` are evidence and stay unchanged. The next script set (the pilot-2 rental-day dry-run, run-table item 8) uses `/root/t3-tmp-d4` for step 2.

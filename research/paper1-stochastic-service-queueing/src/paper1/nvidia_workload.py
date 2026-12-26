@@ -23,6 +23,9 @@ from types import MappingProxyType
 from typing import Literal
 
 from paper1.nvidia_contract import (
+    MIX1_OUTPUT_CAP,  # noqa: F401 (re-exported: nvidia_workload.MIX1_OUTPUT_CAP)
+    MIX1_REQUIRED_MARKS,
+    V3_MIX1_MARKS,
     V3_SCHEMA_VERSION,
     V4_SCHEMA_VERSION,
     ArrivalMode,
@@ -49,7 +52,10 @@ _TASK_CLASSES: tuple[TaskClass, ...] = (
     "TEXT_CONTINUATION",
 )
 _SPLITS = ("TRAIN", "SELECTION", "FINAL", "WARMUP")
-_MIX_MARKS = ((64, 32), (256, 128), (1024, 256), (4096, 512))
+# Campaign v4 MIX1 marks: one output cap for all four L bins (signed uniform-cap amendment A1,
+# 2026-11-25). The v1-v3 paths (synthetic bank, family-weighted MIX1/MIX2) keep their own marks.
+_MIX_MARKS = MIX1_REQUIRED_MARKS
+_MIX_MARKS_V3 = V3_MIX1_MARKS
 _VARIANTS_PER_CLASS = 8
 _MAX_CONTENT_REPETITIONS = 8192
 _OPEN_MODES = frozenset(
@@ -574,10 +580,10 @@ def _load_mix1_weights(
         raise ValueError(f"{_MIX1_WEIGHTS_NAME}: labels_sha256 does not match the manifest")
     _require_dict(body.get("family_shares_pool"), f"{_MIX1_WEIGHTS_NAME} family_shares_pool")
     marks = _require_dict(body.get("marks"), f"{_MIX1_WEIGHTS_NAME} marks")
-    expected = {f"{target}|{out}" for target, out in _MIX_MARKS}
+    expected = {f"{target}|{out}" for target, out in _MIX_MARKS_V3}
     if set(marks) != expected:
         raise ValueError(f"{_MIX1_WEIGHTS_NAME}: marks must be exactly {sorted(expected)}")
-    for target, out in _MIX_MARKS:
+    for target, out in _MIX_MARKS_V3:
         mark = f"{target}|{out}"
         weights = _require_dict(marks[mark], f"{_MIX1_WEIGHTS_NAME} mark {mark}")
         non_empty = {f for f in _SLICE_FAMILIES if (f, target) not in empty}
@@ -1294,7 +1300,7 @@ def _select_mix_v2(
     family_rng = random.Random(_seed(run.run_id, phase, "mix-family"))
     pointers: dict[tuple[str, int], int] = {}
     while True:
-        target, output = _mark_for(run, mark_rng)
+        target, output = _mark_for(run, mark_rng, _MIX_MARKS_V3)
         mark = weights[f"{target}|{output}"]
         families = sorted(mark)
         family = family_rng.choices(families, weights=[mark[f] for f in families], k=1)[0]
@@ -2930,7 +2936,7 @@ def _iter_attempt_rows(
         cumulative = 0.0
         split = run.split.value if phase == "MEASUREMENT" else "WARMUP"
         for index, (task_class, variant_index) in enumerate(assignments):
-            input_tokens, output_max = _mark_for(run, mark_rng)
+            input_tokens, output_max = _mark_for(run, mark_rng, _MIX_MARKS_V3)
             prompt_id, variant_id = prompt_lookup[
                 (run.model_id, split, task_class, input_tokens, variant_index)
             ]
@@ -3134,19 +3140,24 @@ def _concrete_schedule_row(
     }
 
 
-def _mark_for(run: RunPlan, rng: random.Random) -> tuple[int, int]:
+def _mark_for(
+    run: RunPlan, rng: random.Random, marks: Sequence[tuple[int, int]]
+) -> tuple[int, int]:
+    """The run's fixed (L, output) pair, else a mark drawn uniformly from ``marks``."""
     if run.input_tokens is not None and run.output_max_tokens is not None:
         return run.input_tokens, run.output_max_tokens
-    return _MIX_MARKS[rng.randrange(len(_MIX_MARKS))]
+    return marks[rng.randrange(len(marks))]
 
 
 def _targets_for_run(run: RunPlan) -> tuple[int, ...]:
-    return (run.input_tokens,) if run.input_tokens is not None else tuple(mark[0] for mark in _MIX_MARKS)
+    """v1 synthetic bank only (keeps the v1-v3 marks)."""
+    return (run.input_tokens,) if run.input_tokens is not None else tuple(mark[0] for mark in _MIX_MARKS_V3)
 
 
 def _outputs_for_target(campaign: CampaignConfig, target: int) -> tuple[int, ...]:
+    """v1 synthetic bank only (keeps the v1-v3 marks)."""
     values = [run.output_max_tokens for run in expand_runs(campaign) if run.input_tokens == target]
-    values.extend(output for input_tokens, output in _MIX_MARKS if input_tokens == target)
+    values.extend(output for input_tokens, output in _MIX_MARKS_V3 if input_tokens == target)
     return tuple(value for value in values if value is not None)
 
 
@@ -3635,6 +3646,17 @@ def build_prompt_bank_v4(assets: SliceAssetsV4, *, output_max_by_l: Mapping[int,
     return rows
 
 
+def check_mix1_context(l_upper: int, cap: int, max_model_len: int) -> None:
+    """Refuse a MIX1 mark whose longest prompt (the upper edge of its L bin) plus its output cap
+    does not fit ``max_model_len`` (signed uniform-cap amendment A1, 2026-11-25)."""
+    total = int(l_upper) + int(cap)
+    if total > int(max_model_len):
+        raise ValueError(
+            f"MIX1_CONTEXT_EXCEEDS_MAX_MODEL_LEN: L bin upper edge {l_upper} + output cap {cap} "
+            f"= {total} > max_model_len {max_model_len}"
+        )
+
+
 def _select_mix_label_free(
     run: RunPlan, ctx: _V3Context, *, phase: str, split: str
 ) -> Iterator[tuple[str, int]]:
@@ -3643,7 +3665,7 @@ def _select_mix_label_free(
     mark_rng = random.Random(_seed(run.run_id, phase, "mix-marks"))
     pointers: dict[int, int] = {}
     while True:
-        target, output = _mark_for(run, mark_rng)
+        target, output = _mark_for(run, mark_rng, _MIX_MARKS)
         ids = _cell_ids_v2(ctx, _LABEL_FREE_KEY, target, split, run)
         position = pointers.get(target, 0)
         pointers[target] = position + 1
@@ -3806,6 +3828,13 @@ def _build_assets_v4(
     del tokenizers
     tokenizer_equivalent = _tokenizer_equivalent_v2(snapshot_inputs)
     assets = load_slice_assets_v4(slice_dir)
+    l_bins = assets.manifest["l_bins"]
+    for target, cap in _MIX_MARKS:
+        check_mix1_context(
+            l_upper=int(l_bins[str(target)][1]),
+            cap=cap,
+            max_model_len=config.campaign.serving.max_model_len,
+        )
     ctx, full_rows, prompt_rows, dropped_per_cell, replacements = _context_v4(
         config.campaign, assets, runs, dropped_prompt_ids
     )

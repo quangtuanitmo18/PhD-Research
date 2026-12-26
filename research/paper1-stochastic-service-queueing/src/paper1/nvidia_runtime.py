@@ -4,7 +4,7 @@ Implements Task T2 requirements:
 - Pure module import with zero live side effects or implicit backend selection.
 - Shared monotonic `BudgetWatchdog` measuring elapsed time across `startup`, `warmup`,
   `drain`, `dispatch`, `await`, and `stage_boundary`, bounding nominal timeouts
-  (`request=300s`, `drain=600s`, `warmup=1800s`, `startup=600s`) by the remaining
+  (`request=300s`, `drain=600s`, `warmup=3600s`, `startup=600s`) by the remaining
   campaign time and USD ceilings.
 - Persistent cumulative budget accounting (`manifest/budget-usage.json` and
   `manifest/campaign-ledger.json`) across resumes and harness restarts, using an
@@ -34,6 +34,8 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -44,9 +46,12 @@ if TYPE_CHECKING:
     from paper1.nvidia_contract import RunPlan
 from paper1 import nvidia_raw_evidence as _raw_evidence
 from paper1.backends.base import SEND_GATE, SendGate
+from paper1.budget_writer import KIND_NOW, KIND_NOW_IN_CALLER, KIND_WRITER, BudgetRecordWriter
+from paper1.generation_evidence import GENERATION_PARAMS_SCHEMA
 from paper1.nvidia_evidence import (
     is_sha256_hex,
     load_consumed_authorizations,
+    read_host_cpu,
     require_sha256_hex,
     resolve_campaign_dir,
     validate_approvals,
@@ -57,7 +62,7 @@ from paper1.nvidia_evidence import (
 
 NOMINAL_REQUEST_TIMEOUT_S: float = 300.0
 NOMINAL_DRAIN_TIMEOUT_S: float = 600.0
-NOMINAL_WARMUP_TIMEOUT_S: float = 1800.0
+NOMINAL_WARMUP_TIMEOUT_S: float = 3600.0  # by the signed uniform-cap amendment B3 (2026-11-25)
 NOMINAL_STARTUP_TIMEOUT_S: float = 600.0
 
 LAUNCHER_LOCK_SCHEMA_V2 = "paper1-nvidia-launcher-lock-v2"
@@ -125,6 +130,13 @@ def received_terminating_signal() -> int | None:
     The run loop checks it at each run boundary: a SignalTerminated swallowed by some cleanup code must
     still stop the campaign before the next run starts."""
     return _RECEIVED_TERMINATING_SIGNALS[0] if _RECEIVED_TERMINATING_SIGNALS else None
+
+
+def _interrupt_exception(signum: int | None) -> KeyboardInterrupt:
+    """D4 regression fix (2026-11-30): the exception a request cancelled by an interrupt raises. A
+    terminating signal gives SignalTerminated (recorded as SIGNAL_TERMINATED), anything else a plain
+    KeyboardInterrupt (INTERRUPTED_DURING_COLLECTION); never a BudgetExceededError."""
+    return SignalTerminated(signum) if signum is not None else KeyboardInterrupt()
 
 
 @contextmanager
@@ -212,8 +224,13 @@ def _register_unconfirmed_worker(
 def _has_active_unconfirmed_workers(
     campaign_id: str,
     campaign_dir: Path | None = None,
+    *,
+    key: str | None = None,
 ) -> bool:
-    key = _unconfirmed_worker_key(campaign_id, campaign_dir)
+    """``key``: a precomputed ``_unconfirmed_worker_key`` (the watchdog resolves its directory once, so
+    the per-request check does no filesystem I/O; D4 R-D4.1)."""
+    if key is None:
+        key = _unconfirmed_worker_key(campaign_id, campaign_dir)
     with _UNCONFIRMED_WORKERS_LOCK:
         live = [t for t in _ACTIVE_UNCONFIRMED_WORKERS.get(key, []) if t.is_alive()]
         _ACTIVE_UNCONFIRMED_WORKERS[key] = live
@@ -301,6 +318,10 @@ class WatchdogCancellationToken:
         self.engine_stopped_confirmed: bool = False
         self.cancel_callbacks_succeeded: bool = True
         self.cooperative_used: bool = False
+        # D4 regression fix: set by BudgetWatchdog.interrupt_active_worker BEFORE cancel_event, so that a
+        # cancellation it caused is told apart from a watchdog (budget) cancellation.
+        self.interrupted: bool = False
+        self.interrupt_signum: int | None = None
 
     def mark_cooperative_handler_bound(self) -> None:
         with self._lock:
@@ -980,6 +1001,8 @@ class BudgetWatchdog:
     ) -> None:
         self.campaign_id = validate_campaign_id(campaign_id)
         self.campaign_dir = Path(campaign_dir)
+        # D4 R-D4.1 (fix round 1, I2): resolved once here, never on the request path
+        self._unconfirmed_key = _unconfirmed_worker_key(self.campaign_id, self.campaign_dir)
         self.authorization_sha256 = require_sha256_hex(
             authorization_sha256,
             field_name="authorization_sha256",
@@ -1033,11 +1056,51 @@ class BudgetWatchdog:
         self.engine_quiescence_confirmed: bool = True
         self.unsafe_unconfirmed_stop: bool = False
         self.unconfirmed_stop_reason: str | None = None
+        # Ruling R18 on run-limits L9: every unsafe stop gets its own identity when it is marked; a
+        # resolution record binds to it. Persisted next to unconfirmed_stop_reason, cleared with the flags.
+        self.unconfirmed_stop_id: str | None = None
+        # Run-limits record L8.3: a finished stage found over its cap only at the final check keeps its
+        # result; the overrun is recorded here, under this authorization (``record_budget_overrun``).
+        self.budget_overrun: dict[str, Any] | None = None
         self._lock = threading.RLock()
+        # (start_ns, duration_ns) of each persist() call, drained per run (diagnostic evidence only)
+        self._persist_timings: list[tuple[int, int]] = []
+        self._persist_timings_dropped = 0
+        self._persist_timings_lock = threading.Lock()
+        # D4 (signed note 2026-11-28, §3.2): the snapshot of the last completed write (persist_now's result)
+        self._last_written_snapshot: dict[str, object] | None = None
+        # D4 regression fix (2026-11-30): the workers of run_with_timeout calls still running, outermost
+        # first. Before, one slot held the LAST one, so an interrupt waited on the innermost (per-request)
+        # worker, not on the run's. An entry leaves when its worker ends, or when the watchdog abandons a
+        # timed-out worker. Memory only, under its own lock (no file I/O under it).
+        self._active_workers: list[tuple[Any, ...]] = []
+        self._active_workers_lock = threading.Lock()
+        # (signum or None, ident of the interrupting thread) while an interrupted run's workers still run
+        self._pending_interrupt: tuple[int | None, int] | None = None
+        self._closed = False
         self.cumulative_elapsed_seconds = self._load_persisted_elapsed_seconds(
             recover_uncheckpointed=True
         )
         self._init_authorization_scope()
+        self._start_writer()
+
+    def _start_writer(self) -> None:
+        """D4 §3.2: one ``paper1-budget-writer`` daemon thread per watchdog, started with it.
+
+        The thread reaches the watchdog only through a weak reference, so a watchdog nobody holds is
+        collected and its thread stopped (no final write: nothing was asked of it)."""
+        method_ref = weakref.WeakMethod(self._write_once)
+
+        def write_once() -> None:
+            method = method_ref()
+            if method is not None:
+                method()
+
+        writer = BudgetRecordWriter(write_once, clock=time.perf_counter_ns, name="paper1-budget-writer")
+        self._writer = writer
+        writer.start()
+        # Never blocks (fix round 1, M1): the GC may run this on the writer thread while it holds _cond.
+        weakref.finalize(self, writer.request_stop_nowait)
 
     def _init_authorization_scope(self) -> None:
         """Signed budget-scope note (2026-11-23), B1/B3: each authorization's cap counts only the time
@@ -1049,6 +1112,9 @@ class BudgetWatchdog:
         at restart belongs to the authorization that was running, i.e. the one the file names."""
         persisted_cum = 0.0
         file_sha: str | None = None
+        file_rate: float | None = None
+        file_quantum = 0.0
+        file_reserve = 0.0
         block: dict[str, Any] = {}
         if self.usage_path.is_file() and not self.usage_path.is_symlink():
             with suppress(OSError, ValueError):
@@ -1056,6 +1122,14 @@ class BudgetWatchdog:
                 if type(loaded) is dict:
                     persisted_cum = float(loaded.get("cumulative_elapsed_seconds") or 0.0)
                     file_sha = loaded.get("authorization_sha256")
+                    def _num(key: str) -> float | None:
+                        value = loaded.get(key)
+                        ok = type(value) in (int, float) and math.isfinite(value) and value >= 0
+                        return float(value) if ok else None
+
+                    file_rate = _num("hourly_rate_usd") or None  # a zero rate is no rate
+                    file_quantum = _num("billing_quantum_seconds") or 0.0
+                    file_reserve = _num("storage_reserve_usd") or 0.0
                     raw_block = loaded.get("by_authorization")
                     if type(raw_block) is dict:
                         block = {
@@ -1068,8 +1142,18 @@ class BudgetWatchdog:
         if file_sha and recovered_delta > 0.0:
             entry = block.setdefault(str(file_sha), {"elapsed_seconds": 0.0})
             entry["elapsed_seconds"] = float(entry["elapsed_seconds"]) + recovered_delta
+            if file_rate is not None:
+                # Run-limits record L8.4: the recovered seconds are billed too. Before, the entry kept
+                # the USD of its last persist (rental 1, ``3cf2a43c…``: 3767 s at 0.0006 USD).
+                elapsed = float(entry["elapsed_seconds"])
+                billed = elapsed
+                if file_quantum > 0.0 and elapsed > 0.0:
+                    billed = math.ceil((elapsed - 1e-12) / file_quantum) * file_quantum
+                entry["estimated_usd"] = round(file_reserve + file_rate * (max(0.0, billed) / 3600.0), 6)
         own = block.pop(self.authorization_sha256, None)
         self._authorization_base_elapsed = float(own["elapsed_seconds"]) if own else 0.0
+        if own and type(own.get("budget_overrun")) is dict:
+            self.budget_overrun = dict(own["budget_overrun"])  # L8.3: an overrun on record stays on record
         self._campaign_base_elapsed = float(self.cumulative_elapsed_seconds)
         self._other_authorizations = block
 
@@ -1111,17 +1195,30 @@ class BudgetWatchdog:
     ) -> None:
         """Mark the watchdog as having an unconfirmed stop (worker still alive or server still busy)."""
         with self._lock:
+            was_unsafe = bool(self.unsafe_unconfirmed_stop)
             self.stop_confirmed = bool(worker_stopped and engine_quiescent)
             self.engine_quiescence_confirmed = bool(engine_quiescent)
             self.unsafe_unconfirmed_stop = not self.stop_confirmed
             self.unconfirmed_stop_reason = None if self.stop_confirmed else str(reason)
+            if self.stop_confirmed:
+                self.unconfirmed_stop_id = None
+            elif not (was_unsafe and self.unconfirmed_stop_id):
+                # A new stop (R18). A re-mark of the stop already open (CLEANUP_IN_PROGRESS, then the
+                # final reason) keeps its id.
+                self.unconfirmed_stop_id = uuid.uuid4().hex
 
     def _quarantine_lock_if_present(
         self,
         saved_lock: Mapping[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        """Persist `unsafe_unconfirmed_stop = True` into `launcher.lock.json` before/after cleanup."""
+        """Persist `unsafe_unconfirmed_stop = True` into `launcher.lock.json` before/after cleanup.
+
+        D4 (note 2026-11-28 §2.2, Q4): the watchdog lock only for reading the flags (memory); the file I/O
+        runs outside it, serialized with the clear below by ``_LAUNCHER_LOCK_QUARANTINE_IO_LOCK``."""
         with self._lock:
+            quiescence_confirmed = bool(self.engine_quiescence_confirmed)
+            stop_reason = self.unconfirmed_stop_reason
+        with _LAUNCHER_LOCK_QUARANTINE_IO_LOCK:
             target_payload: dict[str, Any] | None = None
             if self.lock_path.is_file() and not self.lock_path.is_symlink():
                 with suppress(OSError, ValueError):
@@ -1134,9 +1231,9 @@ class BudgetWatchdog:
                 return None
             snapshot_before = dict(target_payload) if saved_lock is None else dict(saved_lock)
             target_payload["stop_confirmed"] = False
-            target_payload["engine_quiescence_confirmed"] = bool(self.engine_quiescence_confirmed)
+            target_payload["engine_quiescence_confirmed"] = quiescence_confirmed
             target_payload["unsafe_unconfirmed_stop"] = True
-            target_payload["unconfirmed_stop_reason"] = self.unconfirmed_stop_reason
+            target_payload["unconfirmed_stop_reason"] = stop_reason
             with suppress(OSError):
                 _write_atomic_json(self.lock_path, target_payload)
             return snapshot_before
@@ -1145,8 +1242,9 @@ class BudgetWatchdog:
         self,
         saved_lock: Mapping[str, Any] | None = None,
     ) -> None:
-        """Clear pre-cleanup quarantine markers on `launcher.lock.json` once stop is confirmed."""
-        with self._lock:
+        """Clear pre-cleanup quarantine markers on `launcher.lock.json` once stop is confirmed. File I/O only,
+        outside the watchdog lock (D4 note §2.2, Q4)."""
+        with _LAUNCHER_LOCK_QUARANTINE_IO_LOCK:
             if not self.lock_path.is_file() or self.lock_path.is_symlink():
                 return
             with suppress(OSError, ValueError):
@@ -1173,7 +1271,8 @@ class BudgetWatchdog:
             self.engine_quiescence_confirmed = True
             self.unsafe_unconfirmed_stop = False
             self.unconfirmed_stop_reason = None
-        self.persist()
+            self.unconfirmed_stop_id = None
+        self.persist_now()
 
     def require_stop_confirmed(self, phase: str) -> None:
         """Fail closed if a previous timeout/stop was never confirmed stopped."""
@@ -1182,8 +1281,12 @@ class BudgetWatchdog:
                 self.unsafe_unconfirmed_stop
                 or not self.stop_confirmed
                 or not self.engine_quiescence_confirmed
-                or _has_active_unconfirmed_workers(self.campaign_id, self.campaign_dir)
+                or _has_active_unconfirmed_workers(
+                    self.campaign_id, self.campaign_dir, key=getattr(self, "_unconfirmed_key", None)
+                )
             ):
+                if not self.unsafe_unconfirmed_stop:
+                    self.unconfirmed_stop_id = uuid.uuid4().hex  # R18: a stop first marked here
                 self.stop_confirmed = False
                 self.unsafe_unconfirmed_stop = True
                 if not self.unconfirmed_stop_reason:
@@ -1236,6 +1339,7 @@ class BudgetWatchdog:
         usage_last_clock: float | None = None
         usage_session_id: str | None = None
         usage_unconfirmed: bool | None = None
+        usage_payload: dict[str, Any] | None = None
         if self.usage_path.exists() or self.usage_path.is_symlink():
             if self.usage_path.is_symlink() or not self.usage_path.is_file():
                 raise ValueError(f"corrupted or non-regular budget-usage.json at {self.usage_path}")
@@ -1245,6 +1349,7 @@ class BudgetWatchdog:
                 raise ValueError(f"corrupted budget-usage.json at {self.usage_path}: {exc}") from exc
             if type(loaded) is not dict:
                 raise ValueError(f"corrupted budget-usage.json at {self.usage_path}: must be a JSON object")
+            usage_payload = loaded
             if loaded.get("schema_version") != BUDGET_USAGE_SCHEMA_V2:
                 raise ValueError(f"corrupted budget-usage.json at {self.usage_path}: invalid schema_version")
             if loaded.get("campaign_id") != self.campaign_id:
@@ -1286,23 +1391,27 @@ class BudgetWatchdog:
             if raw_phases is not None:
                 if type(raw_phases) is not dict:
                     raise ValueError(f"corrupted phase_checks in {self.usage_path}")
-                for k, v in raw_phases.items():
-                    if k in self.phase_checks:
-                        if type(v) is not int or v < 0:
-                            raise ValueError(f"corrupted phase_checks[{k!r}] in {self.usage_path}")
-                        self.phase_checks[k] = max(self.phase_checks[k], v)
+                with self._lock:  # D4: the reload may run on the writer thread; memory only under the lock
+                    for k, v in raw_phases.items():
+                        if k in self.phase_checks:
+                            if type(v) is not int or v < 0:
+                                raise ValueError(f"corrupted phase_checks[{k!r}] in {self.usage_path}")
+                            self.phase_checks[k] = max(self.phase_checks[k], v)
             usage_unconfirmed = (
                 bool(loaded.get("unsafe_unconfirmed_stop", False))
                 or (loaded.get("stop_confirmed") is False)
                 or (loaded.get("engine_quiescence_confirmed") is False)
             )
             if usage_unconfirmed and recover_uncheckpointed:
-                self.stop_confirmed = bool(loaded.get("stop_confirmed", False))
-                self.engine_quiescence_confirmed = bool(loaded.get("engine_quiescence_confirmed", True))
-                self.unsafe_unconfirmed_stop = True
-                self.unconfirmed_stop_reason = str(
-                    loaded.get("unconfirmed_stop_reason") or "UNCONFIRMED_STOP_PERSISTED"
-                )
+                with self._lock:
+                    self.stop_confirmed = bool(loaded.get("stop_confirmed", False))
+                    self.engine_quiescence_confirmed = bool(loaded.get("engine_quiescence_confirmed", True))
+                    self.unsafe_unconfirmed_stop = True
+                    self.unconfirmed_stop_reason = str(
+                        loaded.get("unconfirmed_stop_reason") or "UNCONFIRMED_STOP_PERSISTED"
+                    )
+                    raw_id = loaded.get("unconfirmed_stop_id")
+                    self.unconfirmed_stop_id = raw_id if type(raw_id) is str and raw_id else None
 
         ledger_elapsed: float | None = None
         ledger_last_clock: float | None = None
@@ -1371,10 +1480,13 @@ class BudgetWatchdog:
             if ledger_unconfirmed:
                 # Signed note 2026-11-21 (U4, U7): the ledger keeps the flag as history; a valid
                 # resolution record proves the stop, so it no longer quarantines this watchdog.
+                # Run-limits record L9: valid only for the stop it resolves. An unconfirmed flag in
+                # budget-usage.json must name that same stop, else it is a new one and stays quarantined.
                 from paper1.nvidia_campaign import valid_unconfirmed_stop_resolution
 
                 if type(ledger) is dict and valid_unconfirmed_stop_resolution(
-                    self.campaign_dir, self.campaign_id, ledger
+                    self.campaign_dir, self.campaign_id, ledger,
+                    usage=usage_payload if usage_unconfirmed else None,
                 ):
                     ledger_unconfirmed = False
             if ledger_unconfirmed:
@@ -1383,21 +1495,31 @@ class BudgetWatchdog:
                         f"budget-usage.json claims clean stop while campaign-ledger.json at {self.ledger_path} "
                         "records unsafe_unconfirmed_stop"
                     )
-                self.stop_confirmed = False
-                self.engine_quiescence_confirmed = bool(
-                    ledger.get(
-                        "engine_quiescence_confirmed",
-                        (budget_block or {}).get("engine_quiescence_confirmed", False)
-                        if type(budget_block) is dict
-                        else False,
+                with self._lock:  # D4: memory only (the reload may run on the writer thread)
+                    self.stop_confirmed = False
+                    self.engine_quiescence_confirmed = bool(
+                        ledger.get(
+                            "engine_quiescence_confirmed",
+                            (budget_block or {}).get("engine_quiescence_confirmed", False)
+                            if type(budget_block) is dict
+                            else False,
+                        )
                     )
-                )
-                self.unsafe_unconfirmed_stop = True
-                self.unconfirmed_stop_reason = str(
-                    ledger.get("unconfirmed_stop_reason")
-                    or (budget_block.get("unconfirmed_stop_reason") if type(budget_block) is dict else None)
-                    or "UNCONFIRMED_STOP_IN_LEDGER"
-                )
+                    # Final review I3 (L9, ruling R18): a watchdog already unsafe with a stop id (loaded from
+                    # budget-usage.json, or marked in this process) keeps that stop. The ledger may still name
+                    # an older stop that has a valid record; taking its reason and id here would turn the new
+                    # stop into the resolved one, and the old record would then validate it.
+                    keep_own = bool(self.unsafe_unconfirmed_stop and self.unconfirmed_stop_id)
+                    self.unsafe_unconfirmed_stop = True
+                    if not keep_own:
+                        self.unconfirmed_stop_reason = str(
+                            ledger.get("unconfirmed_stop_reason")
+                            or (budget_block.get("unconfirmed_stop_reason") if type(budget_block) is dict else None)
+                            or "UNCONFIRMED_STOP_IN_LEDGER"
+                        )
+                        raw_id = ledger.get("unconfirmed_stop_id") or (
+                            budget_block.get("unconfirmed_stop_id") if type(budget_block) is dict else None)
+                        self.unconfirmed_stop_id = raw_id if type(raw_id) is str and raw_id else None
 
         if ledger_has_history and usage_elapsed is None:
             raise ValueError(
@@ -1523,6 +1645,8 @@ class BudgetWatchdog:
                         "estimated_usd": round(self.authorization_estimated_usd, 6),
                         "max_seconds": self.max_seconds,
                         "max_usd": self.max_usd,
+                        # L8.3: present only after a kept overrun, so other files are unchanged
+                        **({"budget_overrun": dict(self.budget_overrun)} if self.budget_overrun else {}),
                     },
                 },
                 "remaining_seconds": round(max(0.0, self._authorization_remaining_seconds()), 6),
@@ -1531,22 +1655,140 @@ class BudgetWatchdog:
                 "engine_quiescence_confirmed": bool(self.engine_quiescence_confirmed),
                 "unsafe_unconfirmed_stop": bool(self.unsafe_unconfirmed_stop),
                 "unconfirmed_stop_reason": self.unconfirmed_stop_reason,
+                "unconfirmed_stop_id": self.unconfirmed_stop_id,
                 "provider_billing_stopped_by_harness": False,
                 "cost_model_note": "upper_estimate_only_does_not_stop_provider_pod_billing",
             }
 
     def persist(self) -> dict[str, object]:
-        with self._lock:
+        """Kept for every existing caller: ``persist_now()``."""
+        return self.persist_now()
+
+    def _require_watchdog_lock_not_held(self, what: str) -> None:
+        lock = getattr(self, "_lock", None)
+        if lock is not None and lock._is_owned():
+            # The write takes the watchdog lock for its merge and snapshot (D4 §3.2 step 3), possibly on
+            # the writer thread: waiting for it while holding the lock would deadlock until the timeout.
+            raise RuntimeError(f"{what} called while holding the watchdog lock (D4 §3.2)")
+
+    def persist_now(self) -> dict[str, object]:
+        """D4 §3.1, synchronous: the record is on disk when this returns. Returns the snapshot written
+        (by this request's write, or by a later one that finished first)."""
+        self._require_watchdog_lock_not_held("persist_now()")
+        writer: BudgetRecordWriter | None = getattr(self, "_writer", None)
+        if writer is None:
+            self._write_once()  # a watchdog built without __init__ (tests): write in the caller
+        else:
+            writer.write_now()
+        snap = self._last_written_snapshot
+        if snap is None:  # unreachable: a completed write always stores its snapshot
+            raise RuntimeError("budget record write finished without a snapshot")
+        return snap
+
+    def persist_soon(self) -> None:
+        """D4 §3.1, deferred: mark the record dirty for the writer. Memory only, no I/O."""
+        writer: BudgetRecordWriter | None = getattr(self, "_writer", None)
+        if writer is None or writer.stop_requested:
+            # no writer (a watchdog built without __init__), or after close(): nobody would write a
+            # dirty record, so write it now in the caller (kind now_in_caller; fix round 1, M4)
+            self.persist_now()
+            return
+        writer.mark_dirty()
+
+    def close(self) -> None:
+        """A final ``persist_now()``, then the writer stops. Idempotent; a failed final write is retried
+        by the next call."""
+        if getattr(self, "_closed", False):
+            return
+        self._require_watchdog_lock_not_held("close()")
+        writer: BudgetRecordWriter | None = getattr(self, "_writer", None)
+        if writer is None:
+            self.persist_now()
+        else:
+            writer.stop(final_write=True)
+        self._closed = True
+
+    def drain_writer_stats(self) -> dict[str, Any]:
+        """This run's writer evidence for run-timings v2 (D4 §7), then reset. Drain before ``close()``."""
+        writer: BudgetRecordWriter | None = getattr(self, "_writer", None)
+        if writer is None:
+            return _empty_writer_stats()
+        raw = writer.drain_stats()
+        stats = _empty_writer_stats()
+        by_kind = stats["by_kind"]
+        for _start, duration, kind in raw["durations_ns"]:
+            row = by_kind.setdefault(kind, {"count": 0, "total_ns": 0, "max_ns": None})
+            row["count"] += 1
+            row["total_ns"] += int(duration)
+            row["max_ns"] = int(duration) if row["max_ns"] is None else max(row["max_ns"], int(duration))
+        for key in ("record_age_max_ms", "writes_coalesced", "writer_errors", "writer_error_first",
+                    "writer_error_last", "writer_dead"):
+            stats[key] = raw[key]
+        return stats
+
+    def drain_persist_timings(self) -> tuple[list[tuple[int, int]], int]:
+        """The recorded (start_ns, duration_ns) calls since the last drain, and how many were dropped."""
+        with getattr(self, "_persist_timings_lock", _PERSIST_TIMINGS_FALLBACK_LOCK):
+            calls = getattr(self, "_persist_timings", [])
+            dropped = getattr(self, "_persist_timings_dropped", 0)
+            self._persist_timings = []
+            self._persist_timings_dropped = 0
+        return calls, dropped
+
+    def _write_once(self) -> None:
+        """One write, D4 §3.2 steps 2-4 (the writer owns step 1, ``_write_lock``, and step 5, stats).
+
+        Runs on the writer thread or in a ``persist_now()`` caller when the writer is not alive. It never
+        takes ``_write_lock``, never waits for a write, and holds the watchdog lock only for the merge
+        and the snapshot (memory). Each call is timed for run-timings (v1 ``calls``)."""
+        t0 = time.perf_counter_ns()
+        try:
             if self.usage_path.is_symlink() or (self.usage_path.exists() and not self.usage_path.is_file()):
                 raise ValueError(f"corrupted or non-regular budget-usage.json at {self.usage_path}")
+            # step 2: reload usage and ledger (S1-S2 depends on this reload in every write)
             persisted = self._load_persisted_elapsed_seconds(recover_uncheckpointed=False)
-            self.cumulative_elapsed_seconds = max(self.cumulative_elapsed_seconds, persisted)
-            snap = self.snapshot()
-            self.usage_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.usage_path.with_suffix(f".tmp.{threading.get_ident()}")
-            tmp.write_text(json.dumps(snap, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-            tmp.replace(self.usage_path)
-            return snap
+            # step 3: merge and snapshot under the watchdog lock, memory only
+            with self._lock:
+                self.cumulative_elapsed_seconds = max(self.cumulative_elapsed_seconds, persisted)
+                snap = self.snapshot()
+            # step 4: write and rename, without the watchdog lock
+            self._write_record_file(snap)
+            self._last_written_snapshot = snap
+        finally:
+            duration_ns = time.perf_counter_ns() - t0
+            # a watchdog built without __init__ (tests) records nothing
+            with suppress(AttributeError), getattr(self, "_persist_timings_lock", _PERSIST_TIMINGS_FALLBACK_LOCK):
+                if len(self._persist_timings) < PERSIST_TIMINGS_MAX:
+                    self._persist_timings.append((t0, duration_ns))
+                else:
+                    self._persist_timings_dropped += 1
+
+    def _write_record_file(self, snap: dict[str, object]) -> None:
+        """D4 §3.2 step 4: the temporary file, then the rename over budget-usage.json."""
+        self.usage_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.usage_path.with_suffix(f".tmp.{threading.get_ident()}")
+        tmp.write_text(json.dumps(snap, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(self.usage_path)
+
+    def budget_overrun_record(self) -> dict[str, float]:
+        """This authorization's use against its caps (run-limits record L8.3), as a kept result carries it."""
+        with self._lock:
+            return {
+                "elapsed_seconds": round(self.authorization_elapsed_seconds, 6),
+                "max_seconds": self.max_seconds,
+                "estimated_usd": round(self.authorization_estimated_usd, 6),
+                "max_usd": self.max_usd,
+            }
+
+    def record_budget_overrun(self, stage: str) -> dict[str, float]:
+        """Record that ``stage`` finished over this authorization's cap (L8.3) and persist it under the
+        authorization in budget-usage.json. Returns the overrun as the stage's result carries it."""
+        with self._lock:
+            self.sync_clock()
+            record = self.budget_overrun_record()
+            self.budget_overrun = {**record, "stage": str(stage)}
+        self.persist_now()  # D4 §3.2: after the watchdog lock is released
+        return record
 
     def check_and_advance(
         self,
@@ -1555,54 +1797,88 @@ class BudgetWatchdog:
         phase_elapsed_s: float = 0.0,
         phase_ceiling_s: float | None = None,
     ) -> dict[str, object]:
+        """Advance the clock and ``phase_checks`` and enforce every cap in memory.
+
+        D4 (signed note 2026-11-28, §3.1): ``dispatch`` and ``await`` (every request) defer the record
+        write (``persist_soon``) and return the in-memory snapshot; every other phase writes
+        synchronously before the checks, as before. A crossed cap is written (``persist_now``) before
+        the raise. No write runs under the watchdog lock."""
+        deferred = phase in _DEFERRED_PERSIST_PHASES
+        exceeded: BudgetExceededError | None = None
+        snap: dict[str, object] = {}
         with self._lock:
             if phase not in self.phase_checks:
                 raise ValueError(f"unsupported watchdog phase: {phase!r}")
             self.sync_clock()
             self.phase_checks[phase] = self.phase_checks.get(phase, 0) + 1
-            snap = self.persist()
-            used = self.authorization_elapsed_seconds
-            if used >= self.max_seconds - 1e-9:
-                raise BudgetExceededError(
-                    f"campaign max_seconds ceiling ({self.max_seconds}s) exceeded at phase={phase}: "
-                    f"elapsed={used:.3f}s under this authorization "
-                    f"(campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
-                    stop_confirmed=self.stop_confirmed,
-                    engine_quiescence_confirmed=self.engine_quiescence_confirmed,
-                    unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
-                    unconfirmed_stop_reason=self.unconfirmed_stop_reason,
-                )
-            if (
-                self.authorization_estimated_usd > self.max_usd + 1e-9
-                or used >= self.max_affordable_seconds() - 1e-9
-            ):
-                raise BudgetExceededError(
-                    f"campaign max_usd ceiling (${self.max_usd:.4f}) exceeded at phase={phase}: "
-                    f"estimated_usd=${self.authorization_estimated_usd:.4f} under this authorization, "
-                    f"elapsed={used:.3f}s (campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
-                    stop_confirmed=self.stop_confirmed,
-                    engine_quiescence_confirmed=self.engine_quiescence_confirmed,
-                    unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
-                    unconfirmed_stop_reason=self.unconfirmed_stop_reason,
-                )
-            if phase_ceiling_s is not None and phase_elapsed_s > phase_ceiling_s + 1e-9:
-                raise BudgetExceededError(
-                    f"phase={phase} exceeded bounded timeout ({phase_ceiling_s:.3f}s): "
-                    f"phase_elapsed={phase_elapsed_s:.3f}s",
-                    stop_confirmed=self.stop_confirmed,
-                    engine_quiescence_confirmed=self.engine_quiescence_confirmed,
-                    unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
-                    unconfirmed_stop_reason=self.unconfirmed_stop_reason,
-                )
+            if deferred:
+                exceeded = self._cap_exceeded_error(phase, phase_elapsed_s, phase_ceiling_s)
+                if exceeded is None:
+                    snap = self.snapshot()
+        if deferred:
+            if exceeded is not None:
+                self.persist_now()
+                raise exceeded
+            self.persist_soon()
             return snap
+        snap = self.persist_now()
+        with self._lock:
+            exceeded = self._cap_exceeded_error(phase, phase_elapsed_s, phase_ceiling_s)
+        if exceeded is not None:
+            raise exceeded
+        return snap
+
+    def _cap_exceeded_error(
+        self,
+        phase: str,
+        phase_elapsed_s: float,
+        phase_ceiling_s: float | None,
+    ) -> BudgetExceededError | None:
+        """The error for the first cap crossed, else None. Memory only; the caller holds the lock."""
+        used = self.authorization_elapsed_seconds
+        if used >= self.max_seconds - 1e-9:
+            return BudgetExceededError(
+                f"campaign max_seconds ceiling ({self.max_seconds}s) exceeded at phase={phase}: "
+                f"elapsed={used:.3f}s under this authorization "
+                f"(campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
+                stop_confirmed=self.stop_confirmed,
+                engine_quiescence_confirmed=self.engine_quiescence_confirmed,
+                unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
+                unconfirmed_stop_reason=self.unconfirmed_stop_reason,
+            )
+        if (
+            self.authorization_estimated_usd > self.max_usd + 1e-9
+            or used >= self.max_affordable_seconds() - 1e-9
+        ):
+            return BudgetExceededError(
+                f"campaign max_usd ceiling (${self.max_usd:.4f}) exceeded at phase={phase}: "
+                f"estimated_usd=${self.authorization_estimated_usd:.4f} under this authorization, "
+                f"elapsed={used:.3f}s (campaign cumulative {self.cumulative_elapsed_seconds:.3f}s)",
+                stop_confirmed=self.stop_confirmed,
+                engine_quiescence_confirmed=self.engine_quiescence_confirmed,
+                unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
+                unconfirmed_stop_reason=self.unconfirmed_stop_reason,
+            )
+        if phase_ceiling_s is not None and phase_elapsed_s > phase_ceiling_s + 1e-9:
+            return BudgetExceededError(
+                f"phase={phase} exceeded bounded timeout ({phase_ceiling_s:.3f}s): "
+                f"phase_elapsed={phase_elapsed_s:.3f}s",
+                stop_confirmed=self.stop_confirmed,
+                engine_quiescence_confirmed=self.engine_quiescence_confirmed,
+                unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
+                unconfirmed_stop_reason=self.unconfirmed_stop_reason,
+            )
+        return None
 
     def effective_timeout(self, phase: str, nominal_timeout_s: float | None = None) -> float:
         """Return the operational timeout for `phase` bounded by remaining campaign ceiling."""
         with self._lock:
             self.sync_clock()
             rem = self._authorization_remaining_seconds()
-            if rem <= 1e-9:
-                self.persist()
+            exhausted = rem <= 1e-9
+        if exhausted:
+            self.persist_now()  # D4 §3.2: written before the raise, after the watchdog lock is released
+            with self._lock:
                 raise BudgetExceededError(
                     f"no remaining campaign budget for phase={phase}: "
                     f"elapsed={self.cumulative_elapsed_seconds:.3f}s, "
@@ -1612,6 +1888,7 @@ class BudgetWatchdog:
                     unsafe_unconfirmed_stop=self.unsafe_unconfirmed_stop,
                     unconfirmed_stop_reason=self.unconfirmed_stop_reason,
                 )
+        with self._lock:
             nominal_by_phase = {
                 "request": NOMINAL_REQUEST_TIMEOUT_S,
                 "dispatch": NOMINAL_REQUEST_TIMEOUT_S,
@@ -1630,7 +1907,9 @@ class BudgetWatchdog:
                     field_name="nominal_timeout_s",
                     allow_zero=False,
                 )
-                cap = min(cap, custom)
+                # Run-limits record L2 (T-b, signed 2026-11-25): an explicit warm-up timeout (the frozen
+                # per-run value) is not clamped at the nominal warm-up timeout; it stays bounded by the budget.
+                cap = custom if phase == "warmup" else min(cap, custom)
             return min(cap, rem)
 
     def run_with_timeout(
@@ -1654,6 +1933,8 @@ class BudgetWatchdog:
         token = WatchdogCancellationToken(phase=phase, timeout_s=timeout_s)
         box: dict[str, Any] = {}
 
+        entry = (token, done, fn, cancel_fn)
+
         def _worker() -> None:
             _WATCHDOG_TLS.current_token = token
             try:
@@ -1667,6 +1948,7 @@ class BudgetWatchdog:
                 box["error"] = exc
             finally:
                 _WATCHDOG_TLS.current_token = None
+                self._remove_active_worker(entry)  # before done: an interrupt waiting on it sees it gone
                 done.set()
 
         worker = threading.Thread(
@@ -1675,9 +1957,18 @@ class BudgetWatchdog:
             daemon=True,
         )
         # D-1: if a terminating signal interrupts the wait below, the caller's interrupt path stops this
-        # worker through interrupt_active_worker() (cooperative cancel + cancel_fn, bounded wait).
-        self._active_worker = (token, done, fn, cancel_fn)
-        worker.start()
+        # worker through interrupt_active_worker() (cooperative cancel + cancel_fn, bounded wait). The
+        # entry stays on the stack after a signal unwinds this call: the worker removes it when it ends.
+        # Final review item 3 (2026-11-30): the refusal check and the push are one step under the stack
+        # lock, so an interrupt either sees this entry (and cancels it) or this call refuses.
+        with self._active_workers_lock:
+            self._refuse_if_interrupted_locked()
+            self._active_workers.append(entry)
+        try:
+            worker.start()
+        except BaseException:
+            self._remove_active_worker(entry)
+            raise
 
         poll_quantum = min(0.005, max(0.0005, timeout_s / 25.0))
         rec_phase = check_phase or ("await" if phase == "request" else phase)
@@ -1689,10 +1980,11 @@ class BudgetWatchdog:
             rem_budget = self._authorization_remaining_seconds()
             if (eff_elapsed >= timeout_s - 1e-9 or rem_budget <= 1e-9) and not done.is_set():
                 uncredited = max(0.0, max(eff_elapsed, timeout_s) - clock_elapsed)
-                if uncredited > 0.0:
-                    self.cumulative_elapsed_seconds += uncredited
-                if rec_phase in self.phase_checks:
-                    self.phase_checks[rec_phase] = self.phase_checks.get(rec_phase, 0) + 1
+                with self._lock:  # D4 fix round 1, M2: never races the writer's merge (memory only)
+                    if uncredited > 0.0:
+                        self.cumulative_elapsed_seconds += uncredited
+                    if rec_phase in self.phase_checks:
+                        self.phase_checks[rec_phase] = self.phase_checks.get(rec_phase, 0) + 1
 
                 # 0. Persist quarantine BEFORE running any potentially blocking cleanup callback
                 token.cancel_event.set()
@@ -1860,30 +2152,38 @@ class BudgetWatchdog:
                 else:
                     engine_quiescent = True
 
-                if cleanup_timed_out or not worker_stopped or not engine_quiescent:
-                    if worker.is_alive():
-                        _inject_async_cancellation(worker)
-                        _register_unconfirmed_worker(self.campaign_id, worker, self.campaign_dir)
-                    if cleanup_timed_out:
-                        reason = f"CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_{phase.upper()}"
-                    elif not worker_stopped:
-                        reason = f"WORKER_NOT_STOPPED_AT_PHASE_{phase.upper()}"
+                # the watchdog gives this worker up (stopped, or registered as unconfirmed below): an
+                # interrupt never waits on it. Final review item 4: removed from the stack even when the
+                # stop mark or the record write raises.
+                try:
+                    if cleanup_timed_out or not worker_stopped or not engine_quiescent:
+                        if worker.is_alive():
+                            _inject_async_cancellation(worker)
+                            _register_unconfirmed_worker(self.campaign_id, worker, self.campaign_dir)
+                        if cleanup_timed_out:
+                            reason = f"CLEANUP_DEADLINE_EXCEEDED_AT_PHASE_{phase.upper()}"
+                        elif not worker_stopped:
+                            reason = f"WORKER_NOT_STOPPED_AT_PHASE_{phase.upper()}"
+                        else:
+                            reason = f"IN_FLIGHT_SERVER_REQUEST_NOT_CONFIRMED_STOPPED_AT_PHASE_{phase.upper()}"
+                        self.mark_unconfirmed_stop(
+                            reason,
+                            worker_stopped=worker_stopped,
+                            engine_quiescent=engine_quiescent,
+                        )
+                        self._quarantine_lock_if_present(saved_lock)
                     else:
-                        reason = f"IN_FLIGHT_SERVER_REQUEST_NOT_CONFIRMED_STOPPED_AT_PHASE_{phase.upper()}"
-                    self.mark_unconfirmed_stop(
-                        reason,
-                        worker_stopped=worker_stopped,
-                        engine_quiescent=engine_quiescent,
-                    )
-                    self._quarantine_lock_if_present(saved_lock)
-                else:
-                    self.stop_confirmed = True
-                    self.engine_quiescence_confirmed = True
-                    self.unsafe_unconfirmed_stop = False
-                    self.unconfirmed_stop_reason = None
-                    self._clear_lock_quarantine_if_present(saved_lock)
+                        with self._lock:  # D4 fix round 1, M2 (memory only)
+                            self.stop_confirmed = True
+                            self.engine_quiescence_confirmed = True
+                            self.unsafe_unconfirmed_stop = False
+                            self.unconfirmed_stop_reason = None
+                            self.unconfirmed_stop_id = None
+                        self._clear_lock_quarantine_if_present(saved_lock)
 
-                self.persist()
+                    self.persist()
+                finally:
+                    self._remove_active_worker(entry)
                 raise BudgetExceededError(
                     f"watchdog preempted hanging operation at phase={phase} after "
                     f"{max(eff_elapsed, timeout_s):.3f}s (ceiling={timeout_s:.3f}s, "
@@ -1897,8 +2197,12 @@ class BudgetWatchdog:
             wait_s = min(poll_quantum, max(0.0005, timeout_s - eff_elapsed))
             done.wait(timeout=wait_s)
 
-        self._active_worker = None
         worker.join(timeout=0.01)
+        if token.interrupted and ("cancelled" in box or "error" in box):
+            # ruling 2: a request the interrupt cancelled is interrupted, never a budget stop
+            self.sync_clock()
+            self.persist()
+            raise _interrupt_exception(token.interrupt_signum)
         if "cancelled" in box:
             self.sync_clock()
             self.persist()
@@ -1915,25 +2219,60 @@ class BudgetWatchdog:
             raise box["error"]
         return box.get("result"), timeout_s, start_t
 
-    def interrupt_active_worker(self, grace_s: float = 30.0) -> bool:
+    def _remove_active_worker(self, entry: tuple[Any, ...]) -> None:
+        with self._active_workers_lock:
+            self._active_workers = [e for e in self._active_workers if e is not entry]
+            if not self._active_workers:
+                self._pending_interrupt = None  # the interrupted run's workers have all ended
+
+    def _refuse_if_interrupted_locked(self) -> None:
+        """While an interrupted run's workers still run, a new run_with_timeout from any thread other than
+        the interrupting one (the run's worker between two arrivals) raises the interrupt: nothing more is
+        sent. The interrupting thread's own cleanup calls are not refused. The caller holds
+        ``_active_workers_lock`` and pushes its entry in the same critical section (final review item 3)."""
+        pending = self._pending_interrupt
+        if pending is not None and pending[1] != threading.get_ident():
+            raise _interrupt_exception(pending[0])
+
+    def interrupt_active_worker(
+        self,
+        grace_s: float = 30.0,
+        *,
+        interrupt: BaseException | None = None,
+    ) -> bool:
         """D-1 (2026-11-23): stop the worker of a run_with_timeout call whose wait a terminating signal
         (SignalTerminated) cut short. Before, the main thread unwound and marked the run PARTIAL while the
         worker went on dispatching requests until the process exited (T9 fixture: the trace grew by 30
         lines after collect returned). Cooperative cancel, the callable's own cancel and ``cancel_fn``
-        (transport abort), then a bounded wait. Returns True when no worker is left running."""
-        active = getattr(self, "_active_worker", None)
-        self._active_worker = None
-        if active is None:
-            return True
-        token, done, fn, cancel_fn = active
-        if done.is_set():
-            return True
-        token.cancel_event.set()
-        for cancel in (getattr(fn, "cancel", None), cancel_fn):
-            if callable(cancel):
-                with suppress(Exception):
-                    cancel()
-        return done.wait(max(0.0, float(grace_s)))
+        (transport abort), then a bounded wait.
+
+        D4 regression fix (2026-11-30): every active worker is cancelled, each token marked interrupted
+        first (its request then raises the interrupt, never a BudgetExceededError), and the wait is for
+        the OUTERMOST worker, the run's own, so its abort path (artifact writes) has finished when this
+        returns. ``interrupt`` is the exception that cut the wait (SignalTerminated or KeyboardInterrupt);
+        without it, a received terminating signal is used, else a KeyboardInterrupt. Returns True when the
+        outermost worker has ended."""
+        if interrupt is not None:
+            signum = getattr(interrupt, "signum", None) if isinstance(interrupt, SignalTerminated) else None
+        else:
+            signum = received_terminating_signal()
+        with self._active_workers_lock:
+            active = list(self._active_workers)
+            if not active:
+                return True
+            self._pending_interrupt = (signum, threading.get_ident())
+        for token, _done, _fn, _cancel_fn in active:
+            token.interrupt_signum = signum
+            token.interrupted = True  # before cancel_event: the worker's caller reads it after done
+        for token, done, fn, cancel_fn in reversed(active):  # innermost first
+            if done.is_set():
+                continue
+            token.cancel_event.set()
+            for cancel in (getattr(fn, "cancel", None), cancel_fn):
+                if callable(cancel):
+                    with suppress(Exception):
+                        cancel()
+        return active[0][1].wait(max(0.0, float(grace_s)))
 
 
 @contextmanager
@@ -1952,6 +2291,31 @@ def _acquire_ownership_flock(manifest_dir: Path) -> Iterator[None]:
 
 
 CPU_ACCOUNTING_SCHEMA = "paper1-nvidia-cpu-accounting-v1"
+# D4 (note 2026-11-28 §7): v2 keeps every v1 key and adds the writer's evidence to the persist block.
+RUN_TIMINGS_SCHEMA = "paper1-nvidia-run-timings-v2"
+_PERSIST_TIMINGS_FALLBACK_LOCK = threading.Lock()
+# D4 (note 2026-11-28 §2.2, Q4): serializes the launcher-lock quarantine and its clear, whose file I/O no
+# longer runs under the watchdog lock.
+_LAUNCHER_LOCK_QUARANTINE_IO_LOCK = threading.Lock()
+PERSIST_TIMINGS_MAX = 100_000
+# D4 §3.1: the per-request phases whose record write is deferred to the writer (persist_soon).
+_DEFERRED_PERSIST_PHASES = frozenset({"dispatch", "await"})
+
+
+def _empty_writer_stats() -> dict[str, Any]:
+    """run-timings v2 writer evidence with nothing recorded (also for a watchdog without a writer)."""
+    return {
+        "by_kind": {
+            kind: {"count": 0, "total_ns": 0, "max_ns": None}
+            for kind in (KIND_WRITER, KIND_NOW, KIND_NOW_IN_CALLER)
+        },
+        "record_age_max_ms": 0.0,
+        "writes_coalesced": 0,
+        "writer_errors": 0,
+        "writer_error_first": None,
+        "writer_error_last": None,
+        "writer_dead": 0,
+    }
 
 
 def _read_int_fields(path: Path) -> dict[str, int]:
@@ -3496,6 +3860,31 @@ class SingleGpuServerLifecycleManager:
         self._unhealthy_startup_retained = False
         self.transition_log.append(f"port_released port={self.port}")
 
+    def stop_without_drain(self, term_timeout_s: float = 5.0, kill_timeout_s: float = 5.0) -> None:
+        """Run-limits record L4, ruling R14: after a local run failure, terminate the server (SIGTERM, then
+        SIGKILL within the term/kill timeouts) WITHOUT the quiesce/drain wait, confirm the port is released
+        (``ProcessStopError`` otherwise) and reset this manager's state, so that the next
+        ``switch_model`` starts a fresh server even for the same model. A no-op when nothing runs."""
+        if (
+            self.running_processes
+            or self.active_proc is not None
+            or self.active_pid is not None
+            or self.port_bound
+        ):
+            prior = (
+                self.running_processes[-1]
+                if self.running_processes
+                else f"{self.active_model or 'server'}-{self.active_condition or 'unknown'}"
+            )
+            self.transition_log.append(f"stop_without_drain server={prior}")
+            self._terminate_owned_process_and_release_port(
+                prior,
+                term_timeout_s=term_timeout_s,
+                kill_timeout_s=kill_timeout_s,
+            )
+        self.active_condition = None
+        self.active_model = None
+
     def drain_and_stop(self, term_timeout_s: float = 5.0, kill_timeout_s: float = 5.0) -> None:
         """Quiesce in-flight requests, terminate server process via SIGTERM->SIGKILL, and verify port release."""
         if (
@@ -4081,12 +4470,44 @@ class SingleGpuServerLifecycleManager:
             ) from exc
 
 
+# Run-limits record L3 (signed 2026-11-25): each warm-up failure cause has its own ledger reason.
+WARMUP_REASON_TIMEOUT = "WARMUP_TIMEOUT"
+WARMUP_REASON_REQUEST_FAILED = "WARMUP_REQUEST_FAILED"
+WARMUP_REASON_ATTEMPT_CEILING = "WARMUP_ATTEMPT_CEILING"
+# Run-limits record L2 (signed 2026-11-25): a warm-up stopped by the campaign budget, not by its own
+# timeout. Not a local failure (absent from LOCAL_RUN_FAILURE_REASONS): the campaign stops PARTIAL.
+WARMUP_REASON_BUDGET = "BUDGET_CEILING_EXCEEDED"
+# Failures that belong to one run (class B/C of record L4): the campaign may go on with the next run.
+LOCAL_RUN_FAILURE_REASONS: frozenset[str] = frozenset({
+    WARMUP_REASON_TIMEOUT,
+    WARMUP_REASON_REQUEST_FAILED,
+    WARMUP_REASON_ATTEMPT_CEILING,
+    "WARMUP_ENGINE_NOT_WARM",
+    "WARMUP_ENGINE_WARMTH_UNMEASURABLE",
+    "DRAIN_FAILED_BEFORE_MEASUREMENT",
+})
+# D4 note (signed 2026-11-28) §2.3, ruling (b) and X1: a client timeout whose request was still on the server,
+# then confirmed stopped. Failure class B (the run's server was stopped mid-measurement), run PARTIAL. A label
+# only: it adds a reason code to the ledger and changes no data.
+CLIENT_TIMEOUT_CONFIRMED_STOP = "CLIENT_TIMEOUT_CONFIRMED_STOP"
+# Class B reasons of a run that ended PARTIAL after measurement started: run-limits L4 applies (the stop is
+# confirmed), L5 never reruns them (absent from RERUN_AUTOMATIC_REASONS).
+LOCAL_RUN_PARTIAL_REASONS: frozenset[str] = frozenset({CLIENT_TIMEOUT_CONFIRMED_STOP})
+
+
+# Run-limits record L4: how long stop_server_after_local_failure waits for a preempted phase's worker
+# when the runtime has no cancel grace of its own.
+LOCAL_FAILURE_WORKER_GRACE_S = 5.0
+
+
 class WarmupConvergenceError(ValueError, RuntimeError):
     """Raised when warm-up fails to prove convergence across consecutive 50-completion windows."""
 
 
 class WarmupTimeoutError(WarmupConvergenceError, BudgetExceededError):
     """Raised when warm-up exceeds its timeout ceiling or rate-paced schedule cannot complete in time."""
+
+    reason_code = WARMUP_REASON_TIMEOUT
 
 
 class DrainFailureError(ValueError, RuntimeError):
@@ -4224,7 +4645,7 @@ def verify_warmup_result(
     window_size: int = 50,
     min_completed: int = 200,
     max_attempts: int = 440,
-    max_elapsed_s: float = 1800.0,
+    max_elapsed_s: float = NOMINAL_WARMUP_TIMEOUT_S,
     max_relative_latency_drift: float = 0.05,
     max_relative_rps_drift: float = 0.05,
     max_queue_drift: float = 2.0,
@@ -5334,6 +5755,10 @@ def reconcile_admission_events_and_requests(
 class NvidiaRuntime:
     """Explicit runtime backend implementing `CampaignRunner` backend protocol + `stop_owned()`."""
 
+    # D4 test hook (signed note 2026-11-28, T-D4.2): the current run's ``state_lock``, set when a run
+    # starts. Read-only, for the blocking-call tracer's held-lock check; nothing in the runtime reads it.
+    _state_lock_for_tests: threading.RLock | None = None
+
     def __init__(
         self,
         *,
@@ -5377,11 +5802,19 @@ class NvidiaRuntime:
         storage_reserve_usd: float | None = None,
         term_timeout_s: float = 2.0,
         kill_timeout_s: float = 2.0,
+        lifecycle_port: int | None = None,
+        lifecycle_proc_root: Path = Path("/proc"),
+        server_lifecycle: Any = None,
     ) -> None:
         self.campaign_id = validate_campaign_id(campaign_id)
         base_dir = campaign_dir if campaign_dir is not None else root_dir
         if base_dir is None:
             raise ValueError("NvidiaRuntime requires explicit campaign_dir or root_dir")
+        # Run-limits record L4: what stop_server_after_local_failure stops (the lifecycle vLLM port, the
+        # /proc it scans, the lifecycle manager that started the server, when there is one).
+        self.lifecycle_port = int(lifecycle_port) if lifecycle_port is not None else LIFECYCLE_DEFAULT_PORT
+        self.lifecycle_proc_root = Path(lifecycle_proc_root)
+        self.server_lifecycle = server_lifecycle
         self.campaign_dir = _resolve_unique_campaign_dir(base_dir, self.campaign_id)
         self.root_dir = self.campaign_dir
         if stage_scope not in {"qualify", "estimate", "main"}:
@@ -5589,6 +6022,20 @@ class NvidiaRuntime:
         self.last_warmup_result: dict[str, object] | None = None
         self.started_run_ids: list[str] = []
         self.telemetry_samples: list[dict[str, object]] = []
+        # Signed uniform-cap amendment B2 (2026-11-25), closed-loop capacity qualification only: a run
+        # may write its artifacts outside raw/ and stop claiming attempts once a predicate holds.
+        # Both are empty for every collect run, whose behaviour is unchanged.
+        self._run_artifact_dirs: dict[str, Path] = {}
+        self._closed_loop_stops: dict[str, Callable[[], bool]] = {}
+
+    def set_run_artifact_dir(self, run_id: str, directory: Path) -> None:
+        """Write ``run_id``'s run artifacts to ``directory`` instead of ``raw/<run_id>`` (B2)."""
+        self._run_artifact_dirs[str(run_id)] = Path(directory)
+
+    def set_closed_loop_stop(self, run_id: str, predicate: Callable[[], bool]) -> None:
+        """Before claiming its next attempt, a closed-loop worker of ``run_id`` stops when
+        ``predicate()`` is true; in-flight requests complete (B2: stop at D16 = n)."""
+        self._closed_loop_stops[str(run_id)] = predicate
 
 
     @staticmethod
@@ -5886,15 +6333,67 @@ class NvidiaRuntime:
         if bool(rep.get("lock_released", False)) and not _has_active_unconfirmed_workers(
             self.campaign_id, self.campaign_dir
         ):
-            self.watchdog.stop_confirmed = True
-            self.watchdog.engine_quiescence_confirmed = True
-            self.watchdog.unsafe_unconfirmed_stop = False
-            self.watchdog.unconfirmed_stop_reason = None
+            with self.watchdog._lock:  # D4 fix round 1, M2: never races the writer's merge (memory only)
+                self.watchdog.stop_confirmed = True
+                self.watchdog.engine_quiescence_confirmed = True
+                self.watchdog.unsafe_unconfirmed_stop = False
+                self.watchdog.unconfirmed_stop_reason = None
+                self.watchdog.unconfirmed_stop_id = None
             self._halted_by_watchdog = False
             with suppress(OSError, ValueError):
                 if self.watchdog.usage_path.is_file():
                     self.watchdog.persist()
         return rep
+
+    def stop_server_after_local_failure(self) -> dict[str, Any]:
+        """Run-limits record L4 (signed 2026-11-25), step 1: stop the server this campaign owns after a
+        local run failure, while the runner keeps the launcher lock.
+
+        The lifecycle manager (when one started the server) terminates it first, without the drain wait
+        (``stop_without_drain``), so that its own state is reset and the next ``switch_model`` starts a
+        fresh server; then ``stop_lifecycle_servers`` stops
+        any vLLM server left on the port or in the registry and confirms the port is free (it raises
+        ``ProcessStopError`` otherwise). Never ``stop_owned_campaign``: that releases the launcher lock the
+        runner holds. Afterwards it waits, within the cancel grace, for in-process workers of a
+        preempted phase to end. Returns the stop report; ``unconfirmed_workers_alive`` true means a
+        worker is still running and the stop is not confirmed.
+        """
+        grace_s = float(self._cancel_grace_s) if self._cancel_grace_s is not None else LOCAL_FAILURE_WORKER_GRACE_S
+        report: dict[str, Any] = {"port": self.lifecycle_port, "launcher_lock_kept": True, "grace_s": grace_s}
+        lifecycle = self.server_lifecycle
+        if lifecycle is not None:
+            # Ruling R14: terminate without the quiesce/drain wait (the failed run has no data value, and a
+            # shorter stop leaves a shorter window for a signal). A manager without such a stop fails closed.
+            stop = getattr(lifecycle, "stop_without_drain", None)
+            if not callable(stop):
+                raise ProcessStopError("LIFECYCLE_MANAGER_HAS_NO_STOP_WITHOUT_DRAIN")
+            stop(term_timeout_s=self.term_timeout_s, kill_timeout_s=self.kill_timeout_s)
+            report["lifecycle_stop"] = "TERMINATED_WITHOUT_DRAIN"
+        report["servers"] = stop_lifecycle_servers(
+            self.campaign_dir,
+            port=self.lifecycle_port,
+            term_timeout_s=self.term_timeout_s,
+            kill_timeout_s=self.kill_timeout_s,
+            proc_root=self.lifecycle_proc_root,
+        )
+        deadline = time.monotonic() + grace_s
+        while _has_active_unconfirmed_workers(self.campaign_id, self.campaign_dir) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        report["unconfirmed_workers_alive"] = _has_active_unconfirmed_workers(self.campaign_id, self.campaign_dir)
+        return report
+
+    def clear_halt_after_resolution(self) -> None:
+        """Clear the backend halt once the watchdog has accepted a valid unconfirmed-stop resolution.
+
+        ``__init__`` sets the halt from the persisted unsafe flag; only ``stop_owned`` cleared it, and the
+        collect path never calls that, so ``restart_server`` skipped the model-name switch (rental 1,
+        2026-11-24: the first 3B run was served as ``main7b``). Signed run-limits record section 6.
+        """
+        if self.watchdog.unsafe_unconfirmed_stop:
+            raise UnconfirmedStopError(
+                "cannot clear the backend halt: the unconfirmed stop has no accepted resolution"
+            )
+        self._halted_by_watchdog = False
 
     def restart_server(self, model_id: str, replicate_seed: int) -> None:
         self.watchdog.require_stop_confirmed("startup")
@@ -6669,7 +7168,9 @@ class NvidiaRuntime:
                 warmup_plan.get("warmup_timeout_s", NOMINAL_WARMUP_TIMEOUT_S)
                 or NOMINAL_WARMUP_TIMEOUT_S
             )
-            phase_cap = min(plan_timeout, NOMINAL_WARMUP_TIMEOUT_S)
+            # Run-limits record L2 (T-b): the plan's timeout is the frozen per-run value, not clamped at
+            # the nominal; the remaining campaign budget still bounds it (effective_timeout below).
+            phase_cap = plan_timeout
             rem_budget_at_start = float(self.watchdog.remaining_seconds())
             bounded_by_campaign_budget = rem_budget_at_start < phase_cap - 1e-9
             timeout_s = min(
@@ -6784,6 +7285,12 @@ class NvidiaRuntime:
                 self._halted_by_watchdog = True
                 self._mark_lock_unconfirmed_stop()
                 self.last_warmup_result = evidence
+                # Run-limits record L2: a stop caused by the campaign budget is a budget stop, not the
+                # run's own WARMUP_TIMEOUT, so the campaign stops instead of going on to the next run.
+                budget_caused = (
+                    unsent_reason == "CAMPAIGN_BUDGET_EXCEEDED"
+                    or float(self.watchdog.remaining_seconds()) <= 1e-9
+                )
                 try:
                     self.watchdog.check_and_advance(
                         "warmup",
@@ -6795,11 +7302,15 @@ class NvidiaRuntime:
                         f"warmup timeout for {run_id}: {detail} (exceeds max {timeout_s:.3f}s warmup deadline): {exc}"
                     )
                     w_exc.warmup_evidence = evidence  # type: ignore[attr-defined]
+                    if budget_caused:
+                        w_exc.reason_code = WARMUP_REASON_BUDGET  # type: ignore[misc]
                     raise w_exc from exc
                 w_exc = WarmupTimeoutError(
                     f"warmup timeout for {run_id}: {detail} (exceeds max {timeout_s:.3f}s warmup deadline)"
                 )
                 w_exc.warmup_evidence = evidence  # type: ignore[attr-defined]
+                if budget_caused:
+                    w_exc.reason_code = WARMUP_REASON_BUDGET  # type: ignore[misc]
                 raise w_exc
 
             def _execute_attempt(
@@ -7059,6 +7570,7 @@ class NvidiaRuntime:
                         c_exc = WarmupConvergenceError(
                             f"warmup request {entry['request_id']} failed with status={status_str} ({err_msg})"
                         )
+                        c_exc.reason_code = WARMUP_REASON_REQUEST_FAILED  # type: ignore[attr-defined]
                         c_exc.warmup_evidence = res_err  # type: ignore[attr-defined]
                         raise c_exc
                 if unsent_reason is None and (
@@ -7355,6 +7867,7 @@ class NvidiaRuntime:
                         c_exc = WarmupConvergenceError(
                             f"warmup for {run_id} reached max_outstanding_requests={self.max_outstanding_requests}"
                         )
+                        c_exc.reason_code = WARMUP_REASON_ATTEMPT_CEILING  # type: ignore[attr-defined]
                         c_exc.warmup_evidence = result  # type: ignore[attr-defined]
                         raise c_exc
                     if failed_count > 0 or cancelled_count > 0:
@@ -7365,6 +7878,7 @@ class NvidiaRuntime:
                         c_exc = WarmupConvergenceError(
                             f"warmup for {run_id} failed (failed={failed_count}, cancelled={cancelled_count})"
                         )
+                        c_exc.reason_code = WARMUP_REASON_REQUEST_FAILED  # type: ignore[attr-defined]
                         c_exc.warmup_evidence = result  # type: ignore[attr-defined]
                         raise c_exc
                 except BudgetExceededError as exc:
@@ -7377,6 +7891,8 @@ class NvidiaRuntime:
                         raise
                     w_exc = WarmupTimeoutError(str(exc))
                     w_exc.warmup_evidence = res_err  # type: ignore[attr-defined]
+                    # Run-limits record L2: the watchdog's budget error is a budget stop.
+                    w_exc.reason_code = WARMUP_REASON_BUDGET  # type: ignore[misc]
                     raise w_exc from exc
                 finally:
                     warmup_pool.shutdown(
@@ -7404,6 +7920,10 @@ class NvidiaRuntime:
                 raise
             w_exc = WarmupTimeoutError(str(exc))
             w_exc.warmup_evidence = result  # type: ignore[attr-defined]
+            # Run-limits record L2: the campaign ceiling is a budget stop; the phase ceiling stays
+            # the run's own WARMUP_TIMEOUT.
+            if float(self.watchdog.remaining_seconds()) <= 1e-9:
+                w_exc.reason_code = WARMUP_REASON_BUDGET  # type: ignore[misc]
             raise w_exc from exc
         try:
             result = verify_warmup_result(result, warmup_plan, max_elapsed_s=timeout_s)
@@ -7464,7 +7984,12 @@ class NvidiaRuntime:
     ) -> Path:
         split_val = getattr(run_plan.split, "value", str(run_plan.split))
         target_root = "sealed-final" if split_val == "FINAL" else "raw"
-        out_path = self.campaign_dir / target_root / run_plan.run_id / filename
+        override = getattr(self, "_run_artifact_dirs", {}).get(str(run_plan.run_id))
+        out_path = (
+            override / filename
+            if override is not None
+            else self.campaign_dir / target_root / run_plan.run_id / filename
+        )
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(dict(payload), indent=2, sort_keys=True) + "\n", encoding="utf-8")
         return out_path
@@ -7796,7 +8321,17 @@ class NvidiaRuntime:
         self.started_run_ids.append(str(run_plan.run_id))
         # Diagnostic only: cgroup CPU quota and cpu.stat at run start (decision 2026-11-20 §7).
         cpu_accounting_start = _read_cgroup_cpu_accounting()
+        host_cpu_start = read_host_cpu()  # fail-soft, diagnostic only
         boot_id_start = read_boot_id()  # note D1
+        # Diagnostic evidence (run-limits D1/D2): start this run's generation-parameter and persist() records.
+        gen_params_recorder = getattr(self._stream_backend, "generation_params_recorder", None)
+        with suppress(Exception):
+            if gen_params_recorder is not None:
+                gen_params_recorder.reset()
+            self.watchdog.drain_persist_timings()
+            drain_writer = getattr(self.watchdog, "drain_writer_stats", None)
+            if callable(drain_writer):
+                drain_writer()
 
         total_planned = int(run_plan.attempt_budget)
         nominal_req_timeout = float(getattr(run_plan, "timeout_s", NOMINAL_REQUEST_TIMEOUT_S))
@@ -7862,17 +8397,48 @@ class NvidiaRuntime:
         measurement_origin_ns: int | None = None
         # What the gates saw: requests that reached their gate after their scheduled send time
         # (prepared too late: sent late, never dropped) and the smallest slack at a gate.
-        gate_stats: dict[str, Any] = {"late_at_gate": 0, "min_gate_slack_s": None}
+        # aborted_at_gate (ruling 2026-11-30): requests whose gate wait ended in SendAbortedError (never sent).
+        gate_stats: dict[str, Any] = {"late_at_gate": 0, "min_gate_slack_s": None, "aborted_at_gate": 0}
         gate_stats_lock = threading.Lock()
+        # Per request (diagnostic only): hand-over to the worker and arrival at / wait in the gate,
+        # on the perf_counter_ns clock of client_send_ns.
+        gate_handover_ns: dict[int, int] = {}
+        # Raw ints taken BEFORE the wait: req_idx -> (arrived_ns, slack_s). The time the gate was left is
+        # the gate's own send stamp (SendGate.stamp_ns), so nothing runs between the wait and the stamp.
+        gate_arrivals: dict[int, tuple[int, float]] = {}
+        gate_objects: dict[int, SendGate] = {}
 
-        def _wait_at_gate(send_at_raw_s: float) -> None:
+        def _wait_at_gate(send_at_raw_s: float, req_idx: int) -> None:
+            arrived_ns = time.perf_counter_ns()
             slack_s = send_at_raw_s - float(self._clock())
             with gate_stats_lock:
                 if slack_s <= 0.0:
                     gate_stats["late_at_gate"] += 1
                 if gate_stats["min_gate_slack_s"] is None or slack_s < gate_stats["min_gate_slack_s"]:
                     gate_stats["min_gate_slack_s"] = slack_s
+            with suppress(Exception):  # evidence only; before the wait, so not on the send path
+                gate_arrivals[req_idx] = (arrived_ns, slack_s)
             wait_until_send_time(self._clock, send_at_raw_s, abort_event)
+            # nothing after the wait: pass_and_stamp takes the send stamp next
+
+        def _gate_timing_rows() -> list[dict[str, object]]:
+            rows: list[dict[str, object]] = []
+            for req_idx in sorted(gate_arrivals):
+                arrived_ns, slack_s = gate_arrivals[req_idx]
+                gate = gate_objects.get(req_idx)
+                left_ns = None if gate is None else gate.stamp_ns
+                handover_ns = gate_handover_ns.get(req_idx)
+                rows.append(
+                    {
+                        "request_index": req_idx,
+                        "handover_ns": handover_ns,
+                        "gate_arrival_ns": arrived_ns,
+                        "handover_to_gate_ns": None if handover_ns is None else arrived_ns - handover_ns,
+                        "gate_wait_ns": None if left_ns is None else left_ns - arrived_ns,
+                        "slack_s": round(slack_s, 9),
+                    }
+                )
+            return rows
 
         # Lead-and-gate pacing needs a real clock and a backend that waits at the gate itself;
         # a hook dispatcher or a fake clock keeps dispatch-at-target (the gate would not be passed).
@@ -7917,6 +8483,7 @@ class NvidiaRuntime:
                 segment_mark_error = f"{type(exc).__name__}: {exc}"
 
         state_lock = threading.RLock()
+        self._state_lock_for_tests = state_lock  # D4 test hook (read-only, T-D4.2)
         telemetry_lock = threading.Lock()
         abort_event = threading.Event()
         worker_step_event = threading.Event()
@@ -8058,6 +8625,54 @@ class NvidiaRuntime:
                         "failure_artifact_path": str(fail_path),
                         "budget_usage": self.watchdog.snapshot(),
                     }
+                if kind == CLIENT_TIMEOUT_CONFIRMED_STOP:
+                    # D4 note §2.3 (b), X1: PARTIAL, class B, with a failure artifact. The stop flags are the
+                    # confirmed ones; the id of the stop (minted at the mark) is kept as confirmed_stop_id.
+                    confirmed_stop_id = early_return_state.get("confirmed_stop_id")
+                    fail_payload = {
+                        "schema_version": "paper1-nvidia-failure-artifact-v2",
+                        "campaign_id": self.campaign_id,
+                        "run_id": run_plan.run_id,
+                        "adapter_kind": adapter_kind,
+                        "status": "PARTIAL",
+                        "reason": CLIENT_TIMEOUT_CONFIRMED_STOP,
+                        "stop_confirmed": bool(self.watchdog.stop_confirmed),
+                        "engine_quiescence_confirmed": bool(self.watchdog.engine_quiescence_confirmed),
+                        "unsafe_unconfirmed_stop": bool(self.watchdog.unsafe_unconfirmed_stop),
+                        "unconfirmed_stop_reason": self.watchdog.unconfirmed_stop_reason,
+                        "confirmed_stop_id": confirmed_stop_id,
+                        "attempted_count": attempted_count,
+                        "completed_count": completed_count,
+                        "cancelled_count": cancelled_count,
+                        "timed_out_count": timed_out_count,
+                        "unsent_count": unsent_count,
+                        "unsent_reason": CLIENT_TIMEOUT_CONFIRMED_STOP,
+                        "observations": observations,
+                        "budget_usage": self.watchdog.snapshot(),
+                    }
+                    fail_path = self._write_run_artifact(
+                        run_plan, "failure-artifact.json", fail_payload
+                    )
+                    return {
+                        "run_id": run_plan.run_id,
+                        "status": "PARTIAL",
+                        "reason": CLIENT_TIMEOUT_CONFIRMED_STOP,
+                        "stop_confirmed": bool(self.watchdog.stop_confirmed),
+                        "engine_quiescence_confirmed": bool(self.watchdog.engine_quiescence_confirmed),
+                        "unsafe_unconfirmed_stop": bool(self.watchdog.unsafe_unconfirmed_stop),
+                        "unconfirmed_stop_reason": self.watchdog.unconfirmed_stop_reason,
+                        "confirmed_stop_id": confirmed_stop_id,
+                        "completed_count": completed_count,
+                        "attempted_count": attempted_count,
+                        "cancelled_count": cancelled_count,
+                        "timed_out_count": timed_out_count,
+                        "unsent_count": unsent_count,
+                        "unsent_reason": CLIENT_TIMEOUT_CONFIRMED_STOP,
+                        "regime_label": regime_label,
+                        "observations": observations,
+                        "failure_artifact_path": str(fail_path),
+                        "budget_usage": self.watchdog.snapshot(),
+                    }
                 if kind == "CLIENT_TIMEOUT_UNCONFIRMED":
                     partial_payload = {
                         "schema_version": "paper1-nvidia-partial-run-v2",
@@ -8159,6 +8774,40 @@ class NvidiaRuntime:
             if closed_loop_worker_count > 1
             else None
         )
+
+        def _append_aborted_unsent(req_idx: int, sched_offset_s: float, req_start: float, marker: str) -> None:
+            """Caller holds state_lock. A request the run's abort stopped before it was sent: it stays counted
+            as attempted and is counted cancelled (attempted = completed + cancelled + timed out), with no
+            send stamp, so it never enters a lag or M4 computation. ``marker``: where it was stopped."""
+            nonlocal cancelled_count
+            now_err = self.watchdog.sync_clock()
+            cancelled_count += 1
+            observations.append(
+                {
+                    "request_index": req_idx,
+                    "request_id": f"{run_plan.run_id}-req-{req_idx}",
+                    "completed": False,
+                    "timed_out": False,
+                    "cancelled": True,
+                    "http_error": False,
+                    "request_sent": False,
+                    "client_send_ns": None,
+                    marker: True,
+                    "abort_reason": str(early_return_state.get("kind") or "ABORTED"),
+                    "elapsed_s": round(max(0.0, now_err - req_start), 6),
+                    "scheduled_offset_s": round(sched_offset_s, 6),
+                }
+            )
+            output_texts[id(observations[-1])] = None
+            worker_step_event.set()
+
+        def _record_aborted_at_gate(req_idx: int, sched_offset_s: float, req_start: float) -> None:
+            """Coordinator ruling (2026-11-30): a request still waiting at its send gate when the run was
+            aborted was never sent; send_pacing.aborted_at_gate counts it. The run ends with its own abort
+            kind."""
+            with state_lock:
+                gate_stats["aborted_at_gate"] += 1
+                _append_aborted_unsent(req_idx, sched_offset_s, req_start, "aborted_at_gate")
 
         def _execute_single_request(
             req_idx: int,
@@ -8305,6 +8954,10 @@ class NvidiaRuntime:
                     abort_event.set()
                     worker_step_event.set()
                 return
+            except SendAbortedError:
+                # raised to the dispatcher by a backend that does not catch it (ruling 2026-11-30)
+                _record_aborted_at_gate(req_idx, sched_offset_s, req_start)
+                return
             except (ConnectionError, EOFError, BrokenPipeError) as exc:
                 with state_lock:
                     now_err = self.watchdog.sync_clock()
@@ -8329,8 +8982,15 @@ class NvidiaRuntime:
                     abort_event.set()
                     worker_step_event.set()
                 return
-            except BudgetExceededError:
+            except BudgetExceededError as budget_exc:
                 with state_lock:
+                    if isinstance(budget_exc, UnconfirmedStopError) and early_return_state.get("kind"):
+                        # Review round 3, item 2: the stop check before the send met the transient
+                        # unconfirmed mark of an abort already under way (e.g. a confirmed O4's cleanup).
+                        # The request was never sent; the run keeps that abort's kind (no budget label).
+                        _append_aborted_unsent(req_idx, sched_offset_s, req_start, "aborted_at_stop_check")
+                        abort_event.set()
+                        return
                     now_err = self.watchdog.sync_clock()
                     self._halted_by_watchdog = True
                     self._mark_lock_unconfirmed_stop()
@@ -8352,7 +9012,9 @@ class NvidiaRuntime:
                     if not early_return_state or early_return_state.get("kind") in {
                         "CAP_PRE_DISPATCH",
                         "CAP_POST_DISPATCH",
+                        CLIENT_TIMEOUT_CONFIRMED_STOP,  # an unconfirmed stop overrides a confirmed one (review M5)
                     }:
+                        early_return_state.pop("confirmed_stop_id", None)
                         early_return_state["kind"] = "BUDGET_DURING_AWAIT"
                     abort_event.set()
                     worker_step_event.set()
@@ -8360,6 +9022,12 @@ class NvidiaRuntime:
             finally:
                 with state_lock:
                     current_in_flight = max(0, current_in_flight - 1)
+
+            if resp.get("error_reason") == SendAbortedError.__name__ and not resp.get("completed", False):
+                # the production stream backend's catch-all turned the gate's SendAbortedError into a
+                # FAILED result with a fallback send stamp: the request was never sent (ruling 2026-11-30)
+                _record_aborted_at_gate(req_idx, sched_offset_s, req_start)
+                return
 
             with state_lock:
                 if "in_flight_count" in resp:
@@ -8392,13 +9060,22 @@ class NvidiaRuntime:
                     )
                     engine_confirmed = bool(resp.get("engine_stopped_confirmed", False))
                     if request_was_sent and not engine_confirmed:
+                        # O4 (D4 note 2026-11-28 §2.3, ruling (b)): the run ends here, the engine confirmed
+                        # stopped or not. abort_event first, so that no request is handed over after the
+                        # timeout is seen. The stop is durable before the cleanup (mark, quarantine,
+                        # persist_now). The I/O below runs under state_lock (an abort path, note §2.2),
+                        # never under the watchdog lock.
+                        abort_event.set()
+                        with self.watchdog._lock:  # memory only: was another stop already open?
+                            open_stop_before = bool(self.watchdog.unsafe_unconfirmed_stop)
                         self.watchdog.mark_unconfirmed_stop(
                             "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST",
                             worker_stopped=True,
                             engine_quiescent=False,
                         )
                         saved_lock_ct = self.watchdog._quarantine_lock_if_present()
-                        self.watchdog.persist()
+                        self.watchdog.persist_now()
+                        o4_stop_id = self.watchdog.unconfirmed_stop_id  # kept in the failure artifact
                         ct_deadline = time.monotonic() + (
                             float(self._cancel_grace_s)
                             if self._cancel_grace_s is not None
@@ -8429,28 +9106,48 @@ class NvidiaRuntime:
                                 and bool(stop_res.get("stopped_owned_pids"))
                             ):
                                 engine_confirmed = True
-                        if engine_confirmed:
-                            self.watchdog.stop_confirmed = True
-                            self.watchdog.engine_quiescence_confirmed = True
-                            self.watchdog.unsafe_unconfirmed_stop = False
-                            self.watchdog.unconfirmed_stop_reason = None
+                        # Review round 3, item 1 (R18, one stop one id): this O4's confirmation never clears a
+                        # stop that was open before its own mark (an earlier unconfirmed O4, a budget cleanup)
+                        # or that an earlier kind of this run records; that stop keeps its flags, id and
+                        # quarantine, and the run ends as an unconfirmed stop.
+                        keep_open_stop = open_stop_before or early_return_state.get("kind") in {
+                            "CLIENT_TIMEOUT_UNCONFIRMED",
+                            "BUDGET_DURING_AWAIT",
+                        }
+                        if engine_confirmed and not keep_open_stop:
+                            with self.watchdog._lock:  # D4 fix round 1, M2 (memory only)
+                                self.watchdog.stop_confirmed = True
+                                self.watchdog.engine_quiescence_confirmed = True
+                                self.watchdog.unsafe_unconfirmed_stop = False
+                                self.watchdog.unconfirmed_stop_reason = None
+                                self.watchdog.unconfirmed_stop_id = None
                             self.watchdog._clear_lock_quarantine_if_present(saved_lock_ct)
-                            self.watchdog.persist()
-                    if request_was_sent and not engine_confirmed:
-                        self._halted_by_watchdog = True
-                        self.watchdog.mark_unconfirmed_stop(
-                            "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST",
-                            worker_stopped=True,
-                            engine_quiescent=False,
-                        )
-                        self.watchdog.persist()
-                        self._mark_lock_unconfirmed_stop()
-                        if not early_return_state or early_return_state.get("kind") in {
-                            "CAP_PRE_DISPATCH",
-                            "CAP_POST_DISPATCH",
-                        }:
-                            early_return_state["kind"] = "CLIENT_TIMEOUT_UNCONFIRMED"
-                        abort_event.set()
+                            self.watchdog.persist_now()
+                            # X1: PARTIAL, class B; the stop flags stay as the cleanup confirmed them
+                            if not early_return_state or early_return_state.get("kind") in {
+                                "CAP_PRE_DISPATCH",
+                                "CAP_POST_DISPATCH",
+                            }:
+                                early_return_state["kind"] = CLIENT_TIMEOUT_CONFIRMED_STOP
+                                early_return_state["confirmed_stop_id"] = o4_stop_id
+                        else:  # not confirmed, or confirmed while another stop is open (keep_open_stop)
+                            self._halted_by_watchdog = True
+                            self.watchdog.mark_unconfirmed_stop(
+                                "CLIENT_TIMEOUT_WITH_IN_FLIGHT_SERVER_REQUEST",
+                                worker_stopped=True,
+                                engine_quiescent=False,
+                            )
+                            self.watchdog.persist_now()
+                            self._mark_lock_unconfirmed_stop()
+                            if not early_return_state or early_return_state.get("kind") in {
+                                "CAP_PRE_DISPATCH",
+                                "CAP_POST_DISPATCH",
+                                # review M5: a second, unconfirmed timeout after a confirmed one decides the
+                                # result, so that its reason agrees with the (unsafe) stop flags
+                                CLIENT_TIMEOUT_CONFIRMED_STOP,
+                            }:
+                                early_return_state.pop("confirmed_stop_id", None)
+                                early_return_state["kind"] = "CLIENT_TIMEOUT_UNCONFIRMED"
                     req_completed = False
                 else:
                     req_completed = bool(resp.get("completed", True))
@@ -8530,6 +9227,8 @@ class NvidiaRuntime:
                 output_texts[id(obs_entry)] = output_text
                 worker_step_event.set()
 
+        closed_loop_stop = getattr(self, "_closed_loop_stops", {}).get(str(run_plan.run_id))
+        stopped_by_predicate = False
         try:
             if adapter_kind == "closed_loop" and concurrency_target > 1 and total_planned > 1:
                 next_req_idx = 0
@@ -8537,10 +9236,15 @@ class NvidiaRuntime:
                 worker_count = min(concurrency_target, total_planned)
 
                 def _closed_loop_worker() -> None:
-                    nonlocal next_req_idx
+                    nonlocal next_req_idx, stopped_by_predicate
                     while not abort_event.is_set():
                         with next_idx_lock:
                             if abort_event.is_set() or next_req_idx >= total_planned:
+                                return
+                            if stopped_by_predicate:
+                                return
+                            if closed_loop_stop is not None and closed_loop_stop():
+                                stopped_by_predicate = True
                                 return
                             my_idx = next_req_idx
                             next_req_idx += 1
@@ -8581,9 +9285,10 @@ class NvidiaRuntime:
                         target_s = run_origin_s + max(0.0, float(sched_offset_s))
                         if lead_gate_pacing:
                             send_at_raw_s = run_origin_raw_s + max(0.0, float(sched_offset_s))
-                            self._send_gates[(str(run_plan.run_id), req_idx)] = SendGate(
-                                lambda _t=send_at_raw_s: _wait_at_gate(_t)
+                            gate_objects[req_idx] = SendGate(
+                                lambda _t=send_at_raw_s, _i=req_idx: _wait_at_gate(_t, _i)
                             )
+                            self._send_gates[(str(run_plan.run_id), req_idx)] = gate_objects[req_idx]
                             # target_s is now the hand-over time: the send time minus the lead
                         if is_fake_clock:
                             with state_lock:
@@ -8602,6 +9307,8 @@ class NvidiaRuntime:
                             break
                         worker_step_event.clear()
                         started_evt = threading.Event()
+                        if lead_gate_pacing:
+                            gate_handover_ns[req_idx] = time.perf_counter_ns()
                         fut = pool.submit(_execute_single_request, req_idx, sched_offset_s, started_evt)
                         open_futures.append(fut)
                         started_evt.wait(timeout=0.5)
@@ -8624,13 +9331,33 @@ class NvidiaRuntime:
             if telemetry_thread is not None:
                 telemetry_thread.join(timeout=1.0)
 
+        def _send_pacing_block(*, aborted: bool) -> dict[str, object]:
+            if not lead_gate_pacing:
+                return {"mode": SEND_PACING_DISPATCH_AT_TARGET}
+            block: dict[str, object] = {
+                "mode": SEND_PACING_LEAD_GATE,
+                "lead_s": SEND_LEAD_S,
+                "coarse_margin_s": SEND_COARSE_MARGIN_S,
+                "step_s": SEND_STEP_S,
+                "spin_s": SEND_SPIN_S,
+                "late_at_gate": int(gate_stats["late_at_gate"]),
+                "min_gate_slack_s": gate_stats["min_gate_slack_s"],
+            }
+            # Final review item 10 (ruling 2026-11-30): aborted_at_gate only in an aborted (early-return)
+            # result, so a completed run's block keeps its pre-D4 keys. A non-zero count is never dropped.
+            if aborted or int(gate_stats["aborted_at_gate"]):
+                block["aborted_at_gate"] = int(gate_stats["aborted_at_gate"])
+            return block
+
         if keyboard_interrupt_holder:
             raise keyboard_interrupt_holder[0]
         if early_return_state:
             # every PARTIAL early return carries observations, so it gets the sidecar too
-            return _attach_output_text_evidence(
-                _build_early_return_dict(), observations, output_texts
-            )
+            early_result = _build_early_return_dict()
+            if is_v4_open_loop:
+                # ruling 2026-11-30: an aborted run reports its gate counts too (aborted_at_gate)
+                early_result["send_pacing"] = _send_pacing_block(aborted=True)
+            return _attach_output_text_evidence(early_result, observations, output_texts)
 
         observations.sort(key=lambda x: int(x.get("request_index", 0)))  # type: ignore[arg-type]
         self.watchdog.check_and_advance("stage_boundary")
@@ -8660,24 +9387,17 @@ class NvidiaRuntime:
             "observations": observations,
             "budget_usage": self.watchdog.snapshot(),
         }
+        if closed_loop_stop is not None:
+            result_dict["closed_loop_stop"] = {
+                "stopped_by_predicate": bool(stopped_by_predicate),
+                "attempt_budget": total_planned,
+            }
         if is_v4_open_loop:
             result_dict["measurement_origin_ns"] = measurement_origin_ns
             result_dict["measurement_schedule"] = _raw_evidence.measurement_schedule_evidence(
                 scheduled_offsets_s[:total_planned], source=measurement_schedule_source
             )
-            result_dict["send_pacing"] = (
-                {
-                    "mode": SEND_PACING_LEAD_GATE,
-                    "lead_s": SEND_LEAD_S,
-                    "coarse_margin_s": SEND_COARSE_MARGIN_S,
-                    "step_s": SEND_STEP_S,
-                    "spin_s": SEND_SPIN_S,
-                    "late_at_gate": int(gate_stats["late_at_gate"]),
-                    "min_gate_slack_s": gate_stats["min_gate_slack_s"],
-                }
-                if lead_gate_pacing
-                else {"mode": SEND_PACING_DISPATCH_AT_TARGET}
-            )
+            result_dict["send_pacing"] = _send_pacing_block(aborted=False)
         with suppress(Exception):
             boot_id_end = read_boot_id()
             self._write_run_artifact(
@@ -8702,9 +9422,70 @@ class NvidiaRuntime:
                     "campaign_id": self.campaign_id,
                     "run_id": run_plan.run_id,
                     "diagnostic_only": True,
+                    "host_cpu": host_cpu_start,
                     "start": cpu_accounting_start,
                     "end": cpu_accounting_end,
                     "delta": _cpu_accounting_delta(cpu_accounting_start, cpu_accounting_end),
+                },
+            )
+        with suppress(Exception):
+            self._write_run_artifact(
+                run_plan,
+                "generation-params.json",
+                {
+                    "campaign_id": self.campaign_id,
+                    "run_id": run_plan.run_id,
+                    **(
+                        gen_params_recorder.summary()
+                        if gen_params_recorder is not None
+                        else {
+                            "schema_version": GENERATION_PARAMS_SCHEMA,
+                            "diagnostic_only": True,
+                            "status": "NOT_CAPTURED",
+                            "reason": "BACKEND_WITHOUT_RECORDER",
+                            "prompt_text_stored": False,
+                        }
+                    ),
+                },
+            )
+        with suppress(Exception):
+            drain_writer = getattr(self.watchdog, "drain_writer_stats", None)
+            writer_stats = drain_writer() if callable(drain_writer) else _empty_writer_stats()
+            persist_calls, persist_dropped = self.watchdog.drain_persist_timings()
+            gate_rows = _gate_timing_rows()
+            h2g = [int(r["handover_to_gate_ns"]) for r in gate_rows if r["handover_to_gate_ns"] is not None]  # type: ignore[call-overload]
+            durations = [d for _start, d in persist_calls]
+            self._write_run_artifact(
+                run_plan,
+                "run-timings.json",
+                {
+                    "schema_version": RUN_TIMINGS_SCHEMA,
+                    "campaign_id": self.campaign_id,
+                    "run_id": run_plan.run_id,
+                    "diagnostic_only": True,
+                    "clock": "time.perf_counter_ns",
+                    "gate": {
+                        "enabled": bool(lead_gate_pacing),
+                        "request_count": len(gate_rows),
+                        "max_handover_to_gate_ns": max(h2g) if h2g else None,
+                        "requests": gate_rows,
+                    },
+                    "persist": {
+                        "call_count": len(persist_calls) + persist_dropped,
+                        "recorded_count": len(persist_calls),
+                        "dropped_count": persist_dropped,
+                        "total_ns": sum(durations),
+                        "max_ns": max(durations) if durations else None,
+                        "calls": [[start, duration] for start, duration in persist_calls],
+                        # v2 (D4 §7): split by write kind, the record's largest age, writer health
+                        "by_kind": writer_stats["by_kind"],
+                        "record_age_max_ms": writer_stats["record_age_max_ms"],
+                        "writes_coalesced": writer_stats["writes_coalesced"],
+                        "writer_errors": writer_stats["writer_errors"],
+                        "writer_error_first": writer_stats["writer_error_first"],
+                        "writer_error_last": writer_stats["writer_error_last"],
+                        "writer_dead": writer_stats["writer_dead"],
+                    },
                 },
             )
         if run_telemetry:

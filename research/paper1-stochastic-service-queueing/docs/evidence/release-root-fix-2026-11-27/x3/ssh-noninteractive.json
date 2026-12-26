@@ -1,0 +1,50 @@
+{
+ "cwd": "/root",
+ "env": {},
+ "parents2_of_installed_module": {
+  "path": "/opt/paper1-harness-venv/lib/python3.12",
+  "exists": true
+ },
+ "parents2_has_pyproject": false,
+ "release_root": {
+  "path": "/opt/paper1-harness-venv/lib/python3.12",
+  "exists": true
+ },
+ "pinned_installed_vllm_files": "VllmSourceManifestMissingError: vLLM source manifest not readable at /opt/paper1-harness-venv/lib/python3.12/inputs/upstream/vllm-0.25.0-702f4814-source/manifest.json (PAPER1_RELEASE_ROOT=None): FileNotFoundError",
+ "verify_campaign_copy_413": false,
+ "verify_original_path": true,
+ "assets_receipt_default_release_494": {
+  "path": "/opt/paper1-harness-venv/lib/python3.12/environment/nvidia/release.json",
+  "exists": false
+ },
+ "workload_fallback_3949": {
+  "path": "/opt/paper1-harness-venv/lib/python3.12/environment/nvidia/release-assets-v1/workloads",
+  "exists": false
+ },
+ "discover_config_dirs_6224": [
+  "/tmp/tmpira4l5x8/campaigns/c1/manifest"
+ ],
+ "base_study_config_2068": {
+  "path": "/opt/paper1-harness-venv/lib/python3.12/configs/nvidia-campaign-v1.toml",
+  "exists": false
+ },
+ "load_base_study_config": "FileNotFoundError: [Errno 2] No such file or directory: '/opt/paper1-harness-venv/lib/python3.12/configs/nvidia-campaign-v1.toml'",
+ "resolve_upstream_python_851": "/usr/bin/python3",
+ "python3_on_PATH": "/usr/bin/python3",
+ "engine_event_commands._PROJECT_ROOT": {
+  "path": "/opt/paper1-harness-venv/lib/python3.12",
+  "exists": true
+ },
+ "engine_overhead_commands._PROJECT_ROOT": {
+  "path": "/opt/paper1-harness-venv/lib/python3.12",
+  "exists": true
+ },
+ "readiness._PROJECT_ROOT": {
+  "path": "/opt/paper1-harness-venv/lib/python3.12",
+  "exists": true
+ },
+ "engine_overhead_environment._ROOT": {
+  "path": "/opt/paper1-harness-venv/lib/python3.12",
+  "exists": true
+ }
+}

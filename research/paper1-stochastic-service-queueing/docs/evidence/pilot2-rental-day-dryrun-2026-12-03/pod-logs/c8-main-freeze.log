@@ -1,0 +1,8 @@
+== c8-main-freeze start 2026-12-03T11:49:17Z host 09ae1548af75 dryrun=1
+dry-run substitution: fake vLLM (service 20 ms + 1 ms/token), T3_LOCAL_FAKE_HARDWARE=1
+$ paper1ctl freeze --campaign nvidia-campaign-v4-pilot --root /workspace/campaigns --approvals /workspace/campaigns/nvidia-campaign-v4-pilot/manifest/human-approvals.json
+NO_TIMING_PRIOR
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.
+freeze rc=0
+{'timing': 'NONE', 'eta_upper_seconds': 13595.739930779531, 'expected_total_seconds': 13595.739930779531, 'expected_total_usd': 8.270741791224214, 'share_of_max_seconds': 0.24278107019249162, 'share_of_max_usd': 0.23630690832069184, 'bound_sourced_runs': [], 'warnings': None}
+OK c8-main-freeze: freeze rc 0; read the feasibility report above (ADD §4); next the rehearsal C8R1

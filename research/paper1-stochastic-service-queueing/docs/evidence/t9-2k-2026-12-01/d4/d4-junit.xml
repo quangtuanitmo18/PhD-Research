@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="5" skipped="0" tests="112" time="1733.950" timestamp="2026-12-01T19:28:59.405010+00:00" hostname="8f572c63ad4f"><testcase classname="tests.test_d4_r3_sweep" name="test_sweep_tool_finds_a_call_in_a_window_and_under_a_send_path_lock" time="0.255" /><testcase classname="tests.test_d4_r3_sweep" name="test_send_path_guard[collect-open-loop]" time="51.261" /><testcase classname="tests.test_d4_r3_sweep" name="test_send_path_guard[collect-closed-loop]" time="29.855" /><testcase classname="tests.test_d4_r3_sweep" name="test_send_path_guard[qualification-closed-loop]" time="32.416" /><testcase classname="tests.test_d4_r3_sweep" name="test_send_path_guard[check-probe]" time="1.544" /><testcase classname="tests.test_d4_r3_sweep" name="test_send_path_guard[deadline-cal]" time="1.652" /><testcase classname="tests.test_d4_r3_sweep" name="test_send_path_guard[warm-up]" time="55.157" /><testcase classname="tests.test_d4_r3_sweep" name="test_send_path_guard[warm-up-closed-loop]" time="31.025" /><testcase classname="tests.test_d4_r3_sweep" name="test_send_path_guard[rehearsal]" time="95.911" /><testcase classname="tests.test_d4_r3_sweep" name="test_refill_window_catches_a_read_between_a_harvested_completion_and_the_next_send" time="29.255" /><testcase classname="tests.test_d4_r3_sweep" name="test_module_level_paper1_locks_are_tracked_during_the_sweep" time="0.011" /><testcase classname="tests.test_d4_r3_sweep" name="test_the_sweep_restores_every_patch_when_the_tracer_fails[enter]" time="0.021" /><testcase classname="tests.test_d4_r3_sweep" name="test_the_sweep_restores_every_patch_when_the_tracer_fails[exit]" time="0.010" /><testcase classname="tests.test_d4_budget_writer" name="test_interval_constant_is_the_signed_value" time="0.009" /><testcase classname="tests.test_d4_budget_writer" name="test_mark_dirty_never_blocks" time="0.510" /><testcase classname="tests.test_d4_budget_writer" name="test_writer_coalesces_and_respects_interval" time="1.316" /><testcase classname="tests.test_d4_budget_writer" name="test_write_now_waits_for_a_write_started_after_the_call" time="0.311" /><testcase classname="tests.test_d4_budget_writer" name="test_writes_are_serialized_and_never_go_backwards" time="0.050" /><testcase classname="tests.test_d4_budget_writer" name="test_writer_retries_after_write_error" time="0.368" /><testcase classname="tests.test_d4_budget_writer" name="test_write_now_raises_the_error_of_its_write" time="0.010" /><testcase classname="tests.test_d4_budget_writer" name="test_write_now_waits_for_a_write_in_flight_past_its_timeout" time="2.010" /><testcase classname="tests.test_d4_budget_writer" name="test_write_now_times_out_loudly_on_a_stuck_hand_off" time="0.210" /><testcase classname="tests.test_d4_budget_writer" name="test_finalizer_stop_never_blocks_on_the_condition" time="1.014" /><testcase classname="tests.test_d4_budget_writer" name="test_base_exception_in_caller_write_is_not_a_writer_error" time="0.007" /><testcase classname="tests.test_d4_budget_writer" name="test_error_whose_str_raises_is_counted_by_type_name" time="0.009" /><testcase classname="tests.test_d4_budget_writer" name="test_run_outer_except_counts_a_scheduling_clock_error" time="0.065" /><testcase classname="tests.test_d4_budget_writer" name="test_dead_writer_falls_back_to_caller" time="0.017" /><testcase classname="tests.test_d4_budget_writer" name="test_stopped_writer_is_not_counted_dead" time="0.011" /><testcase classname="tests.test_d4_budget_writer" name="test_writer_survives_a_clock_error_outside_write_once" time="0.064" /><testcase classname="tests.test_d4_budget_writer" name="test_never_started_writer_falls_back_to_caller" time="0.010" /><testcase classname="tests.test_d4_budget_writer" name="test_record_age_is_reported_while_a_write_is_stuck" time="1.612" /><testcase classname="tests.test_d4_budget_writer" name="test_drain_stats_resets_counters" time="0.012" /><testcase classname="tests.test_d4_budget_writer" name="test_stop_does_a_final_write" time="0.009" /><testcase classname="tests.test_d4_watchdog_persist" name="test_dispatch_and_await_do_not_write" time="0.231" /><testcase classname="tests.test_d4_watchdog_persist" name="test_caps_still_enforced_in_memory" time="0.278" /><testcase classname="tests.test_d4_watchdog_persist" name="test_other_phases_write_synchronously" time="0.544" /><testcase classname="tests.test_d4_watchdog_persist" name="test_persist_now_returns_the_snapshot_it_wrote" time="0.302" /><testcase classname="tests.test_d4_watchdog_persist" name="test_no_caller_holds_watchdog_lock_during_write" time="0.923" /><testcase classname="tests.test_d4_watchdog_persist" name="test_persist_now_under_the_watchdog_lock_is_refused" time="0.160" /><testcase classname="tests.test_d4_watchdog_persist" name="test_write_reloads_ledger_each_time" time="1.342" /><testcase classname="tests.test_d4_watchdog_persist" name="test_drain_writer_stats_shape" time="0.223" /><testcase classname="tests.test_d4_watchdog_persist" name="test_close_is_idempotent_and_final" time="0.141" /><testcase classname="tests.test_d4_watchdog_persist" name="test_persist_soon_after_close_writes_in_the_caller" time="0.213" /><testcase classname="tests.test_d4_watchdog_persist" name="test_request_path_stop_check_does_not_resolve_the_campaign_dir" time="0.116" /><testcase classname="tests.test_d4_watchdog_persist" name="test_watchdog_finalizer_uses_the_nonblocking_stop" time="0.142" /><testcase classname="tests.test_d4_watchdog_persist" name="test_clear_after_checks_survives_a_writer_reload_of_the_old_ledger" time="1.771" /><testcase classname="tests.test_d4_crash_resume" name="test_kill9_resume_never_undercounts" time="4.737" /><testcase classname="tests.test_d4_crash_resume" name="test_resume_refuses_on_clock_session_change" time="0.228" /><testcase classname="tests.test_d4_send_path" name="test_write_blocked_signature_checker" time="0.009" /><testcase classname="tests.test_d4_send_path" name="test_tracer_records_calls_and_the_locks_held" time="0.072" /><testcase classname="tests.test_d4_send_path" name="test_slow_write_does_not_delay_sends" time="101.268" /><testcase classname="tests.test_d4_send_path" name="test_no_blocking_call_between_handover_and_send" time="58.488" /><testcase classname="tests.test_d4_send_path" name="test_outcomes_o2_o3_hold_no_lock_across_io" time="30.452" /><testcase classname="tests.test_d4_send_path" name="test_closed_loop_ceiling_independent_of_write" time="164.250" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_confirmed_client_timeout_ends_run_partial" time="26.729" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_campaign_continues_after_confirmed_timeout_per_l4" time="27.464" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_local_run_partial_reasons_pinned" time="0.008" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_confirmed_timeouts_count_toward_the_consecutive_failure_breaker" time="31.809" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_second_unconfirmed_timeout_overrides_the_confirmed_kind" time="24.820" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_confirmed_o4_after_an_unconfirmed_one_keeps_the_first_stop" time="24.265" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_transient_stop_check_during_a_confirmed_o4_is_not_a_budget_stop" time="29.538" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_l4_path_only_while_the_stop_is_confirmed" time="24.249" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_confirmed_o4_abort_meets_a_request_at_its_gate[raised]" time="29.543" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_confirmed_o4_abort_meets_a_request_at_its_gate[swallowed]" time="28.119" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_client_disconnect_abort_meets_a_request_at_its_gate" time="28.902" /><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_late_stop_owned_s1_s2_repeated[before]" time="15.131"><failure message="AssertionError: {'fired_before': False, 'late_finished': False, 'state': 'PARTIAL'}&#10;assert ('PARTIAL' == 'PARTIAL'&#10;  &#10;    PARTIAL and False is True)">variant = 'before'
+tmp_path = PosixPath('/workspace/t3-tmp-d4/test_late_stop_owned_s1_s2_rep0')
+
+    @pytest.mark.parametrize("variant", ["before", "after", "direct6072"])
+    def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -&gt; None:
+        """T-D4.4 (README S1, S2), each in its own process, as in the README (S2's real ``stop-owned`` step
+        signals the lock's recorded owner, so S1's process must have exited). S1: a request preempted by the
+        budget; the late stop of owned processes finishes before the main thread's quarantine and persist,
+        after everything, or after everything followed by a direct ``NvidiaRuntime.stop_owned``. In each, the
+        stop id and the unconfirmed flags survive in budget-usage.json and the ledger. S2 (fresh process, on a
+        copy): resume refuses without a resolution record; resolve-unconfirmed-stop succeeds bound to the id."""
+        import hashlib
+    
+        campaign_id = "p1-nv-d4-s1-" + variant.replace("6072", "")
+        campaigns_root = tmp_path / "campaigns"
+        sample = tmp_path / "sample_tracked.txt"
+        sample.write_text("paper1-release-fixture\n", encoding="utf-8")
+        release_path = tmp_path / "release.json"
+        release_path.write_text(json.dumps({"schema_version": "paper1-nvidia-release-v1", "release_id": "rel-test-v1",
+                                            "file_digests": {"sample_tracked.txt": hashlib.sha256(sample.read_bytes()).hexdigest()}},
+                                           indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    
+        s1 = _run_script(_S1_SCRIPT, "S1-RESULT", variant, str(campaigns_root), campaign_id, str(release_path))
+&gt;       assert s1["state"] == "PARTIAL" and s1["late_finished"] is True, s1
+E       AssertionError: {'fired_before': False, 'late_finished': False, 'state': 'PARTIAL'}
+E       assert ('PARTIAL' == 'PARTIAL'
+E         
+E           PARTIAL and False is True)
+
+tests/test_d4_o4_confirmed_timeout.py:756: AssertionError</failure></testcase><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_late_stop_owned_s1_s2_repeated[after]" time="15.067"><failure message="AssertionError: {'fired_before': False, 'late_finished': False, 'state': 'PARTIAL'}&#10;assert ('PARTIAL' == 'PARTIAL'&#10;  &#10;    PARTIAL and False is True)">variant = 'after'
+tmp_path = PosixPath('/workspace/t3-tmp-d4/test_late_stop_owned_s1_s2_rep1')
+
+    @pytest.mark.parametrize("variant", ["before", "after", "direct6072"])
+    def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -&gt; None:
+        """T-D4.4 (README S1, S2), each in its own process, as in the README (S2's real ``stop-owned`` step
+        signals the lock's recorded owner, so S1's process must have exited). S1: a request preempted by the
+        budget; the late stop of owned processes finishes before the main thread's quarantine and persist,
+        after everything, or after everything followed by a direct ``NvidiaRuntime.stop_owned``. In each, the
+        stop id and the unconfirmed flags survive in budget-usage.json and the ledger. S2 (fresh process, on a
+        copy): resume refuses without a resolution record; resolve-unconfirmed-stop succeeds bound to the id."""
+        import hashlib
+    
+        campaign_id = "p1-nv-d4-s1-" + variant.replace("6072", "")
+        campaigns_root = tmp_path / "campaigns"
+        sample = tmp_path / "sample_tracked.txt"
+        sample.write_text("paper1-release-fixture\n", encoding="utf-8")
+        release_path = tmp_path / "release.json"
+        release_path.write_text(json.dumps({"schema_version": "paper1-nvidia-release-v1", "release_id": "rel-test-v1",
+                                            "file_digests": {"sample_tracked.txt": hashlib.sha256(sample.read_bytes()).hexdigest()}},
+                                           indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    
+        s1 = _run_script(_S1_SCRIPT, "S1-RESULT", variant, str(campaigns_root), campaign_id, str(release_path))
+&gt;       assert s1["state"] == "PARTIAL" and s1["late_finished"] is True, s1
+E       AssertionError: {'fired_before': False, 'late_finished': False, 'state': 'PARTIAL'}
+E       assert ('PARTIAL' == 'PARTIAL'
+E         
+E           PARTIAL and False is True)
+
+tests/test_d4_o4_confirmed_timeout.py:756: AssertionError</failure></testcase><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_late_stop_owned_s1_s2_repeated[direct6072]" time="14.694"><failure message="AssertionError: {'fired_before': False, 'late_finished': False, 'state': 'PARTIAL'}&#10;assert ('PARTIAL' == 'PARTIAL'&#10;  &#10;    PARTIAL and False is True)">variant = 'direct6072'
+tmp_path = PosixPath('/workspace/t3-tmp-d4/test_late_stop_owned_s1_s2_rep2')
+
+    @pytest.mark.parametrize("variant", ["before", "after", "direct6072"])
+    def test_late_stop_owned_s1_s2_repeated(variant: str, tmp_path: Path) -&gt; None:
+        """T-D4.4 (README S1, S2), each in its own process, as in the README (S2's real ``stop-owned`` step
+        signals the lock's recorded owner, so S1's process must have exited). S1: a request preempted by the
+        budget; the late stop of owned processes finishes before the main thread's quarantine and persist,
+        after everything, or after everything followed by a direct ``NvidiaRuntime.stop_owned``. In each, the
+        stop id and the unconfirmed flags survive in budget-usage.json and the ledger. S2 (fresh process, on a
+        copy): resume refuses without a resolution record; resolve-unconfirmed-stop succeeds bound to the id."""
+        import hashlib
+    
+        campaign_id = "p1-nv-d4-s1-" + variant.replace("6072", "")
+        campaigns_root = tmp_path / "campaigns"
+        sample = tmp_path / "sample_tracked.txt"
+        sample.write_text("paper1-release-fixture\n", encoding="utf-8")
+        release_path = tmp_path / "release.json"
+        release_path.write_text(json.dumps({"schema_version": "paper1-nvidia-release-v1", "release_id": "rel-test-v1",
+                                            "file_digests": {"sample_tracked.txt": hashlib.sha256(sample.read_bytes()).hexdigest()}},
+                                           indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    
+        s1 = _run_script(_S1_SCRIPT, "S1-RESULT", variant, str(campaigns_root), campaign_id, str(release_path))
+&gt;       assert s1["state"] == "PARTIAL" and s1["late_finished"] is True, s1
+E       AssertionError: {'fired_before': False, 'late_finished': False, 'state': 'PARTIAL'}
+E       assert ('PARTIAL' == 'PARTIAL'
+E         
+E           PARTIAL and False is True)
+
+tests/test_d4_o4_confirmed_timeout.py:756: AssertionError</failure></testcase><testcase classname="tests.test_d4_o4_confirmed_timeout" name="test_complete_bundles_keep_the_pre_d4_send_pacing_block" time="28.530" /><testcase classname="tests.test_d4_signals" name="test_sigterm_during_writer_write" time="25.858" /><testcase classname="tests.test_d4_signals" name="test_sigterm_during_persist_now_wait" time="27.288" /><testcase classname="tests.test_d4_signals" name="test_signal_handler_never_writes" time="0.009" /><testcase classname="tests.test_d4_signals" name="test_close_still_flushes_when_sync_clock_raises" time="0.198" /><testcase classname="tests.test_d4_readers" name="test_report_shows_record_age_v2_and_none_for_v1" time="298.311" /><testcase classname="tests.test_d4_readers" name="test_n7_tool_reads_v1_and_v2" time="0.040" /><testcase classname="tests.test_d4_readers" name="test_n7_tool_patch_target_exists_and_is_off_the_lock" time="0.026" /><testcase classname="tests.test_d4_readers" name="test_n7_tool_smoke_run_at_delay_zero" time="31.561" /><testcase classname="tests.test_d4_readers" name="test_budget_record_ignores_a_symlinked_or_non_regular_run_timings" time="0.129" /><testcase classname="tests.test_d4_interrupt_race" name="test_interrupt_waits_for_the_outermost_worker_and_the_request_is_interrupted_not_a_budget_stop" time="0.521" /><testcase classname="tests.test_d4_interrupt_race" name="test_a_keyboard_interrupt_is_recorded_as_a_keyboard_interrupt" time="0.232" /><testcase classname="tests.test_d4_interrupt_race" name="test_after_an_interrupt_the_run_sends_no_new_request_and_a_later_call_works" time="0.352" /><testcase classname="tests.test_d4_interrupt_race" name="test_a_genuine_ceiling_during_await_is_still_a_budget_stop" time="0.270" /><testcase classname="tests.test_d4_interrupt_race" name="test_execute_run_interrupted_mid_request_leaves_a_signal_failure_artifact_and_no_budget_partial" time="0.729" /><testcase classname="tests.test_d4_interrupt_race" name="test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded" time="0.414"><failure message="paper1.nvidia_runtime.BudgetExceededError: campaign max_seconds ceiling (0.1s) exceeded at phase=stage_boundary: elapsed=0.110s under this authorization (campaign cumulative 0.110s)">tmp_path = PosixPath('/workspace/t3-tmp-d4/test_execute_run_genuine_ceili0')
+monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x76fda442aa80&gt;
+
+    def test_execute_run_genuine_ceiling_during_await_still_records_budget_ceiling_exceeded(
+        tmp_path: Path, monkeypatch
+    ) -&gt; None:
+        monkeypatch.setattr(rt, "_RECEIVED_TERMINATING_SIGNALS", [])
+    
+        def dispatcher(_run: Any, _idx: int, _timeout_s: float, cancel_token: rt.WatchdogCancellationToken) -&gt; dict:
+            cancel_token.wait(5.0)
+            return {"status": "ok", "completed": True}
+    
+        runtime, run = _runtime(tmp_path, dispatcher, max_seconds=0.10)
+        try:
+&gt;           outcome = runtime.execute_run(run, "sequential_s0")
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_d4_interrupt_race.py:266: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;paper1.nvidia_runtime.NvidiaRuntime object at 0x76fdf81cf080&gt;
+run_plan = RunPlan(run_id='nvidia-campaign-v1-main7b-E1-P01-FIXED_LENGTH-seed11', model_id='main7b', stage='E1', cell_id='P01', g...da=None, family_mix=None, diagnostic=False, weights_required=None, interarrival_shape=None, request_sequence_from=None)
+adapter_kind = 'sequential_s0'
+
+    def execute_run(self, run_plan: RunPlan, adapter_kind: str) -&gt; dict[str, object]:
+        dispatcher = self._request_dispatcher
+        if dispatcher is None and self._stream_backend is not None:
+            dispatcher = self._build_stream_dispatcher()
+        if dispatcher is None:
+            raise RuntimeError(
+                f"NvidiaRuntime has no request_dispatcher or stream_backend configured for {run_plan.run_id} ({adapter_kind})"
+            )
+        if adapter_kind not in {
+            "sequential",
+            "sequential_s0",
+            "closed_loop",
+            "open_loop_precomputed",
+            "open_loop_poisson",
+            "open_loop_periodic",
+        }:
+            raise ValueError(f"unsupported adapter_kind: {adapter_kind!r}")
+        self.watchdog.require_stop_confirmed("stage_boundary")
+        self._ensure_lock_held()
+        self._verify_live_fingerprint()
+        if (
+            not self.started_run_ids
+            and self._warmup_runner is not None
+            and not hasattr(self._clock, "advance")
+            and 0.0 &lt; self.watchdog.max_seconds &lt;= 0.1
+            and self.watchdog.cumulative_elapsed_seconds &lt; 0.5
+        ):
+            self.watchdog.cumulative_elapsed_seconds = 0.0
+            self.watchdog._last_clock = float(self.watchdog._clock())
+&gt;       self.watchdog.check_and_advance("stage_boundary")
+
+/opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_runtime.py:8320: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = &lt;paper1.nvidia_runtime.BudgetWatchdog object at 0x76fdf81ce690&gt;
+phase = 'stage_boundary', phase_elapsed_s = 0.0, phase_ceiling_s = None
+
+    def check_and_advance(
+        self,
+        phase: str,
+        *,
+        phase_elapsed_s: float = 0.0,
+        phase_ceiling_s: float | None = None,
+    ) -&gt; dict[str, object]:
+        """Advance the clock and ``phase_checks`` and enforce every cap in memory.
+    
+        D4 (signed note 2026-11-28, §3.1): ``dispatch`` and ``await`` (every request) defer the record
+        write (``persist_soon``) and return the in-memory snapshot; every other phase writes
+        synchronously before the checks, as before. A crossed cap is written (``persist_now``) before
+        the raise. No write runs under the watchdog lock."""
+        deferred = phase in _DEFERRED_PERSIST_PHASES
+        exceeded: BudgetExceededError | None = None
+        snap: dict[str, object] = {}
+        with self._lock:
+            if phase not in self.phase_checks:
+                raise ValueError(f"unsupported watchdog phase: {phase!r}")
+            self.sync_clock()
+            self.phase_checks[phase] = self.phase_checks.get(phase, 0) + 1
+            if deferred:
+                exceeded = self._cap_exceeded_error(phase, phase_elapsed_s, phase_ceiling_s)
+                if exceeded is None:
+                    snap = self.snapshot()
+        if deferred:
+            if exceeded is not None:
+                self.persist_now()
+                raise exceeded
+            self.persist_soon()
+            return snap
+        snap = self.persist_now()
+        with self._lock:
+            exceeded = self._cap_exceeded_error(phase, phase_elapsed_s, phase_ceiling_s)
+        if exceeded is not None:
+&gt;           raise exceeded
+E           paper1.nvidia_runtime.BudgetExceededError: campaign max_seconds ceiling (0.1s) exceeded at phase=stage_boundary: elapsed=0.110s under this authorization (campaign cumulative 0.110s)
+
+/opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/nvidia_runtime.py:1828: BudgetExceededError</failure></testcase><testcase classname="tests.test_d4_interrupt_race" name="test_a_signal_stopped_run_gets_its_failure_artifact_even_when_a_partial_exists" time="0.117" /><testcase classname="tests.test_d4_interrupt_race" name="test_an_existing_failure_artifact_and_other_reasons_are_unchanged" time="0.107" /><testcase classname="tests.test_d4_interrupt_race" name="test_collect_signal_with_the_worker_winning_the_race_still_leaves_the_signal_artifact" time="34.611" /><testcase classname="tests.test_d4_interrupt_race" name="test_an_interrupt_between_the_checks_and_the_push_refuses_the_request" time="0.159" /><testcase classname="tests.test_d4_interrupt_race" name="test_a_failed_persist_on_the_timeout_branch_still_takes_the_worker_off_the_stack" time="1.381" /><testcase classname="tests.test_d4_interrupt_race" name="test_a_keyboard_interrupted_run_gets_its_failure_artifact_even_when_a_partial_exists" time="0.118" /><testcase classname="tests.test_d4_interrupt_race" name="test_collect_keyboard_interrupt_with_the_worker_winning_leaves_the_interrupt_artifact" time="27.001" /><testcase classname="tests.test_d4_interrupt_race" name="test_an_interrupt_with_two_pool_requests_in_flight_cancels_both_and_records_every_observation" time="0.973" /><testcase classname="tests.test_d4_closed_loop_stop" name="test_poll_interval_is_set" time="0.012" /><testcase classname="tests.test_d4_closed_loop_stop" name="test_qualification_ceiling_independent_of_the_trace_read" time="170.124" /><testcase classname="tests.test_d4_closed_loop_stop" name="test_the_stop_fires_late_by_at_most_the_interval" time="40.998"><failure message="assert (False is True)">tmp_path = PosixPath('/workspace/t3-tmp-d4/test_the_stop_fires_late_by_at0')
+
+    def test_the_stop_fires_late_by_at_most_the_interval(tmp_path: Path) -&gt; None:
+        """(c): the run stops at D16 = n (not at its budget); the attempts sent after the moment the live D16
+        reached n are at most interval x observed rate, plus one claim in progress per slot (k = 16)."""
+        n = 400
+        cap, rep = _qualify(tmp_path, completions=n, service_s=0.05)
+        entry = cap["replicates"][0]
+&gt;       assert entry["stopped_early"] is True and entry["attempted_requests"] &lt; cq.qualification_attempt_budget(n)
+E       assert (False is True)
+
+tests/test_d4_closed_loop_stop.py:122: AssertionError</failure></testcase><testcase classname="tests.test_d4_closed_loop_stop" name="test_the_predicate_reads_memory_only_and_does_not_wait_for_a_slow_read" time="0.271" /><testcase classname="tests.test_d4_closed_loop_stop" name="test_the_poller_is_joined_with_a_final_read" time="0.132" /><testcase classname="tests.test_d4_closed_loop_stop" name="test_read_errors_are_counted_and_keep_the_run_going" time="0.083" /><testcase classname="tests.test_d4_closed_loop_stop" name="test_an_unexpected_poller_error_is_surfaced_on_the_slot_path" time="0.081" /><testcase classname="tests.test_d4_closed_loop_stop" name="test_the_stop_rule_is_unchanged" time="0.114" /><testcase classname="tests.test_d4_closed_loop_stop" name="test_a_signal_during_the_final_read_propagates_unchanged" time="0.092" /><testcase classname="tests.test_d4_closed_loop_stop" name="test_close_does_not_hang_on_a_blocked_read" time="0.241" /><testcase classname="tests.test_d4_closed_loop_stop" name="test_live_stop_record_keeps_its_keys_on_a_normal_close" time="0.070" /><testcase classname="tests.test_d3_capacity_reason_order" name="test_ratio_first_even_when_trace_does_not_replay" time="0.009" /><testcase classname="tests.test_d3_capacity_reason_order" name="test_never_at_k_is_d16_below_target_with_share" time="0.033" /><testcase classname="tests.test_d3_capacity_reason_order" name="test_unreplayable_trace_keeps_its_reason" time="0.015" /><testcase classname="tests.test_d3_capacity_reason_order" name="test_evidence_errors_still_first" time="0.020" /><testcase classname="tests.test_d3_capacity_reason_order" name="test_share_time_at_c_counts_the_span_at_or_above_c" time="0.015" /><testcase classname="tests.test_d3_capacity_reason_order" name="test_ratio_low_with_a_failing_replay_still_reports_the_share" time="0.008" /><testcase classname="tests.test_d3_capacity_reason_order" name="test_evidence_errors_beat_a_failing_replay_and_the_share_is_kept" time="0.019" /><testcase classname="tests.test_d3_capacity_reason_order" name="test_an_unreplayable_trace_has_no_share_and_keeps_its_reason" time="0.015" /><testcase classname="tests.test_d3_capacity_reason_order" name="test_share_time_at_c_exact_value_on_a_hand_built_trace" time="0.008" /></testsuite></testsuites>

@@ -1,0 +1,124 @@
+{
+  "closed_loop": {
+    "1024": {
+      "container-disk": {
+        "median": 147.29,
+        "requests_per_s": [
+          147.29,
+          161.41,
+          145.14
+        ],
+        "spread": 16.27000000000001,
+        "spread_relative": 0.11046235318079986
+      },
+      "network-volume": {
+        "median": 143.16,
+        "requests_per_s": [
+          150.91,
+          142.54,
+          143.16
+        ],
+        "spread": 8.370000000000005,
+        "spread_relative": 0.058466051969824004
+      },
+      "network_vs_container_relative": -0.028039921243804708,
+      "within_limit": true
+    },
+    "32": {
+      "container-disk": {
+        "median": 340.69,
+        "requests_per_s": [
+          340.69,
+          392.59,
+          336.92
+        ],
+        "spread": 55.66999999999996,
+        "spread_relative": 0.16340368076550518
+      },
+      "network-volume": {
+        "median": 345.88,
+        "requests_per_s": [
+          403.19,
+          345.88,
+          341.7
+        ],
+        "spread": 61.49000000000001,
+        "spread_relative": 0.17777842026136234
+      },
+      "network_vs_container_relative": 0.015233790249200145,
+      "within_limit": true
+    }
+  },
+  "limit_relative": 0.05,
+  "persist": {
+    "container-disk": [
+      {
+        "bound_requests_per_s": 2252.7,
+        "calls": 200,
+        "campaign_dir": "/root/t9-disk/ceiling-1",
+        "file": "ceiling-container-disk-1.json",
+        "persist_ms_max": 2.579,
+        "persist_ms_median": 0.222,
+        "persist_ms_p90": 0.251,
+        "persist_ms_p99": 0.794
+      },
+      {
+        "bound_requests_per_s": 2207.1,
+        "calls": 200,
+        "campaign_dir": "/root/t9-disk/ceiling-2",
+        "file": "ceiling-container-disk-2.json",
+        "persist_ms_max": 3.53,
+        "persist_ms_median": 0.227,
+        "persist_ms_p90": 0.254,
+        "persist_ms_p99": 0.745
+      },
+      {
+        "bound_requests_per_s": 2243.6,
+        "calls": 200,
+        "campaign_dir": "/root/t9-disk/ceiling-3",
+        "file": "ceiling-container-disk-3.json",
+        "persist_ms_max": 2.517,
+        "persist_ms_median": 0.223,
+        "persist_ms_p90": 0.248,
+        "persist_ms_p99": 0.371
+      }
+    ],
+    "network-volume": [
+      {
+        "bound_requests_per_s": 839.5,
+        "calls": 200,
+        "campaign_dir": "/workspace/t9-disk/ceiling-1",
+        "file": "ceiling-network-volume-1.json",
+        "persist_ms_max": 3.331,
+        "persist_ms_median": 0.596,
+        "persist_ms_p90": 0.881,
+        "persist_ms_p99": 1.176
+      },
+      {
+        "bound_requests_per_s": 785.7,
+        "calls": 200,
+        "campaign_dir": "/workspace/t9-disk/ceiling-2",
+        "file": "ceiling-network-volume-2.json",
+        "persist_ms_max": 3.603,
+        "persist_ms_median": 0.636,
+        "persist_ms_p90": 0.851,
+        "persist_ms_p99": 1.154
+      },
+      {
+        "bound_requests_per_s": 823.7,
+        "calls": 200,
+        "campaign_dir": "/workspace/t9-disk/ceiling-3",
+        "file": "ceiling-network-volume-3.json",
+        "persist_ms_max": 3.504,
+        "persist_ms_median": 0.607,
+        "persist_ms_p90": 0.844,
+        "persist_ms_p99": 1.155
+      }
+    ]
+  },
+  "runs_per_disk": {
+    "container-disk": 3,
+    "network-volume": 3
+  },
+  "verdict": "WITHIN_5_PERCENT"
+}

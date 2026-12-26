@@ -234,7 +234,7 @@ def test_budget_watchdog_bounds_nominal_timeouts_and_stops_mid_run_with_partial_
     assert runtime.watchdog.effective_timeout("drain") == pytest.approx(100.0)
     assert runtime.watchdog.effective_timeout("warmup") == pytest.approx(100.0)
 
-    # Also check when remaining ceiling is 5000s that nominal caps (300/600/1800) apply
+    # Also check when remaining ceiling is 5000s that nominal caps (300/600/3600) apply
     big_watchdog = BudgetWatchdog(
         campaign_id=campaign_id,
         campaign_dir=campaigns_root / "big-check",
@@ -245,7 +245,8 @@ def test_budget_watchdog_bounds_nominal_timeouts_and_stops_mid_run_with_partial_
     )
     assert big_watchdog.effective_timeout("request") == pytest.approx(300.0)
     assert big_watchdog.effective_timeout("drain") == pytest.approx(600.0)
-    assert big_watchdog.effective_timeout("warmup") == pytest.approx(1800.0)
+    # by the signed uniform-cap amendment B3 (2026-11-25): NOMINAL_WARMUP_TIMEOUT_S 1800 -> 3600
+    assert big_watchdog.effective_timeout("warmup") == pytest.approx(3600.0)
 
     config = load_campaign(Path("configs/nvidia-campaign-v1.toml"))
     base_run = expand_runs(config)[0]
@@ -2345,9 +2346,10 @@ def test_t5_generators_safety_cap_512_telemetry_redaction_and_client_clock_domai
     with pytest.raises(WarmupConvergenceError, match="exceeds max 440"):
         verify_warmup_result({**base_wu, "warmup_attempted": 441}, plan_wu)
 
-    # elapsed_s > 1800.0 must be rejected per Runbook §7
-    with pytest.raises(WarmupConvergenceError, match="exceeds max 1800s"):
-        verify_warmup_result({**base_wu, "elapsed_s": 1801.0}, plan_wu)
+    # elapsed_s above the nominal warm-up ceiling must be rejected per Runbook §7
+    # by the signed uniform-cap amendment B3 (2026-11-25): the default ceiling is 3600 s (was 1800 s)
+    with pytest.raises(WarmupConvergenceError, match="exceeds max 3600s"):
+        verify_warmup_result({**base_wu, "elapsed_s": 3601.0}, plan_wu)
 
 
 def test_t5_remediation_real_concurrency_open_loop_workload_binding_quarantine_and_fail_closed(

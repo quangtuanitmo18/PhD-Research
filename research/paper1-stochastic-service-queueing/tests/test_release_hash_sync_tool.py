@@ -95,3 +95,62 @@ def test_every_pinned_release_hash_is_the_current_one() -> None:
     assert len(found) >= 6, found  # 2 in the audit test, 4 in the challenger
     stale = [(name, digest[:12]) for name, digest in found if digest not in current]
     assert not stale, f"stale release pins (run scripts/sync_release_hashes.py): {stale}"
+
+
+def _load_tool(name: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / "sync_release_hashes.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_file_count_pin_is_the_current_count() -> None:
+    """The count pins live in slow tests (about 11 min for the four files), so a stale pin used to
+    surface only at the full gate (2026-11-30: five pins left at 98 after the 99-file re-cut).
+    This reads them statically, in milliseconds."""
+    from paper1.nvidia_release import REQUIRED_RELEASE_SOURCE_FILES
+
+    module = _load_tool("sync_release_hashes_count_pins")
+    pins = module.file_count_pins(ROOT)
+    files = {rel for rel, _, _ in pins}
+    # 3 in the audit test, 1 each in lock-weights, challenger and the v4 release-tracking test
+    assert len(pins) >= 6, pins
+    assert {
+        "tests/test_nvidia_remediation_audit.py",
+        "tests/test_nvidia_lock_weights.py",
+        "tests/test_m4_2_adversarial_challenger.py",
+        "tests/test_nvidia_release_v4_campaigns.py",
+    } <= files, sorted(files)
+    stale = [pin for pin in pins if pin[2] != len(REQUIRED_RELEASE_SOURCE_FILES)]
+    assert not stale, f"file-count pins differ from {len(REQUIRED_RELEASE_SOURCE_FILES)} tracked files: {stale}"
+
+
+def test_sync_tool_refuses_a_stale_file_count_pin_before_writing(monkeypatch) -> None:
+    """With one more tracked file than the pins say, the tool stops before its first write."""
+    import pytest
+
+    module = _load_tool("sync_release_hashes_stale_count")
+    written: list[str] = []
+    monkeypatch.setattr(module, "_atomic_write_json", lambda path, data: written.append(str(path)))
+    monkeypatch.setattr(module, "_atomic_write_text", lambda path, text: written.append(str(path)))
+    grown = (*module.REQUIRED_RELEASE_SOURCE_FILES, "src/paper1/not_a_real_module.py")
+    monkeypatch.setattr(module, "REQUIRED_RELEASE_SOURCE_FILES", grown)
+
+    with pytest.raises(RuntimeError, match=rf"tracks {len(grown)} files.*nothing was written"):
+        module.sync_release_hashes()
+    assert written == []
+
+
+def test_the_operator_guide_pins_the_current_file_count() -> None:
+    """The operator guide's release-check lines (B3, C8R7) state the tracked-file count the operator
+    must see. B3 still said 92 at the 99-file re-cut (stale since the 93 cut of 2026-11-20); found while
+    updating the guide for image 2k, 2026-11-30."""
+    import re
+
+    from paper1.nvidia_release import REQUIRED_RELEASE_SOURCE_FILES
+
+    guide = ROOT / "docs/plans/2026-11-18-paper1-pilot-v4-rental1-operator-guide-plan.md"
+    counts = [int(m) for m in re.findall(r'"verified_file_count": (\d+)', guide.read_text(encoding="utf-8"))]
+    assert len(counts) >= 2, counts  # B3 and C8R7
+    assert set(counts) == {len(REQUIRED_RELEASE_SOURCE_FILES)}, counts

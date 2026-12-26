@@ -1,0 +1,17 @@
+1519a6836924f0d07961c871c012db4da01c49923519b47479a99533fd17130d  t3-tests.tgz
+224c229dbf353d478863a37da501bf77b8b747bfb90238479e58e2d2ecd91fa3  lag_probe.py
+7160b1cd270218507b2a342c7fe5398bbef114c0e597653491fbe788cdefd31f  release-build-receipt.json
+d8762bdaefade6884aab09f46db0fff98571da5a51821cb66173c24e004ef719  run-t3b.sh
+8affd067a54978cfbd70695a3e1293f7c53fa0ba99769b8963fd9174758e5574  after-t3b.sh
+dc8f26d5183082b33b7424a079c24909210dc6f91bfb5deb4e316a7f4fa875d1  step1-bench.sh
+analysis
+configs
+docs
+tests
+Activate with: source t3-venv/bin/activate
+ + iniconfig==2.3.1
+ + packaging==26.4
+ + pluggy==1.7.0
+ + pygments==2.21.0
+ + pytest==9.1.1
+pytest 9.1.1 paper1 /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py

@@ -22,7 +22,7 @@
 |---|---|---|
 | C1 | Nói "tạo" trong chat để Claude Code tạo pod qua MCP | giá/giờ niêm yết; ghi lại làm `<giá>` |
 | C6 | Ký authorization qualify (`p1_sign_auth`) | `stage_scope` qualify, 7200 s, 5 USD, `hourly_rate_usd` = `<giá>` |
-| C7 | Ký authorization estimate | 14 400 s, 10 USD, `<giá>`; chi phí cộng dồn mà hàm ký in ra |
+| C7 | Ký authorization estimate | **ít nhất 21 600 s / 14 USD** (B3 của amendment uniform-cap đã ký, 2026-11-25; 14 400 s / 10 USD cũ không đủ), `<giá>`; chi phí cộng dồn mà hàm ký in ra. Số đúng lấy từ bảng run của pilot 2: bảng đó cỡ chính xác estimate, gồm capacity qualification vòng kín (hệ số ngân sách gửi 2,0, ruling P12; 3 432 lần gửi mỗi replicate khi n = 1 600, pilot 2 replicate mỗi model) và check probe 480 s mỗi model |
 | C7 → C8 | Quyết có freeze không | ETA của `collect` ≤ min(60 480 s, 38,5 USD ÷ `<giá>` × 3 600 s), chi phí ≤ 38,5 USD; vượt → dừng và hỏi trước freeze |
 | C8 | Chấp thuận chi phí (86 400 s / 55 USD / `<giá>`), ký `human-approvals.json` (câu duyệt và câu về thầy) và authorization main | `candidate-main.json` (26 run) |
 | C8R9 | Quyết go / no-go / INCONCLUSIVE sau diễn tập; Claude Code ghi note và commit trước C9 | bảng C8R8 |
@@ -47,3 +47,20 @@ Không dán token, `id_rsa` hay nội dung prompt. Dán nguyên văn output củ
 | C10–C12 | dòng `paper1ctl refused: …` của export (còn run `STARTED` → cây quyết định C11), `du -sh` export và `df -h` Mac, receipt `verify-copy`; với bản sao sự cố: `verify rc` và hai SHA (pod, Mac) |
 
 Mọi lỗi từ C5 trở đi: C10 (giữ bằng chứng) → C12 → C13 (C11). Không thử lại trên pod (trừ một lần chạy lại preflight ở C5, và một lần resume theo cây quyết định C11).
+
+## 4. Estimate v4 và T9 trên release mới (yêu cầu R6)
+
+Chi tiết và bảng status ở `2026-11-25-paper1-v4-run-limits-operator-addendum-plan.md`, mục 11.
+
+- [ ] **Estimate (C7) nay gồm:** capacity vòng kín k = 16 theo model (`[capacity_qualification]`: pilot 2 replicate / 1 600 hoàn tất, campaign khác 1 / 1 600; thiếu khóa thì `CAPACITY_QUALIFICATION_CONFIG_MISSING`), check probe ở 0,80 x λ̂_cap (480 s, cửa sổ con 120 s), DEADLINE-CAL ở 0,40 x λ̂_cap, rồi `estimate.json`. CAP-CAL bisection và R0 không còn.
+- [ ] **Thời gian:** mỗi replicate khoảng `(n + 116) / (tỉ lệ ở c = 16) / λ̂_cap` giây (ngân sách gửi `ceil(2,0 x (n + 116))`, P12; 3 432 khi n = 1 600); probe thêm khoảng 480 s cộng drain mỗi model. Số cụ thể điền vào bảng run của pilot 2.
+- [ ] **Status:** `UNRESOLVED`, `CAPACITY_REPLICATES_DISAGREE`, `CHECK_PROBE_HARD_OVERLOAD` (kể cả `CHECK_PROBE_EXCEPTION: <type>`) = dừng, chép bằng chứng, báo, không chạy lại khi chưa chấp thuận; `CHECK_PROBE_FAIL_RECORDED` = làm tiếp và ghi log. Dán thêm `capacity-<model>.json` cho bước C7 hỏng.
+- [ ] **Init lại** mọi thư mục campaign v4 từ image mới (P16).
+- [ ] **KV cache ở C5 (và ở T9).** Trong log vLLM, dòng `GPU KV cache size` phải từ **104 000 token** trở lên (16 × 6 485 = 103 760: k = 16 request cùng chạy, mỗi request tối đa 5 461 token vào ở đỉnh bin L 4 096 cộng M* 1 024 ra). Đó là lý do không chờ đợi preemption ở M* = 1 024. Thấp hơn: dừng và hỏi trước C6; ghi số token vào bảng go/no-go.
+- [ ] **Timing prior:** pilot 2 không có prior ở M* = 1024 (cổng B4 từ chối prior rental 1); chạy trên sàn warm-up danh nghĩa (pilot 1 800 s, main 3 600 s). Main phải freeze với prior dựng từ pilot 2.
+
+### T9 (Linux) cho release mới
+
+- [ ] Chạy thêm module `tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py` (ba kịch bản UNRESOLVED, CAPACITY_REPLICATES_DISAGREE, CHECK_PROBE_HARD_OVERLOAD; hai kịch bản sau chỉ chạy trên Linux) và kiểm "R3 cap on the wire" trong `t9_post_checks`.
+- [ ] **Phán quyết P24:** ba kịch bản status dùng thời gian phục vụ giả nhanh hơn (1 000 ms + 0,4 ms/token) vì chúng thử logic status, không thử biên nhịp. Chuỗi chính giữ thời gian phục vụ đã đo (mục đích của quy tắc "không rút ngắn").
+- [ ] **Đo ở lần chạy Linux đầu tiên:** (1) thời gian estimate của chuỗi chính (ước tính **75-80 phút**, so với timeout chuỗi **7 200 s**; nếu sát hoặc vượt thì báo người rà, không tự đổi timeout); (2) tỉ lệ nhiễu `CAPACITY_REPLICATES_DISAGREE` của chuỗi chính (ước tính 0,3-1 % mỗi model mỗi lần chạy, chưa đo).

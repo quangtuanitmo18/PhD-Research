@@ -1,0 +1,5 @@
+configs/nvidia-campaign-v4-dev-3b.toml: 
+configs/nvidia-campaign-v4-dev.toml:       1 output_max_tokens = 1024       1 output_max_tokens = 128       1 output_max_tokens = 256       1 output_max_tokens = 32 
+configs/nvidia-campaign-v4-final.toml: 
+configs/nvidia-campaign-v4-main.toml:       1 output_max_tokens = 1024       1 output_max_tokens = 128       1 output_max_tokens = 256       1 output_max_tokens = 32 
+configs/nvidia-campaign-v4-pilot.toml:       1 output_max_tokens = 1024       1 output_max_tokens = 128       1 output_max_tokens = 256       1 output_max_tokens = 32 

@@ -1,0 +1,30 @@
+{
+  "ceiling": {
+    "ceiling_requests_per_s": 142.47,
+    "client": {
+      "client_latency_ms_median": 6.9275,
+      "client_latency_ms_p99": 13.765834,
+      "completed": 713,
+      "errors": 0,
+      "k": 16,
+      "mode": "closed_loop",
+      "requests_per_s": 142.47,
+      "sse_chunks_per_s": 145889.1,
+      "tokens": 1024,
+      "wall_s": 5.0
+    },
+    "persist": {
+      "bound_requests_per_s": 701.4,
+      "calls": 50,
+      "campaign_dir": "/workspace/t3-tmp/estimate-scenarios0/t3/campaigns/ceiling-probe",
+      "persist_ms_max": 3.354,
+      "persist_ms_median": 0.713,
+      "persist_ms_p90": 1.05,
+      "persist_ms_p99": 2.178
+    }
+  },
+  "scenario_service_time_env": {
+    "FAKE_VLLM_BASE_MS": "1000",
+    "FAKE_VLLM_PER_TOKEN_MS": "0.4"
+  }
+}

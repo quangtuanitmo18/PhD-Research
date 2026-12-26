@@ -1,0 +1,7 @@
+.ss.........s                                                            [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py:128: post-qualify stages run on Linux only (decision 2026-11-21: macOS sleep overshoot p99 ~10 ms; this outcome depends on timing)
+SKIPPED [1] tests/t3_fake_vllm/test_estimate_v4_chain_scenarios.py:154: post-qualify stages run on Linux only (decision 2026-11-21: macOS sleep overshoot p99 ~10 ms; this outcome depends on timing)
+SKIPPED [1] tests/test_t3_rental_day_chain.py:127: post-qualify stages run on Linux only (decision 2026-11-21: macOS sleep overshoot p99 ~10 ms)
+10 passed, 3 skipped in 1872.33s (0:31:12)
+EXIT 0

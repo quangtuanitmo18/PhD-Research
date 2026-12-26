@@ -1,0 +1,14 @@
+== A. release proof
+release: ea14a2cf18148ad6bd701077d59a1ad437800deab37de64dc7ce253bc3dc24ff
+paper1: /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py
+release-check rc=0 {'release_ready': True, 'verified_file_count': 99, 'missing_files': [], 'mismatched_files': []}
+installed modules 66, build-commit modules 66, differing: []
+== B. release resolution in this environment
+env PAPER1_*: {'PAPER1_RELEASE_ROOT': '/opt/paper1', 'PAPER1_UPSTREAM_PYTHON': '/usr/bin/python3', 'PAPER1_HARNESS_VENV': '/opt/paper1-harness-venv'}
+estimate --release /opt/paper1/.../release.json: OK paper1-nvidia-release-v1
+collect --release /opt/paper1/.../release.json: OK paper1-nvidia-release-v1
+estimate without --release (campaign copy only): StageReleaseRefused: RELEASE_ARGUMENT_REQUIRED RELEASE_ARGUMENT_REQUIRED: estimate of a v4 campaign takes --release <release root>/environment/nvidia/release.json (as collect); the campaign copy /tmp/tmpjucbw9kp/campaigns/nvidia-campaign-v4-pilot/manifest/release.json is not used alone
+estimate --release <campaign copy>: StageReleaseRefused: RELEASE_ROOT_NOT_FOUND RELEASE_ROOT_NOT_FOUND: no release tree for /tmp/tmpjucbw9kp/campaigns/nvidia-campaign-v4-pilot/manifest/release.json; tried /tmp/tmpjucbw9kp/campaigns/nvidia-campaign-v4-pilot/manifest, /opt/paper1-harness-venv/lib/python3.12 (none is a release tree). Pass --
+release_root(): OK /opt/paper1
+pinned_installed_vllm_files(): OK 24 files
+paper1ctl estimate --help has --release: True

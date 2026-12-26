@@ -1,0 +1,30 @@
+release: 83dd821e1040196ebbdb163e2061bae696baa83c6a5125921b268f6a72415ff3  environment/nvidia/release.json
+paper1: /opt/paper1-harness-venv/lib/python3.12/site-packages/paper1/__init__.py
+paper1ctl release-check --descriptor-only: rc=0 DAEMON_BUILD",
+  "descriptor_verified": true,
+  "digest_pulls_recorded": false,
+  "errors": [],
+  "mismatched_files": [],
+  "missing_files": [],
+  "pending_gates": [],
+  "qualification_status": "PENDING_GPU_QUALIFICATION",
+  "release_descriptor_sha256": "83dd821e1040196ebbdb163e2061bae696baa83c6a5125921b268f6a72415ff3",
+  "release_ready": true,
+  "schema_version": "paper1-nvidia-release-v2",
+  "v3_release_ready": false,
+  "verified_file_count": 98,
+  "workload_assets_v2_status": "ASSETS_BUILT"
+} 
+uv: uv 0.6.6
+installed paper1 modules: 65; build-commit src/paper1: 65; differing: []
+amendment B2 (capacity): CLOSED_LOOP_MU16 K 16 skip 100 dir capacity-cl completions (1600, 3200) replicates (1, 2) budget factor 2.0 mu16_from_trace: True
+amendment X1 (check probe): rate fraction 0.8 window 480.0 subwindow 120.0
+amendment B3 / run limits: warm-up watchdog margin 60.0 quiescence wait 60.0 consecutive-failure limit 3 resolve_unconfirmed_stop: True local failure reasons: ['DRAIN_FAILED_BEFORE_MEASUREMENT', 'WARMUP_ATTEMPT_CEILING', 'WARMUP_ENGINE_NOT_WARM', 'WARMUP_ENGINE_WARMTH_UNMEASURABLE', 'WARMUP_REQUEST_FAILED', 'WARMUP_TIMEOUT']
+v4 configs: ['nvidia-campaign-v4-dev-3b.toml', 'nvidia-campaign-v4-dev.toml', 'nvidia-campaign-v4-final.toml', 'nvidia-campaign-v4-main.toml', 'nvidia-campaign-v4-pilot.toml']
+   nvidia-campaign-v4-dev-3b.toml output-cap lines: []
+   nvidia-campaign-v4-dev.toml output-cap lines: []
+   nvidia-campaign-v4-final.toml output-cap lines: []
+   nvidia-campaign-v4-main.toml output-cap lines: []
+   nvidia-campaign-v4-pilot.toml output-cap lines: []
+ulimit (Docker Desktop container) soft 1048576 hard 1048576
+rc=0

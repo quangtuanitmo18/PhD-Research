@@ -128,6 +128,21 @@ def main(argv: list[str] | None = None) -> int:
     checks["warmup_rule names W-1"] = all("W-1" in (v.get("warmup_rule") or "") for _, run, v in every
                                           if not run.startswith("FAILURE:"))
 
+    # Reviewer R3 (2026-11-25): the output cap on the wire, from generation-params.json of every run
+    # and qualification replicate (MIX1 NATURAL_EOS 1024 / ignore_eos false / no min_tokens; E1 pairs).
+    from tests.t3_fake_vllm import wire_cap
+
+    wire_dirs = wire_cap.run_dirs_of(camp)
+    complete = [rid for rid, r in ledger["runs"].items() if r.get("status") == "COMPLETE"]
+    if reh_camp.is_dir():
+        wire_dirs.update(wire_cap.run_dirs_of(reh_camp))
+        reh_ledger = json.loads((reh_camp / "manifest" / "campaign-ledger.json").read_text(encoding="utf-8"))
+        complete += [rid for rid, r in reh_ledger["runs"].items() if r.get("status") == "COMPLETE"]
+    wire_checked, wire_problems = wire_cap.check_cap_on_the_wire(wire_dirs, required=complete)
+    out["cap_on_the_wire"] = {"checked": wire_checked, "problems": wire_problems}
+    checks["R3 cap on the wire (MIX1 NATURAL_EOS 1024 without min_tokens; E1 fixed pairs)"] = (
+        not wire_problems and "E1" in wire_checked.values() and "MIX1" in wire_checked.values())
+
     ok, rec = _export_members(args.rehearsal_root / "exports" / "rehearsal-001" / f"{CAMPAIGN_ID}-REHEARSAL.tar")
     out["rehearsal_export"] = rec
     checks["rehearsal export holds the workload manifest and inventories, chained to the freeze pin"] = ok

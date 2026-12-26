@@ -1,0 +1,2 @@
+TARGET     SOURCE                                                                 FSTYPE    OPTIONS
+/workspace /run/host_mark/Users[/quangtuan/paper1-builds/p2-dryrun-2026-12-03/ws] fakeowner rw,nosuid,nodev,relatime,fakeowner

@@ -1,0 +1,6 @@
+2026-12-01T19:01:12Z started; hard cap 2026-12-02T04:52:30Z
+2026-12-01T23:58:17Z run finished: d4 rc=1 main rc=0
+2026-12-01T23:58:29Z unit tests rc=0
+2026-12-01T23:58:33Z post-checks rc=0
+2026-12-01T23:58:35Z T6 tally rc=0
+2026-12-01T23:58:43Z D4 extract rc=0

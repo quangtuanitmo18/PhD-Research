@@ -1,0 +1,8 @@
+7b=0
+3b=0
+702c40b80a5694beb1133a629ea4f546e9c05e439e9b6a8a76261dab65eadec7  /workspace/hf-weights/models--Qwen--Qwen2.5-3B-Instruct/snapshots/aa8e72537993ba99e69dfaafa59ed015b17504d1/REVISION
+0ea063ddef3204a922d1b540c91f02e2fe28ca711ea9d26b2a2fb2874fb07a76  /workspace/hf-weights/models--Qwen--Qwen2.5-7B-Instruct/snapshots/a09a35458c702b33eeacc393d103063234e8bc28/REVISION
+20G	/workspace/hf-weights
+seconds=35
+prepare rc=0 seconds=63
+{'release_descriptor_sha256': '044b1fd7aa5bda3b09c6d10318c0e33663eaf62ec00e29777f31012bee712eeb', 'verified': True, 'full_weights_ready': True, 'execution_ready': True, 'errors': []}

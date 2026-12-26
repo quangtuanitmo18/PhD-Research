@@ -33,8 +33,9 @@ DIFFERENT = {
 
 def test_the_second_sources_are_the_expected_values() -> None:
     assert cmds.second_source_values() == {
-        "poisson_window_duration_s": 120.0, "poisson_window_seconds": 120.0, "poisson_subwindow_seconds": 30.0,
-        "poisson_dispatch_duration_s": 120.0, "poisson_telemetry_samples": 120,
+        # by the signed uniform-cap amendment X1 (2026-11-25): the v4 check probe's 480 s / 120 s window
+        "poisson_window_duration_s": 480.0, "poisson_window_seconds": 480.0, "poisson_subwindow_seconds": 120.0,
+        "poisson_dispatch_duration_s": 480.0, "poisson_telemetry_samples": 480,
         "overhead_setup_attempts": 20, "overhead_measured_attempts": 64, "parity_tolerance_ms": 1e-3,
         "r0_concurrency": 16, "port": 8000, "base_url": "http://127.0.0.1:8000/v1", "generation_contract": {},
     }
@@ -56,7 +57,7 @@ def test_wrong_types_are_refused(tmp_path: Path, bad: object) -> None:
 def test_absent_or_equal_values_pass(tmp_path: Path) -> None:
     cmds.validate_v4_runtime_config(_v4_runtime_config(tmp_path), tmp_path)
     cmds.validate_v4_runtime_config(_v4_runtime_config(tmp_path, **cmds.second_source_values()), tmp_path)
-    cmds.validate_v4_runtime_config(_v4_runtime_config(tmp_path, poisson_window_seconds=120, port=8000.0), tmp_path)
+    cmds.validate_v4_runtime_config(_v4_runtime_config(tmp_path, poisson_window_seconds=480, port=8000.0), tmp_path)  # by the signed uniform-cap amendment X1 (2026-11-25)
 
 
 def test_fixture_configs_are_not_judged(tmp_path: Path) -> None:

@@ -61,7 +61,7 @@ drain_timeout_s = 600
 warmup_min_completions = 200
 warmup_max_completions = 400
 warmup_attempt_ceiling = 440
-warmup_timeout_s = 1800
+warmup_timeout_s = 3600
 outstanding_cap = 512
 
 [sampling]
@@ -69,6 +69,11 @@ ordinary_completion_target = 2000
 ordinary_attempt_budget = 2200
 tail_completion_target = 10000
 tail_attempt_budget = 11000
+
+# Closed-loop mu_hat(16) capacity qualification: by the signed uniform-cap amendment B2 (2026-11-25)
+[capacity_qualification]
+replicates = 1
+qualification_completions = 1600
 
 [[models]]
 model_id = "main7b"
